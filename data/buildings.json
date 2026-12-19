@@ -1,0 +1,24 @@
+{
+  "_comment": "部署面板单位及建筑列表。编辑后重启服务器生效。",
+  "deploymentUnits": [
+    { "id": "axe_warrior",       "name": "战斧兵",   "icon": "🪓", "basePrice": 10 },
+    { "id": "armor_destroyer",   "name": "破甲锥手", "icon": "🗡️", "basePrice": 4 },
+    { "id": "sword_warrior",     "name": "剑士",     "icon": "⚔️", "basePrice": 6 },
+    { "id": "spearman",          "name": "长矛兵",   "icon": "🔱", "basePrice": 7 },
+    { "id": "strongman",         "name": "壮汉",     "icon": "🏋️", "basePrice": 8 },
+    { "id": "shield_bearer",     "name": "盾兵",     "icon": "🛡️", "basePrice": 12 },
+    { "id": "archer",            "name": "弓箭手",   "icon": "🏹", "basePrice": 6 },
+    { "id": "crossbowman",       "name": "弩手",     "icon": "🎯", "basePrice": 6 },
+    { "id": "cavalry",           "name": "轻骑兵",   "icon": "🐎", "basePrice": 16 },
+    { "id": "knight",            "name": "骑士",     "icon": "🦄", "basePrice": 36 },
+    { "id": "knight_apprentice", "name": "骑士学徒", "icon": "🐴", "basePrice": 8 },
+    { "id": "healer",            "name": "治疗师",   "icon": "💚", "basePrice": 32 },
+    { "id": "ballista",          "name": "床弩",     "icon": "⚙️", "basePrice": 32 },
+    { "id": "elephant_warrior",  "name": "象兵",     "icon": "🐘", "basePrice": 100 }
+  ],
+  "availableBuildings": [
+    { "id": "campfire", "name": "篝火",     "icon": "🔥", "price": 6, "visionRange": 7, "health": 12, "size": 1 },
+    { "id": "recruit",  "name": "招募援兵", "icon": "➕", "actionPoints": 3 },
+    { "id": "upgrade",  "name": "升级大营", "icon": "⬆", "type": "upgrade" }
+  ]
+}

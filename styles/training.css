@@ -1,0 +1,491 @@
+/* 训练界面 */
+
+/* 招募援兵按钮 */
+.recruit-button-container {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+.recruit-button {
+    background: var(--card-bg);
+    border: var(--pixel-border);
+    padding: 12px 10px;
+    cursor: pointer;
+    transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+    box-shadow: var(--pixel-shadow-light);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    min-width: 70px;
+    max-width: 80px;
+    min-height: 60px;
+    font-family: 'Courier New', Courier, monospace;
+    color: var(--text-primary);
+    border-radius: 0;
+}
+
+.recruit-button:hover {
+    transform: translateY(-2px);
+    box-shadow: 3px 3px 0px rgba(0, 0, 0, 0.4);
+    background: var(--light-bg);
+}
+
+.recruit-button:active {
+    transform: translateY(0);
+}
+
+.recruit-button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    transform: none;
+    box-shadow: var(--pixel-shadow-light);
+}
+
+.recruit-icon {
+    width: 24px;
+    height: 24px;
+    background: var(--primary-blue);
+    border: 2px solid #0f172a;
+    box-shadow: 2px 2px 0px rgba(0, 0, 0, 0.3);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+    font-weight: bold;
+    color: #0f172a;
+    border-radius: 2px;
+}
+
+.recruit-text {
+    font-size: 0.85rem;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+}
+
+.recruit-cost {
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+    font-weight: 500;
+}
+
+/* 保存按钮 */
+.save-button-container {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+.save-button {
+    background: var(--card-bg);
+    border: var(--pixel-border);
+    padding: 12px 10px;
+    cursor: pointer;
+    transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+    box-shadow: var(--pixel-shadow-light);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    min-width: 70px;
+    max-width: 80px;
+    min-height: 60px;
+    font-family: 'Courier New', Courier, monospace;
+    color: var(--text-primary);
+    border-radius: 0;
+}
+
+.save-button:hover {
+    transform: translateY(-2px);
+    box-shadow: 3px 3px 0px rgba(0, 0, 0, 0.4);
+    background: var(--light-bg);
+}
+
+.save-button:active {
+    transform: translateY(0);
+}
+
+.save-icon {
+    font-size: 20px;
+}
+
+.save-text {
+    font-size: 0.85rem;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+}
+
+/* 存档保存面板：右下角固定浮层，只有面板自身接收点击，可随时关闭，不再全屏居中（2026-12-19） */
+.save-modal-overlay {
+    position: fixed;
+    inset: auto 16px 16px auto;
+    width: auto;
+    height: auto;
+    background: transparent;
+    display: flex;
+    justify-content: flex-end;
+    align-items: flex-end;
+    z-index: 10020;
+    pointer-events: none;
+}
+
+.save-modal {
+    position: relative;
+    background: var(--card-bg);
+    border: var(--pixel-border);
+    padding: 20px;
+    box-shadow: var(--pixel-shadow);
+    text-align: left;
+    width: min(380px, calc(100vw - 32px));
+    min-width: 0;
+    max-width: none;
+    color: var(--text-primary);
+    animation: modalPixelSlideIn 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+    border-radius: 0;
+    pointer-events: auto;
+}
+
+.save-modal-close {
+    position: absolute;
+    top: 6px;
+    right: 8px;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--text-secondary);
+    font: 18px/1 system-ui, sans-serif;
+    cursor: pointer;
+}
+
+.save-modal-close:hover {
+    background: var(--light-bg);
+    color: #fff;
+}
+
+.save-modal-title {
+    color: var(--primary-blue);
+    margin-bottom: 16px;
+    font-size: 1.3rem;
+    text-shadow: 2px 2px 0px #0f172a;
+    font-weight: 700;
+    font-family: 'Courier New', Courier, monospace;
+}
+
+.save-modal-hint {
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-secondary);
+    margin: -8px 0 12px;
+    word-break: break-word;
+}
+
+.save-modal-input {
+    width: 100%;
+    padding: 12px;
+    margin-bottom: 16px;
+    background: var(--dark-bg);
+    border: var(--pixel-border);
+    color: var(--text-primary);
+    font-size: 1rem;
+    font-family: 'Courier New', Courier, monospace;
+    box-sizing: border-box;
+}
+
+.save-modal-input:focus {
+    outline: none;
+    border-color: var(--primary-blue);
+}
+
+.save-modal-buttons {
+    display: flex;
+    gap: 12px;
+    justify-content: center;
+}
+
+.save-modal-btn {
+    background: var(--card-bg);
+    border: var(--pixel-border);
+    padding: 12px 24px;
+    cursor: pointer;
+    transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+    box-shadow: var(--pixel-shadow-light);
+    font-size: 0.9rem;
+    font-weight: 600;
+    font-family: 'Courier New', Courier, monospace;
+    color: var(--text-primary);
+}
+
+.save-modal-btn:hover {
+    transform: translateY(-2px);
+    box-shadow: 3px 3px 0px rgba(0, 0, 0, 0.4);
+}
+
+.save-modal-btn.confirm {
+    background: var(--primary-green);
+    color: white;
+}
+
+.save-modal-btn.cancel {
+    background: var(--light-bg);
+}
+
+/* 训练单位卡牌样式 */
+.card-training_unit {
+    border-color: var(--primary-blue);
+    background: var(--card-bg);
+}
+
+.card-training_unit::before {
+    background: var(--primary-blue);
+}
+
+.card-training_unit:hover {
+    border-color: var(--primary-blue);
+    box-shadow: 4px 4px 0px rgba(59, 130, 246, 0.4);
+}
+
+.card-training_unit.selected {
+    border-color: var(--primary-blue);
+    background: var(--light-bg);
+    box-shadow: 4px 4px 0px var(--primary-blue);
+    animation: cardPulse 1.5s infinite;
+}
+
+/* 招募模式相关样式 */
+.recruit-mode .cell.available-recruit {
+    background: rgba(59, 130, 246, 0.2) !important;
+    border: 2px solid var(--primary-blue) !important;
+    box-shadow: 2px 2px 0px var(--primary-blue);
+    z-index: 5 !important;
+    position: relative;
+    overflow: hidden;
+}
+
+.recruit-mode .cell.available-recruit::after {
+    content: '+';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    font-size: 20px;
+    font-weight: bold;
+    color: var(--primary-blue);
+    text-shadow: 1px 1px 0px rgba(0, 0, 0, 0.5);
+}
+
+/* 训练选择面板：右侧浮层，可取消关闭，不遮挡/位移地图（2026-12-19） */
+.training-modal-overlay {
+    position: fixed;
+    top: 86px;
+    right: 16px;
+    left: auto;
+    bottom: 16px;
+    width: min(420px, calc(100vw - 32px));
+    height: auto;
+    background: transparent;
+    display: flex;
+    justify-content: flex-end;
+    align-items: flex-start;
+    z-index: 10020;
+    pointer-events: none;
+    animation: fadeIn 0.18s ease forwards;
+}
+
+/* 训练窗口样式 */
+.training-window {
+    width: 100%;
+    max-height: 100%;
+    overflow-y: auto;
+    box-sizing: border-box;
+    pointer-events: auto;
+    background: var(--card-bg);
+    border: var(--pixel-border);
+    padding: 24px;
+    box-shadow: var(--pixel-shadow);
+    text-align: center;
+    min-width: 360px;
+    max-width: 500px;
+    color: var(--text-primary);
+    animation: modalPixelSlideIn 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+    border-radius: 0;
+}
+
+.training-title {
+    color: var(--primary-blue);
+    margin-bottom: 16px;
+    font-size: 1.3rem;
+    text-shadow: 2px 2px 0px #0f172a;
+    font-weight: 700;
+    font-family: 'Courier New', Courier, monospace;
+}
+
+.training-desc {
+    color: var(--text-secondary);
+    margin-bottom: 24px;
+    font-size: 0.85rem;
+    font-weight: 500;
+    font-family: 'Courier New', Courier, monospace;
+}
+
+.training-options {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin-bottom: 24px;
+}
+
+.training-btn {
+    background: var(--card-bg);
+    border: var(--pixel-border);
+    padding: 18px 14px;
+    cursor: pointer;
+    transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+    box-shadow: var(--pixel-shadow-light);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    min-height: 85px;
+    justify-content: center;
+    font-family: 'Courier New', Courier, monospace;
+}
+
+.training-btn:hover {
+    transform: translateY(-2px);
+    box-shadow: 3px 3px 0px rgba(0, 0, 0, 0.4);
+}
+
+.training-btn:active {
+    transform: translateY(0);
+}
+
+.strong-btn {
+    border-color: var(--primary-green);
+}
+
+.strong-btn:hover {
+    border-color: var(--primary-green);
+    background: rgba(34, 197, 94, 0.08);
+}
+
+.swift-btn {
+    border-color: var(--primary-purple);
+}
+
+.swift-btn:hover {
+    border-color: var(--primary-purple);
+    background: rgba(168, 85, 247, 0.08);
+}
+
+.thrower-btn {
+    border-color: var(--primary-orange);
+}
+
+.thrower-btn:hover {
+    border-color: var(--primary-orange);
+    background: rgba(249, 115, 22, 0.08);
+}
+
+.btn-title {
+    font-size: 0.95rem;
+    font-weight: 700;
+    color: var(--text-primary);
+    font-family: 'Courier New', Courier, monospace;
+}
+
+.btn-desc {
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+    font-weight: 500;
+    font-family: 'Courier New', Courier, monospace;
+}
+
+.training-cost {
+    color: var(--accent-gold);
+    font-size: 0.9rem;
+    font-weight: bold;
+    margin-bottom: 16px;
+    font-family: 'Courier New', Courier, monospace;
+}
+
+.training-camp {
+    position: absolute;
+    border: 3px solid rgba(255, 165, 0, 0.8);
+    background-color: rgba(255, 165, 0, 0.15);
+    box-shadow: 0 0 10px rgba(255, 165, 0, 0.5);
+    z-index: 2;
+    pointer-events: none;
+    animation: campPulse 2s infinite alternate;
+}
+
+.training-camp.player1 {
+    border: 3px solid rgba(59, 130, 246, 0.8);
+    background-color: rgba(59, 130, 246, 0.15);
+    box-shadow: 0 0 10px rgba(59, 130, 246, 0.5);
+}
+
+.training-camp.player2 {
+    border: 3px solid rgba(239, 68, 68, 0.8);
+    background-color: rgba(239, 68, 68, 0.15);
+    box-shadow: 0 0 10px rgba(239, 68, 68, 0.5);
+}
+
+.training-cancel-btn {
+    background: var(--light-bg);
+    border: var(--pixel-border);
+    color: var(--text-primary);
+    padding: 10px 20px;
+    cursor: pointer;
+    transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+    box-shadow: var(--pixel-shadow-light);
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+.training-cancel-btn:hover {
+    transform: translateY(-2px);
+    box-shadow: 3px 3px 0px rgba(0, 0, 0, 0.4);
+}
+
+/* 训练相关动画 */
+@keyframes recruitPulse {
+    0%, 100% { 
+        box-shadow: 2px 2px 0px rgba(59, 130, 246, 0.4);
+        border-color: rgba(59, 130, 246, 0.6);
+    }
+    50% { 
+        box-shadow: 3px 3px 0px rgba(59, 130, 246, 0.8);
+        border-color: rgba(59, 130, 246, 1);
+    }
+}
+
+@keyframes recruitShine {
+    0% { transform: translateX(-100%) rotate(45deg); }
+    100% { transform: translateX(100%) rotate(45deg); }
+}
+
+@keyframes recruitPlus {
+    0%, 100% { 
+        transform: translate(-50%, -50%) scale(1);
+        opacity: 0.9;
+    }
+    50% { 
+        transform: translate(-50%, -50%) scale(1.2);
+        opacity: 1;
+    }
+}
+
+@keyframes campPulse {
+    0% { 
+        opacity: 0.7;
+        box-shadow: 0 0 5px rgba(255, 165, 0, 0.3);
+    }
+    100% { 
+        opacity: 1;
+        box-shadow: 0 0 15px rgba(255, 165, 0, 0.7);
+    }
+}

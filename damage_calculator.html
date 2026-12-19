@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>伤害计算器 - War Piece</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Microsoft YaHei', sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+
+        .calculator-container {
+            background: white;
+            border-radius: 20px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            padding: 40px;
+            max-width: 600px;
+            width: 100%;
+        }
+
+        h1 {
+            text-align: center;
+            color: #333;
+            margin-bottom: 30px;
+            font-size: 28px;
+        }
+
+        .section {
+            margin-bottom: 25px;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 10px;
+            border-left: 4px solid #667eea;
+        }
+
+        .section-title {
+            font-weight: bold;
+            color: #667eea;
+            margin-bottom: 15px;
+            font-size: 16px;
+        }
+
+        .input-group {
+            margin-bottom: 15px;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 8px;
+            color: #555;
+            font-weight: bold;
+            font-size: 14px;
+        }
+
+        input[type="number"], select {
+            width: 100%;
+            padding: 12px 15px;
+            border: 2px solid #e0e0e0;
+            border-radius: 10px;
+            font-size: 16px;
+            transition: all 0.3s ease;
+            background: white;
+        }
+
+        select {
+            cursor: pointer;
+        }
+
+        input[type="number"]:focus, select:focus {
+            outline: none;
+            border-color: #667eea;
+            box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
+        }
+
+        .calculate-btn {
+            width: 100%;
+            padding: 15px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            border-radius: 10px;
+            font-size: 18px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: transform 0.2s ease, box-shadow 0.2s ease;
+            margin-top: 10px;
+        }
+
+        .calculate-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 20px rgba(102, 126, 234, 0.3);
+        }
+
+        .calculate-btn:active {
+            transform: translateY(0);
+        }
+
+        .result-container {
+            margin-top: 30px;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 10px;
+            border-left: 4px solid #667eea;
+        }
+
+        .result-item {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 10px;
+            padding: 8px 0;
+            border-bottom: 1px solid #e0e0e0;
+        }
+
+        .result-item:last-child {
+            border-bottom: none;
+            margin-bottom: 0;
+        }
+
+        .result-label {
+            color: #666;
+            font-size: 14px;
+        }
+
+        .result-value {
+            font-weight: bold;
+            font-size: 16px;
+            color: #333;
+        }
+
+        .result-value.highlight {
+            color: #667eea;
+            font-size: 20px;
+        }
+
+        .result-value.zero {
+            color: #ef4444;
+        }
+
+        .back-btn {
+            display: block;
+            width: 100%;
+            padding: 12px;
+            background: #6c757d;
+            color: white;
+            border: none;
+            border-radius: 10px;
+            font-size: 16px;
+            cursor: pointer;
+            margin-top: 20px;
+            text-decoration: none;
+            text-align: center;
+            transition: background 0.3s ease;
+        }
+
+        .back-btn:hover {
+            background: #5a6268;
+        }
+
+        .formula {
+            margin-top: 20px;
+            padding: 15px;
+            background: #fff3cd;
+            border-radius: 8px;
+            border-left: 4px solid #ffc107;
+            font-size: 13px;
+            color: #856404;
+            line-height: 1.6;
+        }
+
+        .formula strong {
+            display: block;
+            margin-bottom: 8px;
+            font-size: 14px;
+        }
+
+        .unit-info {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 10px;
+            background: white;
+            border-radius: 8px;
+            margin-top: 10px;
+        }
+
+        .unit-name {
+            font-weight: bold;
+            color: #333;
+        }
+
+        .unit-stats {
+            font-size: 14px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div class="calculator-container">
+        <h1>伤害计算器</h1>
+        
+        <div class="section">
+            <div class="section-title">攻击方单位</div>
+            <div class="input-group">
+                <label for="attacker-unit">选择单位类型</label>
+                <select id="attacker-unit" onchange="onAttackerUnitChange()">
+                    <option value="">-- 手动输入 --</option>
+                </select>
+            </div>
+            <div class="input-group">
+                <label for="damage">基础伤害</label>
+                <input type="number" id="damage" value="6" min="0" placeholder="输入基础伤害值">
+            </div>
+            <div class="input-group">
+                <label for="penetration">破甲值</label>
+                <input type="number" id="penetration" value="0" min="0" placeholder="输入破甲值">
+            </div>
+        </div>
+        
+        <div class="section">
+            <div class="section-title">防御方单位</div>
+            <div class="input-group">
+                <label for="defender-unit">选择单位类型</label>
+                <select id="defender-unit" onchange="onDefenderUnitChange()">
+                    <option value="">-- 手动输入 --</option>
+                </select>
+            </div>
+            <div class="input-group">
+                <label for="armor">敌人护甲</label>
+                <input type="number" id="armor" value="7" min="0" placeholder="输入敌人护甲值">
+            </div>
+        </div>
+        
+        <button class="calculate-btn" onclick="calculateDamage()">计算伤害</button>
+        
+        <div class="result-container" id="result-container" style="display: none;">
+            <div class="result-item">
+                <span class="result-label">攻击方单位:</span>
+                <span class="result-value" id="result-attacker">-</span>
+            </div>
+            <div class="result-item">
+                <span class="result-label">基础伤害:</span>
+                <span class="result-value" id="result-base-damage">-</span>
+            </div>
+            <div class="result-item">
+                <span class="result-label">破甲值:</span>
+                <span class="result-value" id="result-penetration">-</span>
+            </div>
+            <div class="result-item">
+                <span class="result-label">防御方单位:</span>
+                <span class="result-value" id="result-defender">-</span>
+            </div>
+            <div class="result-item">
+                <span class="result-label">敌人护甲:</span>
+                <span class="result-value" id="result-armor">-</span>
+            </div>
+            <div class="result-item">
+                <span class="result-label">实际护甲:</span>
+                <span class="result-value" id="result-effective-armor">-</span>
+            </div>
+            <div class="result-item">
+                <span class="result-label">最终伤害:</span>
+                <span class="result-value highlight" id="result-final-damage">-</span>
+            </div>
+        </div>
+
+        <div class="formula">
+            <strong>计算公式:</strong>
+            如果 破甲值 >= 护甲值，最终伤害 = 基础伤害<br>
+            如果 破甲值 > 0，最终伤害 = 基础伤害 - (护甲值 - 破甲值)<br>
+            如果 破甲值 = 0，最终伤害 = 基础伤害 - 护甲值<br>
+            最终伤害最小为 0
+        </div>
+        
+        <a href="index.html" class="back-btn">返回游戏</a>
+    </div>
+
+    <script src="utils/damage_calculator.js"></script>
+    <script src="utils/unit_data.js"></script>
+    <script>
+        function populateUnitSelects() {
+            const attackerSelect = document.getElementById('attacker-unit');
+            const defenderSelect = document.getElementById('defender-unit');
+            
+            for (const [unitType, unitData] of Object.entries(UNIT_DATA)) {
+                const option1 = document.createElement('option');
+                option1.value = unitType;
+                option1.textContent = unitData.name;
+                attackerSelect.appendChild(option1);
+                
+                const option2 = document.createElement('option');
+                option2.value = unitType;
+                option2.textContent = unitData.name;
+                defenderSelect.appendChild(option2);
+            }
+        }
+        
+        function onAttackerUnitChange() {
+            const unitType = document.getElementById('attacker-unit').value;
+            if (unitType && UNIT_DATA[unitType]) {
+                const unit = UNIT_DATA[unitType];
+                document.getElementById('damage').value = unit.damage;
+                document.getElementById('penetration').value = unit.penetration;
+            }
+        }
+        
+        function onDefenderUnitChange() {
+            const unitType = document.getElementById('defender-unit').value;
+            if (unitType && UNIT_DATA[unitType]) {
+                const unit = UNIT_DATA[unitType];
+                document.getElementById('armor').value = unit.armor;
+            }
+        }
+        
+        function calculateDamage() {
+            const baseDamage = parseInt(document.getElementById('damage').value) || 0;
+            const armor = parseInt(document.getElementById('armor').value) || 0;
+            const penetration = parseInt(document.getElementById('penetration').value) || 0;
+            
+            const attackerUnitType = document.getElementById('attacker-unit').value;
+            const defenderUnitType = document.getElementById('defender-unit').value;
+            
+            const result = DamageCalculator.calculateWithDetails(baseDamage, armor, penetration);
+            
+            document.getElementById('result-attacker').textContent = attackerUnitType && UNIT_DATA[attackerUnitType] ? UNIT_DATA[attackerUnitType].name : '自定义';
+            document.getElementById('result-base-damage').textContent = result.baseDamage;
+            document.getElementById('result-penetration').textContent = result.armorPenetration;
+            document.getElementById('result-defender').textContent = defenderUnitType && UNIT_DATA[defenderUnitType] ? UNIT_DATA[defenderUnitType].name : '自定义';
+            document.getElementById('result-armor').textContent = result.armorValue;
+            document.getElementById('result-effective-armor').textContent = result.effectiveArmor;
+            
+            const finalDamageElement = document.getElementById('result-final-damage');
+            finalDamageElement.textContent = result.finalDamage;
+            finalDamageElement.className = 'result-value highlight';
+            
+            if (result.finalDamage === 0) {
+                finalDamageElement.classList.add('zero');
+            }
+            
+            document.getElementById('result-container').style.display = 'block';
+        }
+
+        document.addEventListener('DOMContentLoaded', function() {
+            populateUnitSelects();
+            calculateDamage();
+        });
+
+        document.querySelectorAll('input').forEach(input => {
+            input.addEventListener('keypress', function(e) {
+                if (e.key === 'Enter') {
+                    calculateDamage();
+                }
+            });
+        });
+    </script>
+</body>
+</html>

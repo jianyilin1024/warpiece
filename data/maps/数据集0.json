@@ -1,0 +1,94 @@
+{
+  "_v": "3.0",
+  "type": "map_editor_save",
+  "n": "数据集0",
+  "w": 50,
+  "h": 30,
+  "g": "d61a3v3bv3b2a3u3b2t3b2d2a3o3b7u3b2d9c2d9bd28b2d7c3d9bd2c4w3b2d4c5d3gd4b2z3gd3bd3c6d3g2d2b2d27gd3bd3c6d2g2hdb2d8g6n3g2d2bd3c6d2ghib2d4g5h3g3l3cdgi2b2d3c5d2g2i2gd5gd3ghig2p3gi2d6c2d5g2hgd5g4i2hs3h3gd4c2d7g4d5gdhgt3gh2gj3ed4g2d6h2b2t3hg2dg2d3gp3hgd2b2r3hgd2gd4g2d9cd5gd4br3gd3igd4g2d4g2dc2d5gd4bu3gid6g2d3gd2c2d6gd4bu3b2d5g2hg2d3c2dbd9bu3hbd4gd2i2hgd3cd2bd8b3r3g2b2d2g3i3g2d6b3adad5bu3b2d4gh2gd8a5d4b2v3bd4g2dbd8a4d29bd4gd2bd9a3d27b2d8b4d35b2m3b3d30b2ap3bd31a4j3b6d29a5d9bd34a8d33",
+  "u": [
+    {
+      "t": "civilian",
+      "p": 1,
+      "r": 11,
+      "c": 19
+    },
+    {
+      "t": "civilian",
+      "p": 1,
+      "r": 12,
+      "c": 19
+    },
+    {
+      "t": "civilian",
+      "p": 1,
+      "r": 11,
+      "c": 20
+    },
+    {
+      "t": "civilian",
+      "p": 1,
+      "r": 12,
+      "c": 20
+    },
+    {
+      "t": "civilian",
+      "p": 1,
+      "r": 13,
+      "c": 20
+    },
+    {
+      "t": "civilian",
+      "p": 1,
+      "r": 14,
+      "c": 20
+    },
+    {
+      "t": "armor_destroyer",
+      "p": 1,
+      "r": 13,
+      "c": 23
+    },
+    {
+      "t": "armor_destroyer",
+      "p": 1,
+      "r": 14,
+      "c": 23
+    },
+    {
+      "t": "armor_destroyer",
+      "p": 1,
+      "r": 16,
+      "c": 23
+    },
+    {
+      "t": "armor_destroyer",
+      "p": 1,
+      "r": 15,
+      "c": 23
+    },
+    {
+      "t": "armor_destroyer",
+      "p": 1,
+      "r": 13,
+      "c": 22
+    },
+    {
+      "t": "armor_destroyer",
+      "p": 1,
+      "r": 14,
+      "c": 22
+    },
+    {
+      "t": "armor_destroyer",
+      "p": 1,
+      "r": 15,
+      "c": 22
+    },
+    {
+      "t": "armor_destroyer",
+      "p": 1,
+      "r": 16,
+      "c": 22
+    }
+  ]
+}

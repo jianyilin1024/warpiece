@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <script>
+        // 紧凑模式偏好：在样式生效前挂类，避免刷新时先宽后窄闪一下
+        try { if (localStorage.getItem('wp.compactMode') === '1') document.documentElement.classList.add('compact-mode'); } catch (e) {}
+    </script>
+    <link rel="icon" type="image/jpeg" href="images/ui/emblem.jpg">
+    <title>列王征阵 · 战棋策略游戏</title>
+    <script src="data/data_loader.js"></script>
+    <link rel="stylesheet" href="styles/variables.css">
+    <link rel="stylesheet" href="styles/base.css">
+    <link rel="stylesheet" href="styles/layout.css">
+    <link rel="stylesheet" href="styles/buttons.css">
+    <link rel="stylesheet" href="styles/game-ui.css">
+    <link rel="stylesheet" href="styles/attack-indicators.css">
+    <link rel="stylesheet" href="styles/unit-info.css">
+    <link rel="stylesheet" href="styles/units.css">
+    <link rel="stylesheet" href="styles/grid.css">
+    <link rel="stylesheet" href="styles/cards.css">
+    <link rel="stylesheet" href="styles/training.css">
+    <link rel="stylesheet" href="styles/loading.css">
+    <link rel="stylesheet" href="styles/controls.css">
+    <link rel="stylesheet" href="styles/messages.css">
+    <link rel="stylesheet" href="styles/notices.css">
+    <link rel="stylesheet" href="styles/animations.css">
+    <link rel="stylesheet" href="styles/debug.css">
+    <link rel="stylesheet" href="styles/building.css">
+    <link rel="stylesheet" href="styles/compact.css">
+    <script src="utils/ui_theme.js"></script>
+</head>
+<body data-account-bar="off">
+    <div class="loading-screen" id="loading-screen">
+        <div class="loading-content">
+            <img class="loading-emblem" src="images/ui/emblem.jpg" alt="">
+            <h1 class="loading-title">列王征阵</h1>
+            <div class="loading-spinner"></div>
+            <p class="loading-text" id="loading-text">正在加载游戏资源...</p>
+            <div class="loading-progress">
+                <div class="loading-progress-bar" id="loading-progress-bar"></div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="mode-selection-screen" id="mode-selection-screen" style="display: none;">
+        <div class="mode-selection-content">
+            <h1 class="mode-title">列王征阵</h1>
+            <h2 class="mode-subtitle">选择游戏模式</h2>
+            <div class="mode-buttons">
+                <button class="mode-button standard-mode" id="standard-mode-btn">
+                    <span class="mode-icon" aria-hidden="true">♜</span>
+                    <span class="mode-name">标准模式</span>
+                    <span class="mode-desc">经典对战，包含大营、训练营、卡牌系统</span>
+                </button>
+                <button class="mode-button deployment-mode" id="deployment-mode-btn">
+                    <span class="mode-icon" aria-hidden="true">♞</span>
+                    <span class="mode-name">排兵布阵</span>
+                    <span class="mode-desc">自由布阵，无大营，全单位招募</span>
+                </button>
+            </div>
+        </div>
+    </div>
+    
+    <main class="game-area" id="game-area" style="display: none;">
+        <section class="top-bar">
+            <div class="player-info player1">
+                <span class="player-label">玩家1</span>
+                <div class="player-stats">
+                    <div class="stat-item"><span>单位:</span><span class="stat-value" id="player1-count">10</span></div>
+                    <div class="stat-item"><span>行动点:</span><span class="stat-value" id="player1-action-points">4</span></div>
+                    <div class="stat-item"><span>金币:</span><span class="stat-value" id="player1-gold">32</span></div>
+                    <div class="stat-item"><span>训练点:</span><span class="stat-value" id="player1-training-points">0</span></div>
+                    <div class="stat-item rest-status" id="player1-rest-status" style="display: none;">
+                        <span class="rest-text">休养生息</span>
+                        <span class="rest-turns" id="player1-rest-turns">5</span>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="center-controls">
+                <button class="recruit-button" id="recruit-button" title="招募援兵 (3行动点)" style="display: none;">
+                    <span class="recruit-icon">+</span>
+                    <span class="recruit-text">招募</span>
+                </button>
+                <button class="save-button" id="save-game-button" title="保存游戏">存档</button>
+                <button class="surrender-button" id="surrender-button" title="投降">投降</button>
+                <button class="compact-toggle-button" id="compact-toggle-button" type="button" title="切换紧凑模式 (H)" aria-pressed="false">
+                    <span class="compact-toggle-icon" aria-hidden="true">⤢</span>
+                    <span class="compact-toggle-label">紧凑</span>
+                </button>
+                <div class="turn-slider">
+                    <div class="slider-track">
+                        <div class="slider-ball" id="slider-ball">
+                            <div class="slider-ball-image player1" id="slider-ball-player1"></div>
+                            <div class="slider-ball-image player2" id="slider-ball-player2"></div>
+                            <div class="round-counter">
+                                <span class="round-number" id="round-number">1</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <button class="upgrade-base-button" id="upgrade-base-button" title="升级大营" style="display: none;">
+                    <span class="upgrade-text">升级大营</span>
+                </button>
+                <div class="card-deck player1" id="draw-card" title="抽卡">
+                    <div class="deck-stack"></div>
+                    <div class="deck-stack"></div>
+                    <div class="deck-stack"></div>
+                </div>
+            </div>
+            
+            <div class="player-info player2">
+                <span class="player-label">玩家2</span>
+                <div class="player-stats">
+                    <div class="stat-item"><span>单位:</span><span class="stat-value" id="player2-count">10</span></div>
+                    <div class="stat-item"><span>行动点:</span><span class="stat-value" id="player2-action-points">4</span></div>
+                    <div class="stat-item"><span>金币:</span><span class="stat-value" id="player2-gold">32</span></div>
+                    <div class="stat-item"><span>训练点:</span><span class="stat-value" id="player2-training-points">0</span></div>
+                    <div class="stat-item rest-status" id="player2-rest-status" style="display: none;">
+                        <span class="rest-text">休养生息</span>
+                        <span class="rest-turns" id="player2-rest-turns">5</span>
+                    </div>
+                </div>
+            </div>
+        </section>
+        
+        <section class="main-content">
+            <div class="left-panel">
+                <div id="preparation-phase-ui" class="preparation-phase-ui" style="display: none;">
+                    <div class="preparation-phase-header">
+                        <span class="preparation-phase-title">准备阶段</span>
+                        <span class="preparation-phase-player" id="preparation-phase-player">玩家1</span>
+                    </div>
+                    <div class="preparation-settings">
+                        <div class="prep-setting-item">
+                            <label>初始金币:</label>
+                            <input type="number" id="deployment-initial-gold" value="1024" min="100" max="99999" step="100">
+                        </div>
+                        <div class="prep-setting-item">
+                            <label>每回合行动点增量:</label>
+                            <input type="number" id="deployment-ap-increment" value="8" min="1" max="20" step="1">
+                        </div>
+                    </div>
+                    <div class="preparation-phase-info">
+                        在己方半场放置单位，准备就绪后点击跳过
+                    </div>
+                    <button class="preparation-skip-button" id="preparation-skip-button">
+                        跳过准备阶段
+                    </button>
+                </div>
+                <div id="online-prep-ready-panel" class="online-prep-ready-panel" style="display: none;">
+                    <div class="online-prep-title">在线布阵</div>
+                    <div class="online-prep-status" id="online-prep-ready-status">双方同时布阵，点击准备完成</div>
+                    <button class="preparation-skip-button" id="online-prep-ready-btn">准备完成</button>
+                </div>
+                <div class="unit-info-container" id="unit-info-container">
+                    <div class="unit-info-header">单位信息</div>
+                    <div class="unit-info-grid">
+                        <div class="unit-info-item"><span class="unit-info-label">名字:</span><span class="unit-info-value" id="unit-name">-</span></div>
+                        <div class="unit-info-item"><span class="unit-info-label">类型:</span><span class="unit-info-value" id="unit-type">-</span></div>
+                        <div class="unit-info-item"><span class="unit-info-label">生命值:</span><span class="unit-info-value" id="unit-health">-</span></div>
+                        <div class="unit-info-item"><span class="unit-info-label">移速:</span><span class="unit-info-value" id="unit-move-speed">-</span></div>
+                        <div class="unit-info-item"><span class="unit-info-label">伤害:</span><span class="unit-info-value" id="unit-attack">-</span></div>
+                        <div class="unit-info-item"><span class="unit-info-label">护甲值:</span><span class="unit-info-value" id="unit-armor">-</span></div>
+                        <div class="unit-info-item"><span class="unit-info-label">护甲耐久:</span><span class="unit-info-value" id="unit-armor-durability">-</span></div>
+                        <div class="unit-info-item"><span class="unit-info-label">阵型:</span><span class="unit-info-value" id="unit-formation">-</span></div>
+                        <div class="unit-info-item"><span class="unit-info-label">熟练值:</span><span class="unit-info-value" id="unit-proficiency">-</span></div>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="center-panel">
+                <div class="game-container" id="game-container">
+                    <div class="map-container" id="map-container">
+                        <div class="grid" id="game-grid"></div>
+                        <div class="pieces-layer" id="pieces-layer"></div>
+                        <canvas class="fog-layer" id="fog-layer"></canvas>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="right-panel">
+                <div class="right-top-row">
+                    <div class="building-panel" id="building-panel">
+                        <div class="building-panel-header">建筑与招募</div>
+                        <div class="building-panel-content" id="building-panel-content">
+                            <button class="building-button" id="building-campfire" title="篝火 - 提供7格视野，需要在大力士视野范围内建造">
+                                <span class="building-icon">🔥</span>
+                                <span class="building-name">篝火</span>
+                                <span class="building-cost">6金币</span>
+                            </button>
+                            <button class="building-button" id="building-recruit" title="招募援兵 - 在己方基地范围内招募单位">
+                                <span class="building-name">招募援兵</span>
+                                <span class="building-cost">3行动点</span>
+                            </button>
+                            <button class="building-button" id="building-upgrade" title="升级大营 - 需要128金币(第二天256金币)且单位达到上限32个">
+                                <span class="building-name">升级大营</span>
+                                <span class="building-cost" id="upgrade-cost">128金币</span>
+                            </button>
+                        </div>
+                    </div>
+                    
+                    <div class="cards-section" id="cards-section">
+                        <div class="cards-header">卡牌</div>
+                        <div class="cards-container" id="current-player-cards"></div>
+                    </div>
+                </div>
+                
+                <div class="status-section" id="status-section">
+                    <div class="status-header">单位状态</div>
+                    <div class="status-container" id="status-container">
+                        <div class="status-empty">无状态</div>
+                    </div>
+                </div>
+            </div>
+        </section>
+        
+        <div id="batch-move-hint">已选中0个单位 - 使用键盘(QWERASDZXC)进行批量移动</div>
+        
+        <div id="card-use-hint" class="card-use-hint">
+            <span class="card-use-text">请选择目标单位</span>
+            <span class="card-use-name" id="card-use-name"></span>
+            <button class="card-use-cancel" id="card-use-cancel">取消</button>
+        </div>
+        
+        <div id="card-tooltip" class="card-tooltip"></div>
+    </main>
+    
+    <div class="controls-overlay" id="controls-overlay">
+        <div class="controls-content">
+            <button type="button" class="controls-close" id="controls-close" aria-label="关闭控制说明" title="关闭">×</button>
+            <h2>控制说明</h2>
+            <p>使用以下按键移动选中的棋子（每回合可移动两次）:</p>
+            <div class="keys">
+                <div class="key">Q</div>
+                <div class="key">W</div>
+                <div class="key">E</div>
+                <div class="key">A</div>
+                <div class="key">S</div>
+                <div class="key">D</div>
+                <div class="key">Z</div>
+                <div class="key">X</div>
+                <div class="key">C</div>
+            </div>
+            <p>注: S键为中心键，按下S键时选中的棋子不会移动；其他键对应8个方向</p>
+            <h4>鼠标操作:</h4>
+            <p>• 左键拖动: 框选多个单位</p>
+            <p>• Ctrl+左键拖动: 拖动地图</p>
+            <p>• 鼠标滚轮: 缩放地图</p>
+            <h4>界面操作:</h4>
+            <p>• H: 切换紧凑模式（收紧各功能区，让地图更大）</p>
+            <p>• Shift+H: 打开显示样式选项卡（等高边缘/格线/高度数字）</p>
+            <p class="close-hint">按 F1 / Esc 或右上角 × 关闭（F1 也可打开）</p>
+        </div>
+    </div>
+    
+    <div class="dim-overlay" id="dim-overlay"></div>
+    
+    <div class="message-wrap" id="message-wrap">
+        <div class="message" id="message"></div>
+        <button type="button" class="message-close" id="message-close" aria-label="关闭提示" title="关闭提示">×</button>
+    </div>
+    
+    <!-- 配置与工具 -->
+    <script src="ui/notice_center.js"></script>
+    <script src="utils/event_bus.js"></script>
+    <script src="utils/dom_cache.js"></script>
+    <script src="utils/damage_calculator.js"></script>
+    <script src="utils/unit_data.js"></script>
+    <script src="utils/unit_renderer.js"></script>
+    <script src="utils/api_client.js"></script>
+    <script src="utils/unit_registry.js"></script>
+    <script src="utils/dead_unit_board.js"></script>
+    
+    <!-- 单位基类 -->
+    <script src="units/units.js"></script>
+    <script src="units/unit_manager_base.js"></script>
+    
+    <!-- 卡牌系统 -->
+    <script src="cards/card_classes.js"></script>
+    <script src="cards/cards.js"></script>
+    
+    <!-- 阵型系统 -->
+    <script src="formations/formation_rules.js"></script>
+<script src="formations/formation_registry.js"></script>
+<script src="formations/formation.js"></script>
+    <script src="formations/formation_effects.js"></script>
+    <script src="formations/formation_turn_manager.js"></script>
+    
+    <!-- AI 系统 -->
+    <script src="ai/ai_manager.js"></script>
+    <script src="ai/ai_movement_manager.js"></script>
+    <script src="ai/ai_deployment_manager.js"></script>
+    
+    <!-- 单位管理器（每个兵种独立的攻击/移动逻辑） -->
+    <script src="units/thrower_manager.js"></script>
+    <script src="units/health_bar_manager.js"></script>
+    <script src="units/direction_arrow_manager.js"></script>
+    <script src="units/archer_manager.js"></script>
+    <script src="units/armor_destroyer_manager.js"></script>
+    <script src="units/axe_warrior_manager.js"></script>
+    <script src="units/ballista_manager.js"></script>
+    <script src="units/cavalry_manager.js"></script>
+    <script src="units/crossbowman_manager.js"></script>
+    <script src="units/elephant_warrior_manager.js"></script>
+    <script src="units/healer_manager.js"></script>
+    <script src="units/knight_apprentice_manager.js"></script>
+    <script src="units/knight_manager.js"></script>
+    <script src="units/mage_manager.js"></script>
+    <script src="units/shield_bearer_manager.js"></script>
+    <script src="units/spearman_manager.js"></script>
+    <script src="units/strongman_manager.js"></script>
+    <script src="units/sword_warrior_manager.js"></script>
+    
+    <!-- 核心管理器 -->
+    <script src="managers/save_codec.js?v=2"></script>
+    <script src="managers/name_manager.js"></script>
+    <!-- Shift+H 显示样式选项卡（H 已改为紧凑模式开关） -->
+    <div id="style-panel" class="style-panel" aria-hidden="true">
+        <div class="style-panel-header">
+            <span class="style-panel-title">显示样式</span>
+            <button type="button" class="style-panel-close" id="style-panel-close" aria-label="关闭">×</button>
+        </div>
+        <label class="style-option">
+            <input type="checkbox" id="toggle-height-edges" checked>
+            <span class="style-option-name">等高边缘</span>
+            <span class="style-option-desc">高差边界亮/暗边</span>
+        </label>
+        <label class="style-option">
+            <input type="checkbox" id="toggle-grid-lines" checked>
+            <span class="style-option-name">格线</span>
+            <span class="style-option-desc">相邻格子的深色分隔线</span>
+        </label>
+        <label class="style-option">
+            <input type="checkbox" id="toggle-height-numbers">
+            <span class="style-option-name">高度数字</span>
+            <span class="style-option-desc">显示 -1 / 0 / 1 / 2</span>
+        </label>
+        <div class="style-panel-hint">按 Shift+H 打开/关闭 · Esc 关闭</div>
+    </div>
+
+    <script src="utils/FastNoiseLite.js"></script>
+    <script src="utils/terrain_generator.js"></script>
+    <script src="utils/account_session.js"></script>
+    <script src="utils/save_file.js"></script>
+    <script src="utils/local_save_store.js"></script>
+    <script src="managers/grid_manager.js"></script>
+    <script src="managers/player_manager.js"></script>
+    <script src="managers/status_manager.js"></script>
+    <script src="managers/turn_manager.js"></script>
+    <script src="managers/battle_manager.js"></script>
+    <script src="managers/attack_manager.js"></script>
+    <script src="managers/movement_manager.js"></script>
+    <script src="managers/structure_manager.js"></script>
+    <script src="managers/building_manager.js"></script>
+    <script src="managers/action_manager.js"></script>
+    <script src="managers/fog_of_war_manager.js"></script>
+    <script src="managers/resource_loader.js"></script>
+    <script src="managers/debug_manager.js"></script>
+    <script src="managers/training_manager.js"></script>
+    <script src="managers/save_manager.js"></script>
+    <script src="managers/game_init_manager.js"></script>
+    <script src="managers/manager_loader.js"></script>
+    <script src="utils/online_resume_store.js"></script>
+    <script src="managers/online_battle.js"></script>
+    <script src="managers/online_sync_manager.js"></script>
+    
+    <!-- UI 组件 -->
+    <script src="ui/display_manager.js"></script>
+    <script src="ui/compact_mode.js"></script>
+    <script src="ui/keyboard_handler.js"></script>
+    <script src="ui/mouse_handler.js"></script>
+    <script src="ui/overlay_manager.js"></script>
+    <script src="ui/selection_manager.js"></script>
+    <script src="ui/map_window_manager.js"></script>
+    <script src="ui/projection_manager.js"></script>
+    <!-- 账号登录弹窗（游戏页隐藏右上角账号条；存档按账号保存在本机，未登录点存档会打开此弹窗） -->
+    <script src="ui/account_panel.js"></script>
+    
+    <!-- 管理配置（必须在所有类定义之后，game.js 之前） -->
+    <script src="managers/manager_config.js"></script>
+    
+    <!-- 游戏主逻辑 -->
+    <script src="game.js"></script>
+    <!-- BUG 速记（右下角 🐞 / Ctrl+Shift+B），记录存服务端 /api/bugs -->
+    <script src="ui/bug_notebook.js"></script>
+    <script>
+        const game = new WarPieceGame();
+        game.initialize();
+    </script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+/* CSS 变量定义 */
+
+:root {
+    --primary-blue: #3b82f6;
+    --primary-red: #ef4444;
+    --primary-green: #22c55e;
+    --primary-orange: #f97316;
+    --primary-purple: #a855f7;
+    --dark-bg: #1e293b;
+    --card-bg: #334155;
+    --light-bg: #475569;
+    --text-primary: #f1f5f9;
+    --text-secondary: #94a3b8;
+    --accent-gold: #fbbf24;
+    --pixel-border: 4px solid #0f172a;
+    --pixel-shadow: 4px 4px 0px #0f172a;
+    --pixel-shadow-light: 2px 2px 0px #0f172a;
+}

@@ -1,0 +1,961 @@
+/* 主题 A：羊皮纸战争室 —— 深色胡桃木桌面 + 羊皮纸面板 + 火漆红/黄铜点缀 */
+html.theme-parchment {
+    --t-font: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'SimSun', 'Georgia', serif;
+    --t-font-title: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'SimSun', 'Georgia', serif;
+
+    --t-bg: #1d140d;
+    --t-bg-img:
+        linear-gradient(180deg, rgba(18, 11, 6, 0.32) 0%, rgba(18, 11, 6, 0.82) 100%),
+        url('../../images/ui/start-bg.jpg');
+
+
+    --t-panel: #e7d9b9;
+    --t-panel-img: linear-gradient(180deg, #efe3c6 0%, #e2d2ab 100%);
+    --t-panel-2: #dccba5;
+    --t-panel-3: #cfbb8c;
+
+    --t-line: #5a3a1d;
+    --t-line-2: rgba(90, 58, 29, 0.32);
+    --t-line-w: 2px;
+    --t-radius: 6px;
+    --t-radius-sm: 4px;
+    --t-shadow: 0 8px 22px rgba(0, 0, 0, 0.5), inset 0 0 0 1px rgba(255, 255, 255, 0.45);
+    --t-shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+    --t-shadow-hover: 0 12px 26px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.5);
+
+    --t-text: #3a2817;
+    --t-muted: #7b6548;
+
+    --t-accent: #9b2c2c;
+    --t-accent-text: #fff6e6;
+    --t-accent-line: #6d1c1c;
+    --t-save: #2f5d8c;
+    --t-save-text: #fff6e6;
+    --t-gold: #b07d1f;
+    --t-gold-text: #fff8e6;
+
+    --t-p1: #2f5d8c;
+    --t-p1-bg: rgba(47, 93, 140, 0.14);
+    --t-p2: #a13a2e;
+    --t-p2-bg: rgba(161, 58, 46, 0.14);
+
+    --t-danger: #a13a2e;
+    --t-danger-text: #fff6e6;
+    --t-success: #4b7a3a;
+    --t-success-text: #fff6e6;
+
+    --t-btn: #dccba5;
+    --t-btn-text: #3a2817;
+    --t-btn-line: #5a3a1d;
+
+    --t-title: #e9c46a;
+    --t-title-shadow: 0 3px 0 #120a05, 0 0 26px rgba(233, 196, 106, 0.28);
+    --t-header-text: #7a3b1e;
+    --t-header-line: rgba(122, 59, 30, 0.35);
+
+    --t-map-frame: #2a1d12;
+    --t-map-line: #b07d1f;
+    --t-track: #2a1d12;
+    --t-deck: rgba(90, 58, 29, 0.28);
+
+    --t-input-bg: #f6ecd4;
+    --t-input-line: #b89b6a;
+    --t-selected: rgba(176, 125, 31, 0.22);
+    --t-gold-glow: rgba(176, 125, 31, 0.38);
+    --t-backdrop: rgba(18, 11, 6, 0.8);
+    --t-scrollbar: #b89b6a;
+    --t-scrollbar-track: #efe3c6;
+}
+
+/* 羊皮纸面板：纸纹 + 内描边 */
+html.theme-parchment .top-bar,
+html.theme-parchment .building-panel,
+html.theme-parchment .cards-section,
+html.theme-parchment .status-section,
+html.theme-parchment .unit-info-container,
+html.theme-parchment .mode-button,
+html.theme-parchment .menu-button,
+html.theme-parchment .lobby-container,
+html.theme-parchment .modal-content,
+html.theme-parchment #game-mode-screen .mode-screen-content,
+html.theme-parchment .style-panel {
+    background-image:
+        repeating-linear-gradient(0deg, rgba(120, 80, 30, 0.045) 0 1px, transparent 1px 3px),
+        var(--t-panel-img);
+}
+
+/* 地图：胡桃木底 + 黄铜画框 */
+html.theme-parchment .game-container {
+    border: 3px solid #b07d1f;
+    box-shadow:
+        0 0 0 2px #5a3a1d,
+        0 14px 34px rgba(0, 0, 0, 0.6),
+        inset 0 0 0 2px rgba(0, 0, 0, 0.4);
+}
+
+/* 顶部玩家条：火漆印章感 */
+html.theme-parchment .player-info {
+    box-shadow: var(--t-shadow-sm);
+}
+
+html.theme-parchment .player-info.player1 { border-color: #2f5d8c; }
+html.theme-parchment .player-info.player2 { border-color: #a13a2e; }
+
+/* 标题：烫金 */
+html.theme-parchment .game-title,
+html.theme-parchment .mode-title,
+html.theme-parchment .loading-title {
+    letter-spacing: 10px;
+    text-shadow: 0 4px 0 rgba(10, 6, 3, 0.65), 0 0 32px rgba(233, 196, 106, 0.45);
+}
+
+html.theme-parchment .game-subtitle {
+    color: #f2e5c8;
+    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);
+    letter-spacing: 7px;
+}
+
+/* 浅色羊皮纸面板上的标题：深红烫印，避免浅金在米色上对比不足 */
+html.theme-parchment #game-mode-screen .mode-screen-title,
+html.theme-parchment .modal-title,
+html.theme-parchment .lobby-title,
+html.theme-parchment .controls-content h2 {
+    background: linear-gradient(180deg, #9b3a1e 0%, #6d2412 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    -webkit-text-fill-color: transparent;
+    text-shadow: none;
+    filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.45));
+}
+
+/* 深色战局/桌面背景上的辅助文字：提亮，避免深棕在暗底上看不清 */
+html.theme-parchment .mode-subtitle {
+    color: #e6d7b8;
+    text-shadow: 0 2px 8px rgba(0, 0, 0, 0.85);
+}
+
+html.theme-parchment .sub,
+html.theme-parchment .footer,
+html.theme-parchment #status-line {
+    color: #dccbaa;
+    text-shadow: 0 2px 8px rgba(0, 0, 0, 0.85);
+}
+
+html.theme-parchment .wrap a:not(.btn) {
+    color: #f2d99a;
+}
+
+html.theme-parchment .empty {
+    background: rgba(231, 217, 185, 0.92);
+    color: #5a452c;
+    border-color: rgba(90, 58, 29, 0.35);
+    box-shadow: var(--t-shadow-sm);
+}
+
+/* 按钮：皮革 + 黄铜钉 */
+html.theme-parchment .menu-button,
+html.theme-parchment .mode-option-btn,
+html.theme-parchment .mode-button {
+    position: relative;
+}
+
+html.theme-parchment .menu-button::after,
+html.theme-parchment .mode-option-btn::after,
+html.theme-parchment .mode-button::after {
+    content: '';
+    position: absolute;
+    inset: 4px;
+    border: 1px dashed rgba(90, 58, 29, 0.35);
+    border-radius: inherit;
+    pointer-events: none;
+}
+
+html.theme-parchment .menu-button.primary::after,
+html.theme-parchment .mode-option-btn.primary::after {
+    border-color: rgba(255, 246, 230, 0.4);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   A 2.0：动态氛围与细节
+   - 背景视差 / 暖色烛光 / 飘浮余烬（canvas 由 ui_theme.js 挂载）
+   - 烫金标题流光、徽记悬浮、菜单错峰入场、按钮扫光
+   - 战局界面：角饰、回合脉冲、数值跳动、卡牌/建筑悬浮
+   ═══════════════════════════════════════════════════════════════ */
+
+@keyframes parchmentRise {
+    from { opacity: 0; transform: translateY(16px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes parchmentFoil {
+    0%, 100% { background-position: 0% 50%; }
+    50% { background-position: 100% 50%; }
+}
+
+@keyframes parchmentEmblemFloat {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-7px); }
+}
+
+@keyframes parchmentEmblemGlow {
+    0%, 100% {
+        box-shadow: 0 0 0 2px rgba(233, 196, 106, 0.55), 0 0 0 6px rgba(29, 20, 13, 0.55), 0 0 30px rgba(233, 180, 90, 0.32), 0 12px 30px rgba(0, 0, 0, 0.6);
+    }
+    50% {
+        box-shadow: 0 0 0 2px rgba(255, 224, 150, 0.8), 0 0 0 6px rgba(29, 20, 13, 0.55), 0 0 52px rgba(255, 200, 110, 0.55), 0 12px 30px rgba(0, 0, 0, 0.6);
+    }
+}
+
+@keyframes parchmentEmblemIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+@keyframes parchmentCandleFlicker {
+    0%, 100% { opacity: 0.85; transform: translate3d(0, 0, 0) scale(1); }
+    22% { opacity: 0.65; transform: translate3d(1%, 0.5%, 0) scale(1.03); }
+    47% { opacity: 0.95; transform: translate3d(-0.6%, -0.4%, 0) scale(0.99); }
+    71% { opacity: 0.74; transform: translate3d(0.4%, 0.6%, 0) scale(1.02); }
+}
+
+@keyframes parchmentStatBump {
+    0% { transform: scale(1); box-shadow: 0 0 0 rgba(255, 214, 120, 0); }
+    35% { transform: scale(1.22); color: #5a2a12; background: #f7e3a6; box-shadow: 0 0 0 3px rgba(255, 214, 120, 0.5), 0 0 16px rgba(255, 200, 100, 0.5); }
+    100% { transform: scale(1); box-shadow: 0 0 0 rgba(255, 214, 120, 0); }
+}
+
+@keyframes parchmentTurnRing {
+    0% { transform: scale(0.85); opacity: 0.95; box-shadow: 0 0 0 0 rgba(255, 215, 130, 0.75), 0 0 18px rgba(255, 205, 110, 0.9); }
+    70% { transform: scale(1.18); opacity: 0.4; box-shadow: 0 0 0 12px rgba(255, 215, 130, 0), 0 0 24px rgba(255, 205, 110, 0.25); }
+    100% { transform: scale(1.28); opacity: 0; box-shadow: 0 0 0 18px rgba(255, 215, 130, 0), 0 0 0 rgba(255, 205, 110, 0); }
+}
+
+@keyframes parchmentStatusPulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(233, 196, 106, 0.55); }
+    50% { box-shadow: 0 0 0 5px rgba(233, 196, 106, 0); }
+}
+
+@keyframes parchmentDotPulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(176, 125, 31, 0.5); }
+    50% { box-shadow: 0 0 0 4px rgba(176, 125, 31, 0); }
+}
+
+@keyframes parchmentBarShimmer {
+    0% { background-position: 0% 50%; }
+    100% { background-position: 200% 50%; }
+}
+
+@keyframes parchmentModalIn {
+    from { opacity: 0; transform: translateY(12px) scale(0.985); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes parchmentModalFade {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+@keyframes parchmentPanelIn {
+    from { opacity: 0; transform: translateY(14px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes parchmentSlideLeft {
+    from { opacity: 0; transform: translateX(-22px); }
+    to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes parchmentSlideRight {
+    from { opacity: 0; transform: translateX(22px); }
+    to { opacity: 1; transform: translateX(0); }
+}
+
+/* ── 动态氛围层：余烬粒子 + 烛光 + 暗角 ─────────────── */
+#ui-fx-layer {
+    position: fixed;
+    inset: 0;
+    z-index: 30;
+    pointer-events: none;
+    overflow: hidden;
+    display: none;
+}
+
+html.theme-parchment #ui-fx-layer {
+    display: block;
+}
+
+#ui-fx-layer #ui-fx-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0.9;
+}
+
+#ui-fx-layer .ui-fx-glow {
+    position: absolute;
+    left: -12vw;
+    top: -26vh;
+    width: 78vw;
+    height: 96vh;
+    background: radial-gradient(circle at 38% 38%, rgba(255, 196, 108, 0.2) 0%, rgba(255, 160, 64, 0.07) 42%, transparent 68%);
+    filter: blur(8px);
+    animation: parchmentCandleFlicker 6s ease-in-out infinite;
+}
+
+#ui-fx-layer .ui-fx-vignette {
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(ellipse at 50% 46%, transparent 48%, rgba(8, 5, 2, 0.52) 100%);
+}
+
+#ui-fx-layer.fx-game #ui-fx-canvas {
+    opacity: 0.42;
+}
+
+#ui-fx-layer.fx-game .ui-fx-glow {
+    opacity: 0.62;
+}
+
+#ui-fx-layer.fx-game .ui-fx-vignette {
+    background: radial-gradient(ellipse at 50% 46%, transparent 58%, rgba(8, 5, 2, 0.42) 100%);
+}
+
+/* ── 屏幕背景视差 + 画框暗角 ────────────────────────── */
+html.theme-parchment .screen,
+html.theme-parchment .mode-selection-screen,
+html.theme-parchment .loading-screen {
+    background-size: calc(100% + 28px) calc(100% + 28px);
+    background-position: calc(50% + var(--fx-px, 0px)) calc(50% + var(--fx-py, 0px));
+    transition: background-position 0.5s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+html.theme-parchment #main-screen::before,
+html.theme-parchment #game-mode-screen::before {
+    content: '';
+    position: absolute;
+    inset: 16px;
+    z-index: 1;
+    pointer-events: none;
+    border: 1px solid rgba(233, 196, 106, 0.28);
+    background:
+        linear-gradient(#f3dfa8, #f3dfa8) left top / 36px 2px no-repeat,
+        linear-gradient(#f3dfa8, #f3dfa8) left top / 2px 36px no-repeat,
+        linear-gradient(#f3dfa8, #f3dfa8) right top / 36px 2px no-repeat,
+        linear-gradient(#f3dfa8, #f3dfa8) right top / 2px 36px no-repeat,
+        linear-gradient(#f3dfa8, #f3dfa8) left bottom / 36px 2px no-repeat,
+        linear-gradient(#f3dfa8, #f3dfa8) left bottom / 2px 36px no-repeat,
+        linear-gradient(#f3dfa8, #f3dfa8) right bottom / 36px 2px no-repeat,
+        linear-gradient(#f3dfa8, #f3dfa8) right bottom / 2px 36px no-repeat;
+    box-shadow: inset 0 0 110px rgba(0, 0, 0, 0.42);
+    opacity: 0.9;
+}
+
+html.theme-parchment .start-content,
+html.theme-parchment .mode-screen-content {
+    position: relative;
+    z-index: 2;
+}
+
+/* ── 开始菜单：徽记 / 标题 / 副标题 ─────────────────── */
+html.theme-parchment .game-emblem {
+    animation:
+        parchmentEmblemIn 0.9s ease-out backwards,
+        parchmentEmblemFloat 5.8s 1s ease-in-out infinite,
+        parchmentEmblemGlow 5.8s 1s ease-in-out infinite;
+}
+
+html.theme-parchment .game-title {
+    background: linear-gradient(102deg, #d8b25a 0%, #fff4c8 19%, #e9c46a 35%, #b8862e 51%, #f9e9b5 69%, #d8b25a 100%);
+    background-size: 230% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    text-shadow: none;
+    filter: drop-shadow(0 4px 0 rgba(10, 6, 3, 0.62)) drop-shadow(0 0 28px rgba(233, 196, 106, 0.35));
+    animation:
+        parchmentRise 0.85s 0.08s cubic-bezier(0.2, 0.8, 0.2, 1) backwards,
+        parchmentFoil 9s 1s ease-in-out infinite;
+    margin-bottom: 6px;
+}
+
+html.theme-parchment .game-subtitle {
+    margin-bottom: 8px;
+    animation: parchmentRise 0.85s 0.16s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+
+html.theme-parchment .game-tagline {
+    margin-top: 0;
+    margin-bottom: 16px;
+    color: #d9c59e;
+    font-size: 14px;
+    letter-spacing: 7px;
+    text-shadow: 0 2px 8px rgba(0, 0, 0, 0.85);
+    animation: parchmentRise 0.85s 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+
+html.theme-parchment .title-ornament {
+    color: #d9b45c;
+    opacity: 1;
+    margin-bottom: 30px;
+    text-shadow: 0 0 14px rgba(255, 210, 120, 0.45);
+    animation: parchmentRise 0.85s 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+
+html.theme-parchment .title-ornament::before,
+html.theme-parchment .title-ornament::after {
+    width: 150px;
+    box-shadow: 0 0 8px rgba(255, 210, 120, 0.25);
+}
+
+/* ── 菜单按钮：错峰入场 + 扫光 + 图标徽章 ───────────── */
+html.theme-parchment .menu-buttons .menu-button {
+    position: relative;
+    overflow: hidden;
+    animation: parchmentRise 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+    transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.28s ease, filter 0.28s ease, background 0.28s ease;
+}
+
+html.theme-parchment .menu-primary .menu-button:nth-child(1) { animation-delay: 0.42s; }
+html.theme-parchment .menu-primary .menu-button:nth-child(2) { animation-delay: 0.5s; }
+html.theme-parchment .menu-primary .menu-button:nth-child(3) { animation-delay: 0.58s; }
+html.theme-parchment .menu-secondary .menu-button:nth-child(1) { animation-delay: 0.66s; }
+html.theme-parchment .menu-secondary .menu-button:nth-child(2) { animation-delay: 0.72s; }
+html.theme-parchment .menu-secondary .menu-button:nth-child(3) { animation-delay: 0.78s; }
+html.theme-parchment .menu-secondary .menu-button:nth-child(4) { animation-delay: 0.84s; }
+html.theme-parchment .menu-secondary .menu-button:nth-child(5) { animation-delay: 0.9s; }
+
+html.theme-parchment .menu-button::before {
+    content: '';
+    position: absolute;
+    top: -40%;
+    bottom: -40%;
+    left: -75%;
+    width: 55%;
+    background: linear-gradient(100deg, transparent 0%, rgba(255, 248, 225, 0.34) 50%, transparent 100%);
+    transform: skewX(-18deg);
+    transition: left 0.7s cubic-bezier(0.2, 0.7, 0.2, 1);
+    pointer-events: none;
+    z-index: 1;
+}
+
+html.theme-parchment .menu-button:hover::before {
+    left: 130%;
+}
+
+html.theme-parchment .menu-button > * {
+    position: relative;
+    z-index: 2;
+}
+
+html.theme-parchment .menu-button:hover {
+    transform: translateY(-3px);
+    box-shadow:
+        0 16px 30px rgba(0, 0, 0, 0.5),
+        0 0 0 1px rgba(255, 232, 175, 0.55),
+        inset 0 1px 0 rgba(255, 255, 255, 0.4);
+}
+
+html.theme-parchment .menu-button:active {
+    transform: translateY(0) scale(0.99);
+    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+
+html.theme-parchment .menu-button .menu-icon {
+    background: rgba(90, 58, 29, 0.1);
+    border-color: rgba(90, 58, 29, 0.34);
+    color: #4a3219;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 2px 6px rgba(0, 0, 0, 0.18);
+}
+
+html.theme-parchment .menu-button.primary .menu-icon {
+    background: rgba(22, 10, 6, 0.2);
+    border-color: rgba(255, 230, 180, 0.45);
+    color: #ffe9c4;
+    box-shadow: inset 0 1px 0 rgba(255, 240, 210, 0.2), 0 2px 6px rgba(0, 0, 0, 0.28);
+}
+
+html.theme-parchment .menu-button:hover .menu-icon {
+    background: rgba(255, 232, 175, 0.26);
+}
+
+html.theme-parchment .menu-button.primary:hover .menu-icon {
+    background: rgba(255, 232, 175, 0.2);
+    border-color: rgba(255, 240, 210, 0.75);
+}
+
+/* ── 游戏方式 / 模式选择：按钮入场与扫光 ─────────────── */
+html.theme-parchment .mode-screen-content {
+    animation: parchmentModalIn 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+html.theme-parchment #game-mode-screen .mode-screen-content::before {
+    content: '';
+    display: block;
+    width: 58px;
+    height: 58px;
+    margin: -6px auto 10px;
+    background: url('../../images/ui/emblem.jpg') center / cover no-repeat;
+    border-radius: 13px;
+    box-shadow: 0 0 0 2px rgba(233, 196, 106, 0.6), 0 0 18px rgba(255, 204, 110, 0.25), 0 6px 16px rgba(0, 0, 0, 0.35);
+}
+
+html.theme-parchment .mode-option-btn {
+    overflow: hidden;
+    transition: transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.24s ease, background 0.24s ease;
+}
+
+html.theme-parchment .mode-option-btn:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 10px 20px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+html.theme-parchment .mode-button {
+    overflow: hidden;
+    transition: transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.24s ease;
+}
+
+html.theme-parchment .mode-icon {
+    color: #8a5b16;
+    background: rgba(176, 125, 31, 0.12);
+    border-color: rgba(176, 125, 31, 0.5);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 2px 6px rgba(0, 0, 0, 0.12);
+}
+
+html.theme-parchment .mode-button:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 14px 28px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 232, 175, 0.5);
+}
+
+/* ── 顶部栏 / 玩家条 / 资源数值 ─────────────────────── */
+html.theme-parchment .top-bar {
+    position: relative;
+    animation: parchmentPanelIn 0.55s 0.02s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+
+html.theme-parchment .left-panel {
+    animation: parchmentSlideLeft 0.62s 0.08s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+
+html.theme-parchment .right-panel {
+    animation: parchmentSlideRight 0.62s 0.12s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+
+html.theme-parchment .game-container {
+    animation: parchmentPanelIn 0.65s 0.05s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+
+html.theme-parchment .save-button,
+html.theme-parchment .surrender-button,
+html.theme-parchment .recruit-button,
+html.theme-parchment .upgrade-base-button {
+    transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.22s ease, filter 0.22s ease;
+}
+
+html.theme-parchment .save-button:hover,
+html.theme-parchment .surrender-button:hover,
+html.theme-parchment .recruit-button:hover,
+html.theme-parchment .upgrade-base-button:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 16px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+    filter: brightness(1.06);
+}
+
+html.theme-parchment .top-bar::before {
+    content: '';
+    position: absolute;
+    left: 14px;
+    right: 14px;
+    top: 4px;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(233, 196, 106, 0.7), transparent);
+    pointer-events: none;
+    z-index: 3;
+}
+
+html.theme-parchment .player-info {
+    transition: box-shadow 0.3s ease, transform 0.3s ease;
+}
+
+html.theme-parchment .player-info.active-turn {
+    box-shadow:
+        0 0 0 2px rgba(233, 196, 106, 0.85),
+        0 0 20px rgba(255, 208, 120, 0.42),
+        inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+html.theme-parchment .player-info.active-turn .player-label::before {
+    animation: parchmentCrownPulse 2.4s ease-in-out infinite;
+}
+
+@keyframes parchmentCrownPulse {
+    0%, 100% { color: #b07d1f; text-shadow: 0 0 0 rgba(255, 214, 120, 0); }
+    50% { color: #e2a93a; text-shadow: 0 0 10px rgba(255, 210, 120, 0.85); }
+}
+
+html.theme-parchment .player-info.player1,
+html.theme-parchment .player-info.player2 {
+    background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.44) 0%, rgba(255, 255, 255, 0) 48%);
+}
+
+html.theme-parchment .player-info .player-label::before {
+    content: '♛';
+    color: #b07d1f;
+    margin-right: 4px;
+    font-size: 0.78rem;
+    text-shadow: none;
+}
+
+html.theme-parchment .player-info .stat-value {
+    transition: background 0.25s ease, color 0.25s ease, box-shadow 0.25s ease;
+    display: inline-block;
+}
+
+html.theme-parchment .player-info .stat-value.stat-bump {
+    animation: parchmentStatBump 0.55s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* ── 面板标题：菱形铜钉 ─────────────────────────────── */
+html.theme-parchment .unit-info-header,
+html.theme-parchment .cards-header,
+html.theme-parchment .status-header,
+html.theme-parchment .building-panel-header {
+    position: relative;
+}
+
+html.theme-parchment .unit-info-header::after,
+html.theme-parchment .cards-header::after,
+html.theme-parchment .status-header::after,
+html.theme-parchment .building-panel-header::after {
+    content: '❖';
+    float: right;
+    color: #b07d1f;
+    font-size: 9px;
+    opacity: 0.8;
+    letter-spacing: 0;
+    text-shadow: none;
+}
+
+/* ── 战局：地图画框角饰 ─────────────────────────────── */
+html.theme-parchment .game-container::after {
+    content: '';
+    position: absolute;
+    inset: 7px;
+    z-index: 6;
+    pointer-events: none;
+    background:
+        linear-gradient(#f3dfa8, #f3dfa8) left top / 26px 2px no-repeat,
+        linear-gradient(#f3dfa8, #f3dfa8) left top / 2px 26px no-repeat,
+        linear-gradient(#f3dfa8, #f3dfa8) right top / 26px 2px no-repeat,
+        linear-gradient(#f3dfa8, #f3dfa8) right top / 2px 26px no-repeat,
+        linear-gradient(#f3dfa8, #f3dfa8) left bottom / 26px 2px no-repeat,
+        linear-gradient(#f3dfa8, #f3dfa8) left bottom / 2px 26px no-repeat,
+        linear-gradient(#f3dfa8, #f3dfa8) right bottom / 26px 2px no-repeat,
+        linear-gradient(#f3dfa8, #f3dfa8) right bottom / 2px 26px no-repeat;
+    opacity: 0.82;
+    filter: drop-shadow(0 0 4px rgba(0, 0, 0, 0.65));
+}
+
+/* ── 战局：回合滑轨 / 火焰印章 ─────────────────────── */
+html.theme-parchment .turn-slider .slider-track {
+    height: 10px;
+    background: linear-gradient(180deg, #4a3420 0%, #2a1d12 45%, #1b120b 100%);
+    border: 2px solid #b07d1f;
+    box-shadow:
+        0 0 0 1px #3a2717,
+        inset 0 2px 5px rgba(0, 0, 0, 0.65),
+        0 2px 6px rgba(0, 0, 0, 0.35);
+    border-radius: 999px;
+}
+
+html.theme-parchment .slider-ball {
+    filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.55));
+}
+
+html.theme-parchment .slider-ball::before {
+    content: '';
+    position: absolute;
+    inset: -6px;
+    border-radius: 50%;
+    border: 2px solid #e2c073;
+    background:
+        radial-gradient(circle at 50% 50%, rgba(255, 236, 180, 0.28) 0%, rgba(255, 214, 120, 0.08) 55%, rgba(0, 0, 0, 0) 72%);
+    box-shadow:
+        0 0 0 1px rgba(60, 36, 14, 0.75),
+        0 0 14px rgba(255, 210, 120, 0.55),
+        inset 0 0 8px rgba(255, 230, 170, 0.35);
+    pointer-events: none;
+}
+
+html.theme-parchment .slider-ball.player1-turn::before { border-color: #7fb2e6; }
+html.theme-parchment .slider-ball.player2-turn::before { border-color: #e07a5f; }
+
+html.theme-parchment .turn-slider.turn-pulse .slider-ball::before {
+    animation: parchmentTurnRing 0.9s ease-out;
+}
+
+html.theme-parchment .round-number {
+    color: #ffe9b0;
+    text-shadow:
+        -1px -1px 0 #2a180c,
+        1px -1px 0 #2a180c,
+        -1px 1px 0 #2a180c,
+        1px 1px 0 #2a180c,
+        0 0 6px rgba(255, 210, 120, 0.7);
+    display: inline-block;
+}
+
+html.theme-parchment .round-number.stat-bump {
+    animation: parchmentStatBump 0.55s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* ── 战局：卡牌 / 建筑悬浮 ──────────────────────────── */
+html.theme-parchment .building-button {
+    transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.22s ease, border-color 0.22s ease, background 0.22s ease;
+}
+
+html.theme-parchment .building-button:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 16px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+html.theme-parchment .building-button.selected-deployment-unit {
+    box-shadow: 0 0 0 2px rgba(255, 214, 120, 0.55), 0 0 18px rgba(255, 196, 100, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+    animation: parchmentSelectedGlow 2.2s ease-in-out infinite;
+}
+
+@keyframes parchmentSelectedGlow {
+    0%, 100% { box-shadow: 0 0 0 2px rgba(255, 214, 120, 0.45), 0 0 12px rgba(255, 196, 100, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.4); }
+    50% { box-shadow: 0 0 0 2px rgba(255, 226, 150, 0.75), 0 0 22px rgba(255, 200, 110, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.4); }
+}
+
+html.theme-parchment .card {
+    transition: transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.24s ease, border-color 0.24s ease;
+    animation: parchmentCardDeal 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+
+html.theme-parchment .cards-container .card:nth-child(2) { animation-delay: 0.06s; }
+html.theme-parchment .cards-container .card:nth-child(3) { animation-delay: 0.12s; }
+html.theme-parchment .cards-container .card:nth-child(4) { animation-delay: 0.18s; }
+
+@keyframes parchmentCardDeal {
+    from { opacity: 0; transform: translateY(10px) rotate(-1.2deg) scale(0.96); }
+    to { opacity: 1; transform: translateY(0) rotate(0) scale(1); }
+}
+
+html.theme-parchment .card:hover {
+    transform: translateY(-3px) rotate(-0.35deg);
+    box-shadow: 0 10px 20px rgba(0, 0, 0, 0.34), 0 0 0 1px rgba(255, 224, 150, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+
+html.theme-parchment .card-deck:hover .deck-stack:nth-child(1) {
+    box-shadow: 0 6px 14px rgba(0, 0, 0, 0.4), 0 0 12px rgba(255, 210, 120, 0.35);
+}
+
+html.theme-parchment .card-deck:hover .deck-stack:nth-child(1)::after {
+    animation: parchmentFoil 1.6s ease-in-out infinite;
+}
+
+/* ── 卡牌 / 提示条 / 消息 ───────────────────────────── */
+html.theme-parchment .card-use-hint {
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+}
+
+html.theme-parchment .message {
+    box-shadow: 0 18px 50px rgba(0, 0, 0, 0.65), 0 0 0 2px #b07d1f, inset 0 0 0 1px rgba(255, 255, 255, 0.45);
+    font-family: var(--t-font-title);
+    letter-spacing: 2px;
+}
+
+/* ── 在线大厅：房间卡片 / 状态点 ────────────────────── */
+html.theme-parchment .room-card {
+    transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.22s ease, border-color 0.22s ease;
+}
+
+html.theme-parchment .room-card:hover {
+    transform: translateY(-2px);
+    border-color: var(--t-gold);
+    box-shadow: 0 8px 18px rgba(0, 0, 0, 0.35);
+}
+
+html.theme-parchment .lobby-status .status-dot {
+    animation: parchmentStatusPulse 2.4s ease-in-out infinite;
+}
+
+html.theme-parchment .waiting-spinner {
+    border-color: rgba(233, 196, 106, 0.24);
+    border-top-color: #e9c46a;
+    filter: drop-shadow(0 0 8px rgba(255, 210, 120, 0.45));
+}
+
+/* ── 加载界面 ───────────────────────────────────────── */
+html.theme-parchment .loading-emblem {
+    animation:
+        parchmentEmblemIn 0.8s ease-out backwards,
+        parchmentEmblemFloat 4.6s ease-in-out infinite,
+        parchmentEmblemGlow 4.6s ease-in-out infinite;
+}
+
+html.theme-parchment .loading-title {
+    background: linear-gradient(102deg, #d8b25a 0%, #fff4c8 20%, #e9c46a 38%, #b8862e 54%, #f9e9b5 72%, #d8b25a 100%);
+    background-size: 230% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    text-shadow: none;
+    filter: drop-shadow(0 4px 0 rgba(10, 6, 3, 0.6)) drop-shadow(0 0 26px rgba(233, 196, 106, 0.35));
+    animation: parchmentFoil 9s ease-in-out infinite;
+}
+
+html.theme-parchment .loading-spinner {
+    border-color: rgba(233, 196, 106, 0.22);
+    border-top-color: #e9c46a;
+}
+
+html.theme-parchment .loading-progress {
+    background: #2a1d12;
+    border: 1px solid #b07d1f;
+    box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.6);
+}
+
+html.theme-parchment .loading-progress-bar {
+    background: linear-gradient(90deg, #8f5b16 0%, #e9c46a 28%, #fff3c2 50%, #e9c46a 72%, #8f5b16 100%);
+    background-size: 220% 100%;
+    animation: parchmentBarShimmer 1.8s linear infinite;
+}
+
+html.theme-parchment .loading-text {
+    color: #d9c59e;
+    letter-spacing: 2px;
+    text-shadow: 0 2px 8px rgba(0, 0, 0, 0.85);
+}
+
+/* ── 弹窗 / 账号面板 / 控制说明 ─────────────────────── */
+html.theme-parchment .modal-overlay.active .modal-content {
+    animation: parchmentModalIn 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+html.theme-parchment .modal-overlay.active {
+    animation: parchmentModalFade 0.25s ease-out both;
+}
+
+html.theme-parchment .modal-item {
+    transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease, border-color 0.2s ease;
+}
+
+html.theme-parchment .modal-item:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 16px rgba(0, 0, 0, 0.28);
+}
+
+html.theme-parchment #ap-modal:not([hidden]) .ap-card {
+    animation: parchmentModalIn 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+html.theme-parchment #ap-modal:not([hidden]) {
+    animation: parchmentModalFade 0.25s ease-out both;
+}
+
+html.theme-parchment .controls-content .key {
+    background: linear-gradient(180deg, #f6ecd4 0%, #d9c59e 100%);
+    color: #3a2817;
+    border: 2px solid #5a3a1d;
+    box-shadow: 0 3px 0 #8a6a3c, inset 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+
+/* ── BUG 板：卡片悬浮 + 状态点呼吸 ──────────────────── */
+html.theme-parchment .bug {
+    transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+html.theme-parchment .bug:hover {
+    transform: translateX(2px);
+    box-shadow: 0 8px 18px rgba(0, 0, 0, 0.28);
+}
+
+html.theme-parchment .bug.open .dot {
+    animation: parchmentDotPulse 2.6s ease-in-out infinite;
+}
+
+/* ── 编辑器：输入聚焦 / 悬浮 ─────────────────────────── */
+html.theme-parchment input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):focus,
+html.theme-parchment textarea:focus,
+html.theme-parchment select:focus {
+    border-color: var(--t-gold) !important;
+    box-shadow: 0 0 0 3px rgba(176, 125, 31, 0.22);
+    outline: none;
+}
+
+html.theme-parchment .action-btn,
+html.theme-parchment .btn,
+html.theme-parchment .tool {
+    transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+}
+
+html.theme-parchment .action-btn:hover,
+html.theme-parchment .btn:hover,
+html.theme-parchment .tool:hover {
+    transform: translateY(-1px);
+}
+
+/* ── 主题切换器：皮革药丸 ───────────────────────────── */
+html.theme-parchment .ui-theme-switcher {
+    background: linear-gradient(180deg, #efe3c6 0%, #dccba5 100%);
+    border: 1px solid #5a3a1d;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+
+/* ── 可访问性：键盘焦点 / 文本选区 ───────────────────── */
+html.theme-parchment button:focus-visible,
+html.theme-parchment a:focus-visible,
+html.theme-parchment input:focus-visible,
+html.theme-parchment select:focus-visible,
+html.theme-parchment textarea:focus-visible {
+    outline: 2px solid #f0d58c;
+    outline-offset: 3px;
+}
+
+html.theme-parchment ::selection {
+    background: rgba(155, 44, 44, 0.26);
+    color: #1d140d;
+}
+
+/* ── 无障碍：减少动态效果 ───────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+    html.theme-parchment *,
+    html.theme-parchment *::before,
+    html.theme-parchment *::after {
+        animation-duration: 0.001ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.001ms !important;
+        scroll-behavior: auto !important;
+    }
+
+    #ui-fx-layer {
+        display: none !important;
+    }
+}
+
+/* ── 小屏：收敛画框与装饰 ───────────────────────────── */
+@media (max-width: 768px) {
+    html.theme-parchment #main-screen::before,
+    html.theme-parchment #game-mode-screen::before {
+        inset: 8px;
+    }
+
+    html.theme-parchment .title-ornament::before,
+    html.theme-parchment .title-ornament::after {
+        width: 72px;
+    }
+
+    html.theme-parchment .menu-icon {
+        width: 28px;
+        height: 28px;
+    }
+
+    html.theme-parchment .menu-icon svg {
+        width: 17px;
+        height: 17px;
+    }
+}

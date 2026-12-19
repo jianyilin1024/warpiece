@@ -1,0 +1,1089 @@
+// 基础卡牌类
+class Card {
+    constructor(id, name, type, cost, description) {
+        this.id = id;
+        this.name = name;
+        this.type = type;
+        this.cost = cost;
+        this.description = description;
+    }
+    
+    // 应用卡牌效果（由子类实现；返回 false 表示未生效，卡牌保留）
+    apply(game, cardManager) {
+        throw new Error('子类必须实现apply方法');
+    }
+    
+    // 默认无需清理：选目标/取消 UI 统一由 CardManager 管理
+    cancel(game, cardManager) {}
+    
+    // 获取3x3范围内的所有格子
+    get3x3Cells(game, centerRow, centerCol) {
+        const cells = [];
+        for (let r = centerRow - 1; r <= centerRow + 1; r++) {
+            for (let c = centerCol - 1; c <= centerCol + 1; c++) {
+                if (r >= 0 && r < game.gridSizeY && c >= 0 && c < game.gridSizeX) {
+                    cells.push({ row: r, col: c });
+                }
+            }
+        }
+        return cells;
+    }
+}
+
+// 护甲修复卡牌
+class BattleArmorCard extends Card {
+    constructor() {
+        super('battle_armor', '护甲修复', 'map', 2, 
+              '为3x3范围内所有单位的护甲增加4点耐久值，若护甲值不满8则+1。轻装单位护甲上限3，中装单位护甲上限6，重装单位护甲上限10，耐久上限12');
+    }
+    
+    getArmorMaxValue(piece) {
+        if (piece.type === 'armor_destroyer' || piece.type === 'strongman') {
+            return 3;  // 轻装单位：破甲锥手、大力士
+        } else if (piece.type === 'sword_warrior' || piece.type === 'spearman') {
+            return 6;  // 中装单位：剑兵、矛兵
+        } else if (piece.type === 'axe_warrior') {
+            return 10; // 重装单位：战斧兵
+        }
+        return 8; // 民夫默认值
+    }
+    
+    apply(game, cardManager) {
+        return true;
+    }
+    
+    
+    applyMapClick(game, cardManager, row, col) {
+        return this.applyArmorRepair(game, cardManager, row, col);
+    }
+    
+    
+    
+    applyArmorRepair(game, cardManager, centerRow, centerCol) {
+        const currentPlayer = game.playerManager.currentPlayerId;
+        let repairedCount = 0;
+        
+        const soldierTypes = ['sword_warrior', 'axe_warrior', 'spearman'];
+        const civilianTypes = ['civilian', 'strong_civilian', 'swift_civilian', 'thrower_civilian'];
+        
+        const cells = this.get3x3Cells(game, centerRow, centerCol);
+        
+        for (const cell of cells) {
+            const r = cell.row;
+            const c = cell.col;
+            
+            const piece = game.grid[r][c];
+            if (piece && piece.player === currentPlayer && !piece.isDead) {
+                const hadArmorBefore = piece.armor && piece.armor.durability > 0;
+                
+                if (!piece.armor) {
+                    const initialDurability = (piece.type === 'armor_destroyer' || piece.type === 'strongman') ? 6 : 0;
+                    
+                    piece.armor = {
+                        value: 0,
+                        durability: initialDurability,
+                        layers: 0
+                    };
+                }
+                
+                const armorMax = this.getArmorMaxValue(piece);
+                
+                if (piece.armor.value < 8) {
+                    piece.armor.value = Math.min(piece.armor.value + 1, armorMax);
+                }
+                
+                piece.armor.durability = Math.min(piece.armor.durability + 4, 12);
+                
+                if (!game.isServerMode) {
+                    const piecesLayer = document.getElementById('pieces-layer');
+                    const pieceElement = piecesLayer && piecesLayer.querySelector(`[data-row="${r}"][data-col="${c}"]`);
+                    if (pieceElement) {
+                        if (civilianTypes.includes(piece.type)) {
+                            pieceElement.classList.add('armored');
+                        } else if (piece.type === 'armor_destroyer' && !hadArmorBefore) {
+                            this.addSoldierArmorOverlay(pieceElement, piece.player);
+                        }
+                        game.updateHealthBar(pieceElement, piece);
+                    }
+                }
+                
+                repairedCount++;
+            }
+        }
+        
+        if (repairedCount > 0) {
+            if (game.updateGameInfo) game.updateGameInfo();
+            return true;
+        }
+        return false;
+    }
+    
+    addSoldierArmorOverlay(pieceElement, player) {
+        const baseImage = player === 1 ? 'images/player_1_unit.png' : 'images/player_2_unit.png';
+        const armorImage = 'images/armor%20and%20weapon/armor.png';
+        const destroyerImage = 'images/armor%20and%20weapon/ArmorDestroyer.png';
+        
+        pieceElement.style.backgroundImage = `url(${destroyerImage}), url(${armorImage}), url(${baseImage})`;
+        pieceElement.style.backgroundSize = 'cover, cover, cover';
+        pieceElement.style.backgroundPosition = 'center, center, center';
+        pieceElement.style.backgroundRepeat = 'no-repeat, no-repeat, no-repeat';
+    }
+    
+}
+
+// 战地医疗卡牌
+class BattleMedicCard extends Card {
+    constructor() {
+        super('battle_medic', '战地医疗', 'map', 3, 
+              '为3x3范围内的所有我方单位生命值+8，若目标为满生命值单位则叠加6点临时生命值（护甲值为单位护甲值的一半）。若包含己方基地则基地生命值+16');
+    }
+    
+    apply(game, cardManager) {
+        return true;
+    }
+    
+    applyMapClick(game, cardManager, row, col) {
+        const affectedCells = this.get3x3Cells(game, row, col);
+        return !!this.applyMedicEffect(game, affectedCells);
+    }
+    
+    
+    
+    
+    applyMedicEffect(game, cells) {
+        const currentPlayer = game.playerManager.currentPlayerId;
+        let healedUnits = 0;
+        let healedBase = false;
+        
+        cells.forEach(cell => {
+            const piece = game.grid[cell.row][cell.col];
+            if (piece && piece.player === currentPlayer) {
+                const maxHealth = piece.getMaxHealth();
+                
+                if (piece.health >= maxHealth) {
+                    if (!piece.tempHealth) {
+                        piece.tempHealth = 0;
+                    }
+                    piece.tempHealth += 6;
+                    
+                    const armorValue = piece.armor ? Math.floor(piece.armor.value / 2) : 0;
+                    if (!piece.tempHealthArmor) {
+                        piece.tempHealthArmor = 0;
+                    }
+                    piece.tempHealthArmor = Math.max(piece.tempHealthArmor, armorValue);
+                } else {
+                    piece.health = Math.min(piece.health + 8, maxHealth);
+                }
+                
+                if (!game.isServerMode) {
+                    const piecesLayer = document.getElementById('pieces-layer');
+                    const pieceElement = piecesLayer && piecesLayer.querySelector(`.piece[data-row="${piece.row}"][data-col="${piece.col}"]`);
+                    if (pieceElement && game.healthBarController) {
+                        game.healthBarController.updateUnitHealthBar(pieceElement, piece);
+                    }
+                    this.showHealEffect(cell.row, cell.col);
+                }
+                healedUnits++;
+            } else if (game.isPositionInBase(cell.row, cell.col, currentPlayer)) {
+                if (!healedBase) {
+                    game.structureManager.healBase(currentPlayer, 16);
+                    if (!game.isServerMode) this.showHealEffect(cell.row, cell.col);
+                    healedBase = true;
+                }
+            }
+        });
+        
+        let message = '';
+        if (healedUnits > 0 && healedBase) {
+            message = `成功治疗了${healedUnits}个单位和基地！`;
+        } else if (healedUnits > 0) {
+            message = `成功治疗了${healedUnits}个单位！`;
+        } else if (healedBase) {
+            message = `成功治疗了基地！`;
+        } else {
+            message = '该区域内没有我方单位或基地！';
+        }
+        
+        if (!game.isServerMode) alert(message);
+        
+        if (healedUnits > 0 || healedBase) {
+            return true;
+        } else {
+            return false;
+        }
+    }
+    
+    showHealEffect(row, col) {
+        const piecesLayer = document.getElementById('pieces-layer');
+        if (!piecesLayer) return;
+        const pieceElement = piecesLayer.querySelector(`[data-row="${row}"][data-col="${col}"]`);
+        
+        if (pieceElement) {
+            const effect = document.createElement('div');
+            effect.className = 'heal-effect';
+            effect.style.position = 'absolute';
+            effect.style.left = '50%';
+            effect.style.top = '50%';
+            effect.style.transform = 'translate(-50%, -50%)';
+            effect.style.width = '40px';
+            effect.style.height = '40px';
+            effect.style.border = '2px solid #00ff00';
+            effect.style.borderRadius = '50%';
+            effect.style.animation = 'heal-pulse 0.3s ease-out forwards';
+            
+            pieceElement.appendChild(effect);
+            
+            setTimeout(() => {
+                effect.remove();
+            }, 300);
+        }
+    }
+    
+
+    // 基类 Card.cancel 默认抛错；战地医疗旧实现漏了 cancel，Esc/取消/切回合都会抛异常卡死
+
+}
+
+// 快速行动卡牌
+class QuickActionCard extends Card {
+    constructor() {
+        super('quick_action', '快速行动', 'instant', 0, 
+              '将行动点补满，并提高一点每回合获得的行动点');
+    }
+    
+    apply(game, cardManager) {
+        const currentPlayerId = game.playerManager.currentPlayerId;
+        
+        game.playerManager.setActionPoints(currentPlayerId, 16);
+        
+        if (!game.baseActionPoints) {
+            game.baseActionPoints = {
+                1: 4,
+                2: 4
+            };
+        }
+        
+        game.baseActionPoints[currentPlayerId] = Math.min(game.baseActionPoints[currentPlayerId] + 1, 10);
+        
+        game.updateGameInfo();
+        
+        if (game.actionManager) {
+            game.actionManager.updateRecruitButton();
+        }
+        
+        if (!game.isServerMode) {
+            setTimeout(() => {
+                alert('快速行动卡牌已使用！行动点已补满到16点，每回合获得的行动点+1');
+            }, 100);
+        }
+        
+        return true;
+    }
+    
+}
+
+// 滚动联通卡牌
+class RollingConnectionCard extends Card {
+    constructor() {
+        super('rolling_connection', '滚动联通', 'map', 3,
+              '激活滚筒地图：列边界环形连接，单位/攻击/阵型均可跨越左右边界。效果持续整局游戏。');
+        // 无目标格：打出即生效（权威端/客户端都按即时卡处理）
+        this.needsTarget = false;
+    }
+    
+    apply(game, cardManager) {
+        if (!game.scrollingMap) {
+            game.scrollingMap = true;
+            alert('滚动联通已激活！列边界环形连接 — 移动、攻击、阵型均可跨越左右边界。');
+        } else {
+            alert('滚动联通已处于激活状态。');
+            return false;
+        }
+        
+        game.updateGameInfo();
+
+        // 本地/热座中途开启时创建滚动投影；在线由权威快照统一恢复投影
+        try {
+            if (!game.isServerMode && !game.isOnlineMode && game.projectionManager) {
+                const proj = game.projectionManager.projections;
+                if (proj && !proj.has(0)) game.projectionManager.createPrimaryProjection();
+                game.projectionManager.updateProjections();
+            }
+        } catch (_) { /* 表现层失败不影响规则 */ }
+        
+        return true;
+    }
+    
+    applyMapClick(game, cardManager, row, col) {
+        return true;
+    }
+    
+}
+
+// 一鼓作气卡牌
+class ChargeForwardCard extends Card {
+    constructor() {
+        super('charge_forward', '一鼓作气', 'instant', 5, 
+              '免除行动点限制，使得所有单位都可以移动');
+    }
+    
+    apply(game, cardManager) {
+        game.chargeForwardActive = true;
+        
+        alert('一鼓作气卡牌已使用！本回合所有我方单位无视行动点限制，可以自由移动！');
+        
+        game.updateGameInfo();
+        
+        return true;
+    }
+    
+    // 更新单位显示，显示额外的移动次数
+    updatePieceDisplay(pieceElement, piece) {
+        // 移除现有的额外移动指示器
+        const existingIndicator = pieceElement.querySelector('.extra-moves-indicator');
+        if (existingIndicator) {
+            existingIndicator.remove();
+        }
+        
+        // 如果有额外移动次数，添加指示器
+        if (piece.extraMoves && piece.extraMoves > 0) {
+            const indicator = document.createElement('div');
+            indicator.className = 'extra-moves-indicator';
+            indicator.textContent = `+${piece.extraMoves}`;
+            indicator.style.position = 'absolute';
+            indicator.style.top = '2px';
+            indicator.style.right = '2px';
+            indicator.style.backgroundColor = 'rgba(255, 215, 0, 0.8)';
+            indicator.style.color = 'black';
+            indicator.style.borderRadius = '50%';
+            indicator.style.width = '16px';
+            indicator.style.height = '16px';
+            indicator.style.fontSize = '10px';
+            indicator.style.display = 'flex';
+            indicator.style.alignItems = 'center';
+            indicator.style.justifyContent = 'center';
+            indicator.style.fontWeight = 'bold';
+            
+            pieceElement.appendChild(indicator);
+        }
+    }
+    
+}
+
+// 日式道歉卡牌
+class JapaneseApologyCard extends Card {
+    constructor() {
+        super('japanese_apology', '日式道歉', 'map', 8, 
+              '选中一个敌方单位，立即击杀该单位，并弹出"红豆泥私密马赛"的弹窗');
+    }
+    
+    apply(game, cardManager) {
+        return true;
+    }
+    
+    applyMapClick(game, cardManager, row, col) {
+        const piece = game.grid[row][col];
+        if (piece && piece.player !== game.playerManager.currentPlayerId) {
+            this.applyApologyEffect(game, cardManager, piece);
+            return true;
+        }
+        alert('请选择一个敌方单位！');
+        return false;
+    }
+    
+    
+    
+    applyApologyEffect(game, cardManager, targetPiece) {
+        const targetRow = targetPiece.row;
+        const targetCol = targetPiece.col;
+        
+        const currentPlayerId = game.playerManager.currentPlayerId;
+        const playerName = `玩家${currentPlayerId}`;
+        
+        // 走统一死亡管线：清 grid/多格占用、unitRegistry、玩家单位列表、阵型/状态、死亡记录与事件；
+        // 旧实现只清 grid + 删一个 DOM，下一次权威快照会按 registry 把目标复活。
+        if (typeof game.handleUnitDeath === 'function') {
+            game.handleUnitDeath(targetPiece);
+        } else {
+            game.grid[targetRow][targetCol] = null;
+            if (targetPiece) targetPiece.isDead = true;
+        }
+        
+        if (!game.isServerMode) {
+            this.showKillEffect(targetRow, targetCol);
+            setTimeout(() => {
+                alert(`${playerName}：红豆泥私密马赛`);
+            }, 300);
+        }
+        
+        if (!game.isServerMode && game.updateGameInfo) game.updateGameInfo();
+    }
+    
+    showKillEffect(row, col) {
+        const mapContainer = document.getElementById('map-container');
+        if (!mapContainer) return;
+        const cellSize = 30;
+        const gap = 2;
+        
+        const effect = document.createElement('div');
+        effect.className = 'kill-effect';
+        effect.style.position = 'absolute';
+        effect.style.left = `${col * (cellSize + gap)}px`;
+        effect.style.top = `${row * (cellSize + gap)}px`;
+        effect.style.width = `${cellSize}px`;
+        effect.style.height = `${cellSize}px`;
+        effect.style.border = '3px solid red';
+        effect.style.borderRadius = '50%';
+        effect.style.animation = 'kill-pulse 0.5s ease-out forwards';
+        effect.style.zIndex = '100';
+        
+        mapContainer.appendChild(effect);
+        
+        setTimeout(() => {
+            effect.remove();
+        }, 500);
+    }
+    
+    
+}
+
+class LightPossessionCard extends Card {
+    constructor() {
+        super('light_possession', '光武附体', 'instant', 12, 
+              '在单位最密集的7×7区域随机选取25个格子进行陨石攻击，每个陨石造成16伤害，破甲6。');
+        this.isTemporary = false;
+    }
+    
+    setTemporary(isTemp) {
+        this.isTemporary = isTemp;
+        return this;
+    }
+    
+    apply(game, cardManager) {
+        const currentPlayer = game.playerManager.currentPlayerId;
+        const enemyPlayer = currentPlayer === 1 ? 2 : 1;
+        
+        const bestAreas = this.findBestAreas(game, currentPlayer, enemyPlayer);
+        
+        if (bestAreas.length === 0) {
+            alert('地图上没有任何单位！');
+            return false;
+        }
+        
+        let targetArea;
+        if (bestAreas.length === 1) {
+            targetArea = bestAreas[0];
+        } else {
+            targetArea = bestAreas[Math.floor(Math.random() * bestAreas.length)];
+        }
+        
+        this.executeMeteorStrike(game, targetArea, currentPlayer, enemyPlayer);
+        
+        return true;
+    }
+    
+    findBestAreas(game, currentPlayer, enemyPlayer) {
+        const areas = [];
+        
+        for (let startRow = 0; startRow <= game.gridSizeY - 7; startRow++) {
+            for (let startCol = 0; startCol <= game.gridSizeX - 7; startCol++) {
+                const areaInfo = this.analyzeArea(game, startRow, startCol, currentPlayer, enemyPlayer);
+                if (areaInfo.totalUnits > 0) {
+                    areas.push(areaInfo);
+                }
+            }
+        }
+        
+        if (areas.length === 0) return [];
+        
+        const maxUnits = Math.max(...areas.map(a => a.totalUnits));
+        const maxUnitAreas = areas.filter(a => a.totalUnits === maxUnits);
+        
+        if (maxUnitAreas.length === 1) {
+            return maxUnitAreas;
+        }
+        
+        const maxEnemyUnits = Math.max(...maxUnitAreas.map(a => a.enemyUnits));
+        const maxEnemyAreas = maxUnitAreas.filter(a => a.enemyUnits === maxEnemyUnits);
+        
+        return maxEnemyAreas;
+    }
+    
+    analyzeArea(game, startRow, startCol, currentPlayer, enemyPlayer) {
+        let totalUnits = 0;
+        let enemyUnits = 0;
+        let friendlyUnits = 0;
+        const allCells = [];
+        const affectedBases = [];
+        const affectedTrainingCamps = [];
+        
+        // 权威沙箱/布阵路径可能没有维护 aliveUnits（仅部分初始化路径创建）；
+        // 直接以网格里的 !isDead 单位为准，避免 undefined.has 让整张卡结算失败。
+        const aliveUnits = (game.aliveUnits instanceof Set) ? game.aliveUnits : null;
+        
+        for (let r = startRow; r < startRow + 7; r++) {
+            for (let c = startCol; c < startCol + 7; c++) {
+                allCells.push({ row: r, col: c });
+                
+                const piece = game.grid[r]?.[c];
+                if (piece && !piece.isDead && (!aliveUnits || aliveUnits.has(piece))) {
+                    totalUnits++;
+                    if (piece.player === enemyPlayer) {
+                        enemyUnits++;
+                    } else {
+                        friendlyUnits++;
+                    }
+                }
+                
+                const base1 = game.structureManager?.isPositionInBase(r, c, 1);
+                if (base1) {
+                    if (!affectedBases.find(b => b.player === 1)) {
+                        affectedBases.push({ player: 1, base: base1 });
+                    }
+                }
+                
+                const base2 = game.structureManager?.isPositionInBase(r, c, 2);
+                if (base2) {
+                    if (!affectedBases.find(b => b.player === 2)) {
+                        affectedBases.push({ player: 2, base: base2 });
+                    }
+                }
+                
+                const trainingCamp = game.structureManager?.isPositionInTrainingCamp(r, c);
+                if (trainingCamp) {
+                    if (!affectedTrainingCamps.find(t => t.id === trainingCamp.id)) {
+                        affectedTrainingCamps.push(trainingCamp);
+                    }
+                }
+            }
+        }
+        
+        return {
+            startRow,
+            startCol,
+            totalUnits,
+            enemyUnits,
+            friendlyUnits,
+            allCells,
+            affectedBases,
+            affectedTrainingCamps
+        };
+    }
+    
+    executeMeteorStrike(game, area, currentPlayer, enemyPlayer) {
+        const strikeCells = this.pickRandomCells(area.allCells, 25);
+        
+        if (!game.isServerMode) this.showMeteorEffect(game, strikeCells);
+        
+        const aliveUnits = (game.aliveUnits instanceof Set) ? game.aliveUnits : null;
+        const damagedUnits = new Set();
+        
+        const applyStrikeDamage = () => {
+            for (const cell of strikeCells) {
+                const piece = game.grid[cell.row]?.[cell.col];
+                if (piece && !piece.isDead && (!aliveUnits || aliveUnits.has(piece)) && piece.health !== undefined) {
+                    if (damagedUnits.has(piece)) {
+                        continue;
+                    }
+                    damagedUnits.add(piece);
+                    
+                    let damage = 16;
+                    let armorPiercing = 6;
+                    
+                    if (piece.armor && piece.armor.durability > 0) {
+                        const effectiveArmor = Math.min(piece.armor.value, armorPiercing);
+                        const armorAbsorbed = Math.min(piece.armor.durability, effectiveArmor);
+                        piece.armor.durability -= armorAbsorbed;
+                        damage -= armorAbsorbed;
+                    }
+                    
+                    piece.health -= damage;
+                    
+                    if (piece.health <= 0) {
+                        game.checkAndHandleDeath(cell.row, cell.col);
+                        eventBus.emit('piece:death', {
+                            piece,
+                            row: cell.row,
+                            col: cell.col,
+                            player: piece.player,
+                            type: piece.type
+                        });
+                    } else if (!game.isServerMode) {
+                        const piecesLayer = document.getElementById('pieces-layer');
+                        const pieceElement = piecesLayer && piecesLayer.querySelector(`[data-row="${cell.row}"][data-col="${cell.col}"]`);
+                        if (pieceElement) game.updateHealthBar(pieceElement, piece);
+                    }
+                }
+                
+                if (Math.random() < 0.08) {
+                    const base1 = game.structureManager?.isPositionInBase(cell.row, cell.col, 1);
+                    if (base1 && 1 !== currentPlayer) {
+                        game.structureManager.damageBase(1, 16);
+                    }
+                    const base2 = game.structureManager?.isPositionInBase(cell.row, cell.col, 2);
+                    if (base2 && 2 !== currentPlayer) {
+                        game.structureManager.damageBase(2, 16);
+                    }
+                }
+                
+                const trainingCamp = game.structureManager?.isPositionInTrainingCamp(cell.row, cell.col);
+                if (trainingCamp && trainingCamp.player !== currentPlayer) {
+                    game.structureManager.damageTrainingCamp(trainingCamp.id, 16);
+                }
+            }
+            
+            game.updateGameInfo();
+            game.checkGameEnd();
+        };
+        // 权威模式必须同步落定（服务端不会等 800ms 动画，否则边界快照会漏掉伤害）
+        if (game.isServerMode || (game.isOnlineMode && game.authorityMode)) applyStrikeDamage();
+        else setTimeout(applyStrikeDamage, 800);
+    }
+    
+    pickRandomCells(cells, count) {
+        const shuffled = [...cells];
+        for (let i = shuffled.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+        }
+        return shuffled.slice(0, Math.min(count, shuffled.length));
+    }
+    
+    showMeteorEffect(game, strikeCells) {
+        const mapContainer = document.getElementById('map-container');
+        const cellSize = 30;
+        const gap = 2;
+        
+        const meteors = [];
+        
+        for (let i = 0; i < strikeCells.length; i++) {
+            const cell = strikeCells[i];
+            const meteor = document.createElement('div');
+            meteor.className = 'meteor-effect';
+            
+            const startOffsetX = 200 + Math.random() * 150;
+            const startOffsetY = -200 - Math.random() * 150;
+            
+            meteor.style.position = 'absolute';
+            meteor.style.left = `${(cell.col * (cellSize + gap) + startOffsetX)}px`;
+            meteor.style.top = `${(cell.row * (cellSize + gap) + startOffsetY)}px`;
+            meteor.style.width = `${cellSize * 2}px`;
+            meteor.style.height = `${cellSize * 2}px`;
+            meteor.style.backgroundImage = 'url("images/aerolite.png")';
+            meteor.style.backgroundSize = 'contain';
+            meteor.style.backgroundPosition = 'center';
+            meteor.style.backgroundRepeat = 'no-repeat';
+            meteor.style.zIndex = '1000';
+            meteor.style.pointerEvents = 'none';
+            meteor.style.opacity = '0';
+            
+            mapContainer.appendChild(meteor);
+            meteors.push(meteor);
+            
+            const delay = i * 20 + Math.random() * 30;
+            setTimeout(() => {
+                meteor.style.transition = 'opacity 0.1s ease-in, left 0.3s ease-in, top 0.3s ease-in';
+                meteor.style.opacity = '1';
+                meteor.style.left = `${(cell.col * (cellSize + gap))}px`;
+                meteor.style.top = `${(cell.row * (cellSize + gap))}px`;
+                
+                setTimeout(() => {
+                    this.shakeWindow();
+                    
+                    meteor.style.transition = 'opacity 0.1s ease-out';
+                    meteor.style.opacity = '0';
+                    
+                    setTimeout(() => {
+                        meteor.remove();
+                    }, 100);
+                }, 300);
+            }, delay);
+        }
+        
+        setTimeout(() => {
+            meteors.forEach(m => {
+                if (m.parentNode) {
+                    m.remove();
+                }
+            });
+        }, 2000);
+    }
+    
+    shakeWindow() {
+        const gameArea = document.getElementById('game-area');
+        if (!gameArea) return;
+        
+        gameArea.style.transition = 'transform 0.05s ease-in-out';
+        gameArea.style.transform = 'translate(5px, 5px)';
+        
+        setTimeout(() => {
+            gameArea.style.transform = 'translate(-5px, -5px)';
+        }, 50);
+        
+        setTimeout(() => {
+            gameArea.style.transform = 'translate(5px, -5px)';
+        }, 100);
+        
+        setTimeout(() => {
+            gameArea.style.transform = 'translate(-5px, 5px)';
+        }, 150);
+        
+        setTimeout(() => {
+            gameArea.style.transform = 'translate(0, 0)';
+        }, 200);
+    }
+    
+}
+
+// 纵观全局卡牌
+class GlobalViewCard extends Card {
+    constructor() {
+        super('global_view', '纵观全局', 'instant', 4, 
+              '在本回合内移除所有的战争迷雾，仅限当前玩家的操作阶段');
+        this.isTemporary = false;
+    }
+    
+    apply(game, cardManager) {
+        if (!game.fogOfWarManager) {
+            return false;
+        }
+        
+        const currentPlayer = game.playerManager.currentPlayerId;
+        // 权威模式：不能全局 disableFog（会让对手也全亮且污染过滤），
+        // 改为登记“该玩家本回合全图可见”，由 snapshotFor(pid) 按玩家给全亮迷雾。
+        if (game.isServerMode || (game.isOnlineMode && game.authorityMode)) {
+            if (!(game.globalViewPlayers instanceof Set)) game.globalViewPlayers = new Set();
+            game.globalViewPlayers.add(currentPlayer);
+            game.updateGameInfo();
+            return true;
+        }
+        
+        game.fogOfWarManager.disableFog();
+        
+        game.displayManager.showMessage('战争迷雾已移除！本回合内可见全图');
+        
+        const turnEndHandler = (data) => {
+            if (data.player === currentPlayer) {
+                game.fogOfWarManager.enableFog();
+                game.fogOfWarManager.updateFog();
+                eventBus.off('turn:end', turnEndHandler);
+            }
+        };
+        
+        eventBus.on('turn:end', turnEndHandler);
+        
+        return true;
+    }
+    
+}
+
+// 长夜难明卡牌
+class EternalNightCard extends Card {
+    constructor() {
+        super('eternal_night', '永夜诅咒', 'instant', 5, 
+              '使当日所有白天变成黑夜，持续到本日结束');
+        this.isTemporary = false;
+    }
+    
+    apply(game, cardManager) {
+        if (!game.turnManager) {
+            return false;
+        }
+        
+        const currentCycleStart = Math.floor((game.turnManager.roundNumber - 1) / 24) * 24 + 1;
+        const currentCycleEnd = currentCycleStart + 23;
+        
+        game.turnManager.forcedNightUntilRound = currentCycleEnd;
+        game.turnManager.forcedDayUntilRound = null;
+        game.turnManager.isDaytime = false;
+        
+        if (game.fogOfWarManager) {
+            game.fogOfWarManager.updateFog();
+        }
+        
+        game.displayManager.showMessage('永夜降临！第' + currentCycleStart + '-' + currentCycleEnd + '回合全部为黑夜');
+        
+        return true;
+    }
+    
+}
+
+// 阳光普照卡牌
+class SunshineCard extends Card {
+    constructor() {
+        super('sunshine', '阳光普照', 'instant', 5, 
+              '使当日所有黑夜变成白天，持续到本日结束');
+        this.isTemporary = false;
+    }
+    
+    apply(game, cardManager) {
+        if (!game.turnManager) {
+            return false;
+        }
+        
+        const currentCycleStart = Math.floor((game.turnManager.roundNumber - 1) / 24) * 24 + 1;
+        const currentCycleEnd = currentCycleStart + 23;
+        
+        game.turnManager.forcedDayUntilRound = currentCycleEnd;
+        game.turnManager.forcedNightUntilRound = null;
+        game.turnManager.isDaytime = true;
+        
+        if (game.fogOfWarManager) {
+            game.fogOfWarManager.updateFog();
+        }
+        
+        game.displayManager.showMessage('阳光普照！第' + currentCycleStart + '-' + currentCycleEnd + '回合全部为白天');
+        
+        return true;
+    }
+    
+}
+
+// 休养生息卡牌
+class RestAndRecoverCard extends Card {
+    constructor() {
+        super('rest_and_recover', '休养生息', 'instant', 0, 
+              '接下来5回合每回合金币增量翻三倍，但不得购买任何单位、使用指令卡');
+    }
+    
+    apply(game, cardManager) {
+        const currentPlayer = game.playerManager.currentPlayerId;
+        const player = game.playerManager.players[currentPlayer];
+        
+        if (!player) {
+            return false;
+        }
+        
+        if (!player.restAndRecoverTurns) {
+            player.restAndRecoverTurns = 0;
+        }
+        player.restAndRecoverTurns = 5;
+        
+        game.updateGameInfo();
+        game.displayManager.showMessage(`休养生息！5回合内每回合金币增量翻三倍，但无法购买单位或使用指令卡`);
+        
+        return true;
+    }
+    
+}
+
+// 破甲兵锋卡牌
+class ArmorPiercingEdgeCard extends Card {
+    constructor() {
+        super('armor_piercing_edge', '破甲兵锋', 'map', 5, 
+              '让3x3范围内敌方单位的护甲耐久-9');
+    }
+    
+    apply(game, cardManager) {
+        return true;
+    }
+    
+    
+    applyMapClick(game, cardManager, row, col) {
+        return this.applyArmorPiercing(game, cardManager, row, col);
+    }
+    
+    
+    
+    applyArmorPiercing(game, cardManager, centerRow, centerCol) {
+        const currentPlayer = game.playerManager.currentPlayerId;
+        const enemyPlayer = currentPlayer === 1 ? 2 : 1;
+        
+        let affectedCount = 0;
+        
+        const cells = this.get3x3Cells(game, centerRow, centerCol);
+        
+        for (const cell of cells) {
+            const piece = game.grid[cell.row][cell.col];
+            if (piece && piece.player === enemyPlayer && piece.armor) {
+                piece.armor.durability = Math.max(0, piece.armor.durability - 9);
+                if (piece.armor.durability === 0) {
+                    piece.armor.value = 0;
+                }
+                affectedCount++;
+            }
+        }
+        
+        game.updateGameInfo();
+        game.displayManager.showMessage(`破甲兵锋！${affectedCount}个敌方单位护甲耐久-9`);
+        
+        if (affectedCount === 0) {
+            return false;
+        }
+        return true;
+    }
+    
+    
+}
+
+// 扎小人卡牌
+class VoodooDollCard extends Card {
+    constructor() {
+        super('voodoo_doll', '扎小人', 'map', 6, 
+              '对3x3范围内的单位施加诅咒2，诅咒是一种过渡状态，如果没有被抵消，则会随机变为某种负面状态，点数不变');
+    }
+    
+    apply(game, cardManager) {
+        return true;
+    }
+    
+    
+    applyMapClick(game, cardManager, row, col) {
+        return this.applyVoodooDoll(game, cardManager, row, col);
+    }
+    
+    
+    
+    applyVoodooDoll(game, cardManager, centerRow, centerCol) {
+        let affectedCount = 0;
+        
+        const cells = this.get3x3Cells(game, centerRow, centerCol);
+        
+        for (const cell of cells) {
+            const piece = game.grid[cell.row][cell.col];
+            if (piece) {
+                game.statusManager.addStatus(piece, StatusManager.STATUS_TYPES.CURSE, 2);
+                affectedCount++;
+            }
+        }
+        
+        game.updateGameInfo();
+        game.displayManager.showMessage(`扎小人！${affectedCount}个单位被施加诅咒2`);
+        
+        if (affectedCount === 0) {
+            return false;
+        }
+        return true;
+    }
+    
+    
+}
+
+// 火攻卡牌
+class FireAttackCard extends Card {
+    constructor() {
+        super('fire_attack', '火攻', 'map', 6, 
+              '使3x3范围内的我方远程单位升级为火焰远程单位，被这些单位攻击到的单位会获得灼烧3');
+    }
+    
+    apply(game, cardManager) {
+        return true;
+    }
+    
+    
+    applyMapClick(game, cardManager, row, col) {
+        return this.applyFireAttack(game, cardManager, row, col);
+    }
+    
+    
+    
+    applyFireAttack(game, cardManager, centerRow, centerCol) {
+        const currentPlayer = game.playerManager.currentPlayerId;
+        const remoteUnitTypes = ['cavalry', 'mage', 'archer', 'crossbowman', 'thrower_civilian'];
+        
+        let upgradedCount = 0;
+        const upgradedUnits = [];
+        
+        const cells = this.get3x3Cells(game, centerRow, centerCol);
+        
+        for (const cell of cells) {
+            const piece = game.grid[cell.row][cell.col];
+            if (piece && piece.player === currentPlayer && remoteUnitTypes.includes(piece.type)) {
+                if (!game.statusManager.hasStatus(piece, StatusManager.STATUS_TYPES.FIRE_ATTACK)) {
+                    game.statusManager.addStatus(piece, StatusManager.STATUS_TYPES.FIRE_ATTACK, 3);
+                    upgradedUnits.push(piece);
+                    upgradedCount++;
+                }
+            }
+        }
+        if (upgradedCount === 0) {
+            game.displayManager.showMessage('火攻！范围内没有可升级的远程单位');
+            return false;
+        }
+        
+        if (!game.isServerMode && upgradedUnits.length > 0 && game.updateUnitInfo) {
+            game.updateUnitInfo(upgradedUnits[0]);
+        }
+        
+        game.updateGameInfo();
+        game.displayManager.showMessage(`火攻！${upgradedCount}个远程单位升级为火焰单位`);
+        
+        return true;
+    }
+    
+}
+
+// 超凡觉醒卡牌
+class TranscendentAwakeningCard extends Card {
+    constructor() {
+        super('transcendent_awakening', '超凡觉醒', 'unit', 0,
+              '消耗42金币，点击一个我方骑士学徒，将其转化为魔法师');
+    }
+    
+    apply(game, cardManager, piece) {
+        if (!piece || piece.type !== 'knight_apprentice') {
+            alert('请选择一个骑士学徒！');
+            return false;
+        }
+        
+        if (piece.player !== game.playerManager.currentPlayerId) {
+            alert('只能选择我方单位！');
+            return false;
+        }
+        
+        if (!game.playerManager.consumeGold(piece.player, 42)) {
+            alert('金币不足！需要42金币。');
+            return false;
+        }
+        
+        const oldRow = piece.row;
+        const oldCol = piece.col;
+        
+        piece.type = 'mage';
+        Unit.setUnitProperties(piece, 'mage');
+        
+        if (!game.isServerMode) {
+            const piecesLayer = document.getElementById('pieces-layer');
+            const pieceElement = piecesLayer && piecesLayer.querySelector(`[data-row="${oldRow}"][data-col="${oldCol}"]`);
+            if (pieceElement) {
+                pieceElement.className = `piece mage player${piece.player}`;
+                pieceElement.style.backgroundImage = `url('images/armor and weapon/managers/mage_p${piece.player}.png')`;
+                pieceElement.style.backgroundSize = 'cover';
+                pieceElement.style.backgroundPosition = 'center';
+                if (game.displayManager && typeof game.displayManager.updatePieceDisplay === 'function') {
+                    game.displayManager.updatePieceDisplay(pieceElement, piece);
+                } else if (game.unitRenderer && typeof game.unitRenderer.render === 'function') {
+                    game.unitRenderer.render(pieceElement, piece);
+                }
+            }
+        }
+        
+        game.formationManager.clearFormationStatus();
+        game.formationManager.checkWedgeFormations(game.playerManager.currentPlayerId);
+        
+        game.updateGameInfo();
+        
+        if (!game.isServerMode) alert('骑士学徒已觉醒为魔法师！消耗42金币。');
+        
+        return true;
+    }
+    
+}
+
+// 导出卡牌类
+window.Card = Card;
+window.BattleArmorCard = BattleArmorCard;
+window.BattleMedicCard = BattleMedicCard;
+window.QuickActionCard = QuickActionCard;
+window.RollingConnectionCard = RollingConnectionCard;
+window.ChargeForwardCard = ChargeForwardCard;
+window.JapaneseApologyCard = JapaneseApologyCard;
+window.LightPossessionCard = LightPossessionCard;
+window.GlobalViewCard = GlobalViewCard;
+window.EternalNightCard = EternalNightCard;
+window.SunshineCard = SunshineCard;
+window.RestAndRecoverCard = RestAndRecoverCard;
+window.ArmorPiercingEdgeCard = ArmorPiercingEdgeCard;
+window.VoodooDollCard = VoodooDollCard;
+window.FireAttackCard = FireAttackCard;
+window.TranscendentAwakeningCard = TranscendentAwakeningCard;

@@ -1,0 +1,412 @@
+{
+  "version": 1,
+  "generatedAt": "2026-12-08T05:07:47.700Z",
+  "source": "tools/gen_formation_examples.js 生成：用 tests/headless_smoke.js 的无头沙箱按 index.html 顺序加载主游戏脚本，逐个阵型摆真实单位并调用引擎自己的阵型检测/攻击格函数读取；布阵偏移来自 data/formations.json，攻击格来源写在每个条目的 description 里。",
+  "units": [
+    {
+      "id": "civilian",
+      "label": "民夫"
+    },
+    {
+      "id": "strong_civilian",
+      "label": "健壮民夫"
+    },
+    {
+      "id": "swift_civilian",
+      "label": "迅捷民夫"
+    },
+    {
+      "id": "thrower_civilian",
+      "label": "投掷者民夫"
+    },
+    {
+      "id": "axe_warrior",
+      "label": "战斧兵"
+    },
+    {
+      "id": "armor_destroyer",
+      "label": "破甲锥手"
+    },
+    {
+      "id": "sword_warrior",
+      "label": "剑士"
+    },
+    {
+      "id": "spearman",
+      "label": "长矛兵"
+    },
+    {
+      "id": "strongman",
+      "label": "壮汉"
+    },
+    {
+      "id": "shield_bearer",
+      "label": "盾兵"
+    },
+    {
+      "id": "archer",
+      "label": "弓箭手"
+    },
+    {
+      "id": "crossbowman",
+      "label": "弩手"
+    },
+    {
+      "id": "cavalry",
+      "label": "轻骑兵"
+    },
+    {
+      "id": "knight",
+      "label": "骑士"
+    },
+    {
+      "id": "knight_apprentice",
+      "label": "骑士学徒"
+    },
+    {
+      "id": "mage",
+      "label": "魔法师"
+    },
+    {
+      "id": "healer",
+      "label": "治疗师"
+    },
+    {
+      "id": "ballista",
+      "label": "床弩"
+    },
+    {
+      "id": "elephant_warrior",
+      "label": "象兵"
+    }
+  ],
+  "formations": [
+    {
+      "id": "spearman_wedge@0",
+      "label": "长矛兵楔形阵·攻击向左（阵眼在右）",
+      "unitTypes": [
+        "spearman"
+      ],
+      "direction": "left"
+    },
+    {
+      "id": "spearman_wedge@1",
+      "label": "长矛兵楔形阵·攻击向右（阵眼在左）",
+      "unitTypes": [
+        "spearman"
+      ],
+      "direction": "right"
+    },
+    {
+      "id": "spearman_wedge@2",
+      "label": "长矛兵楔形阵·攻击向下（阵眼在上）",
+      "unitTypes": [
+        "spearman"
+      ],
+      "direction": "down"
+    },
+    {
+      "id": "spearman_wedge@3",
+      "label": "长矛兵楔形阵·攻击向上（阵眼在下）",
+      "unitTypes": [
+        "spearman"
+      ],
+      "direction": "up"
+    },
+    {
+      "id": "shield_wall@0",
+      "label": "盾墙阵·横向三人（无阵型攻击范围）",
+      "unitTypes": [
+        "shield_bearer"
+      ],
+      "direction": "right"
+    },
+    {
+      "id": "shield_wall@1",
+      "label": "盾墙阵·纵向三人（无阵型攻击范围）",
+      "unitTypes": [
+        "shield_bearer"
+      ],
+      "direction": "down"
+    },
+    {
+      "id": "spearman_traditional@0",
+      "label": "长矛兵传统阵·对角两人（无阵型攻击范围）",
+      "unitTypes": [
+        "spearman"
+      ]
+    },
+    {
+      "id": "spearman_traditional@1",
+      "label": "长矛兵传统阵·对角两人（无阵型攻击范围）",
+      "unitTypes": [
+        "spearman"
+      ]
+    },
+    {
+      "id": "sword_traditional@0",
+      "label": "剑兵传统阵·主对角线（左上—右下）（攻击框外两端各 2×2，共 8 格）",
+      "unitTypes": [
+        "sword_warrior"
+      ],
+      "direction": "down_right"
+    },
+    {
+      "id": "sword_traditional@1",
+      "label": "剑兵传统阵·副对角线（右上—左下）（攻击框外两端各 2×2，共 8 格）",
+      "unitTypes": [
+        "sword_warrior"
+      ],
+      "direction": "down_left"
+    },
+    {
+      "id": "knight_charge@0",
+      "label": "骑士矢型冲锋阵·攻击向上（骑士为箭头，2 名学徒为后翼）",
+      "unitTypes": [
+        "knight",
+        "knight_apprentice"
+      ],
+      "direction": "up"
+    },
+    {
+      "id": "knight_charge@1",
+      "label": "骑士矢型冲锋阵·攻击向下（骑士为箭头，2 名学徒为后翼）",
+      "unitTypes": [
+        "knight",
+        "knight_apprentice"
+      ],
+      "direction": "down"
+    },
+    {
+      "id": "archer_snake@0",
+      "label": "弓箭手一字长蛇阵·横向 3 人（无阵型攻击范围）",
+      "unitTypes": [
+        "archer"
+      ],
+      "direction": "right"
+    },
+    {
+      "id": "archer_snake@1",
+      "label": "弓箭手一字长蛇阵·纵向 3 人（无阵型攻击范围）",
+      "unitTypes": [
+        "archer"
+      ],
+      "direction": "down"
+    },
+    {
+      "id": "crossbow_snake@0",
+      "label": "弩手一字长蛇阵·横向 3 人（无阵型攻击范围）",
+      "unitTypes": [
+        "crossbowman"
+      ],
+      "direction": "right"
+    },
+    {
+      "id": "crossbow_snake@1",
+      "label": "弩手一字长蛇阵·纵向 3 人（无阵型攻击范围）",
+      "unitTypes": [
+        "crossbowman"
+      ],
+      "direction": "down"
+    },
+    {
+      "id": "spearman_wedge_diag@up-left",
+      "label": "长矛兵楔形阵·斜向攻击向左上（2×2 缺角，阵眼在左上角）",
+      "unitTypes": [
+        "spearman"
+      ],
+      "direction": "up_left"
+    },
+    {
+      "id": "spearman_wedge_diag@up-right",
+      "label": "长矛兵楔形阵·斜向攻击向右上（2×2 缺角，阵眼在右上角）",
+      "unitTypes": [
+        "spearman"
+      ],
+      "direction": "up_right"
+    },
+    {
+      "id": "spearman_wedge_diag@down-left",
+      "label": "长矛兵楔形阵·斜向攻击向左下（2×2 缺角，阵眼在左下角）",
+      "unitTypes": [
+        "spearman"
+      ],
+      "direction": "down_left"
+    },
+    {
+      "id": "spearman_wedge_diag@down-right",
+      "label": "长矛兵楔形阵·斜向攻击向右下（2×2 缺角，阵眼在右下角）",
+      "unitTypes": [
+        "spearman"
+      ],
+      "direction": "down_right"
+    },
+    {
+      "id": "axe_wedge@up",
+      "label": "战斧兵楔形阵·攻击向上（阵眼在下）",
+      "unitTypes": [
+        "axe_warrior"
+      ],
+      "direction": "up"
+    },
+    {
+      "id": "axe_wedge@down",
+      "label": "战斧兵楔形阵·攻击向下（阵眼在上）",
+      "unitTypes": [
+        "axe_warrior"
+      ],
+      "direction": "down"
+    },
+    {
+      "id": "axe_wedge@left",
+      "label": "战斧兵楔形阵·攻击向左（阵眼在右）",
+      "unitTypes": [
+        "axe_warrior"
+      ],
+      "direction": "left"
+    },
+    {
+      "id": "axe_wedge@right",
+      "label": "战斧兵楔形阵·攻击向右（阵眼在左）",
+      "unitTypes": [
+        "axe_warrior"
+      ],
+      "direction": "right"
+    },
+    {
+      "id": "strong_civilian_wedge@up",
+      "label": "健壮民夫楔形阵·攻击向上（阵眼在下，攻击框覆盖阵眼+缺口）",
+      "unitTypes": [
+        "strong_civilian"
+      ],
+      "direction": "up"
+    },
+    {
+      "id": "strong_civilian_wedge@down",
+      "label": "健壮民夫楔形阵·攻击向下（阵眼在上，攻击框覆盖阵眼+缺口）",
+      "unitTypes": [
+        "strong_civilian"
+      ],
+      "direction": "down"
+    },
+    {
+      "id": "strong_civilian_wedge@left",
+      "label": "健壮民夫楔形阵·攻击向左（阵眼在右，攻击框覆盖阵眼+缺口）",
+      "unitTypes": [
+        "strong_civilian"
+      ],
+      "direction": "left"
+    },
+    {
+      "id": "strong_civilian_wedge@right",
+      "label": "健壮民夫楔形阵·攻击向右（阵眼在左，攻击框覆盖阵眼+缺口）",
+      "unitTypes": [
+        "strong_civilian"
+      ],
+      "direction": "right"
+    },
+    {
+      "id": "civilian_traditional@diag",
+      "label": "民夫传统阵·2×2 对角（攻击另外两个空位）",
+      "unitTypes": [
+        "civilian"
+      ]
+    },
+    {
+      "id": "swift_civilian_traditional@diag",
+      "label": "迅捷民夫传统阵·2×2 对角（攻击另外两个空位）",
+      "unitTypes": [
+        "swift_civilian"
+      ]
+    },
+    {
+      "id": "strong_civilian_traditional@diag",
+      "label": "健壮民夫传统阵·2×2 对角（攻击另外两个空位）",
+      "unitTypes": [
+        "strong_civilian"
+      ]
+    },
+    {
+      "id": "knight_charge_dir@left",
+      "label": "骑士矢型冲锋阵·攻击向左（引擎构造：阵眼+骑士尖端+两学徒后翼）",
+      "unitTypes": [
+        "knight",
+        "knight_apprentice"
+      ],
+      "direction": "left"
+    },
+    {
+      "id": "knight_charge_dir@right",
+      "label": "骑士矢型冲锋阵·攻击向右（引擎构造：阵眼+骑士尖端+两学徒后翼）",
+      "unitTypes": [
+        "knight",
+        "knight_apprentice"
+      ],
+      "direction": "right"
+    },
+    {
+      "id": "thrower@horizontal",
+      "label": "投掷者民夫阵·横向环（射程沿中间行向左右各 8 格）",
+      "unitTypes": [
+        "thrower_civilian"
+      ],
+      "direction": "right"
+    },
+    {
+      "id": "thrower@vertical",
+      "label": "投掷者民夫阵·纵向环（射程沿中间列向上下各 8 格）",
+      "unitTypes": [
+        "thrower_civilian"
+      ],
+      "direction": "down"
+    },
+    {
+      "id": "strongman_throw@horizontal",
+      "label": "大力士投掷阵·横向两人夹空格（投掷缺口上/下目标）",
+      "unitTypes": [
+        "strongman"
+      ],
+      "direction": "right"
+    },
+    {
+      "id": "strongman_throw@vertical",
+      "label": "大力士投掷阵·纵向两人夹空格（投掷缺口左/右目标）",
+      "unitTypes": [
+        "strongman"
+      ],
+      "direction": "down"
+    },
+    {
+      "id": "strongman_diagonal@up-left",
+      "label": "大力士斜向格斗阵·两人对角（各自朝左上前方 2 格）",
+      "unitTypes": [
+        "strongman"
+      ],
+      "direction": "up_left"
+    },
+    {
+      "id": "strongman_diagonal@down-right",
+      "label": "大力士斜向格斗阵·两人对角（各自朝右下前方 2 格）",
+      "unitTypes": [
+        "strongman"
+      ],
+      "direction": "down_right"
+    },
+    {
+      "id": "snake@archer-4x1",
+      "label": "一字长蛇阵·横向 4 人（引擎检出，无阵型攻击范围）",
+      "unitTypes": [
+        "archer"
+      ],
+      "direction": "right"
+    },
+    {
+      "id": "snake@archer-1x5",
+      "label": "一字长蛇阵·纵向 5 人（引擎检出，无阵型攻击范围）",
+      "unitTypes": [
+        "archer"
+      ],
+      "direction": "down"
+    }
+  ]
+}

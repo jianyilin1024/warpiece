@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/png" href="../images/ui/emblem.jpg">
+    <title>列王征阵 - 关卡编辑器</title>
+    <link rel="stylesheet" href="../styles/start-screen.css">
+    <link rel="stylesheet" href="campaign_editor.css">
+    <script src="../managers/save_codec.js"></script>
+    <script src="../utils/api_client.js"></script>
+    <script src="../utils/unit_renderer.js"></script>
+    <script src="../utils/ui_theme.js"></script>
+</head>
+<body>
+    <div class="editor-container">
+        <div class="tool-panel">
+            <h2>关卡编辑器</h2>
+
+            <div class="tool-section">
+                <h3>关卡包</h3>
+                <div class="campaign-header-row">
+                    <input type="text" id="campaign-name" placeholder="关卡包名称" class="editor-input">
+                    <button class="action-btn primary" onclick="saveCampaign()">保存</button>
+                </div>
+                <div class="campaign-buttons">
+                    <button class="action-btn secondary" onclick="showLoadCampaignModal()">加载</button>
+                    <button class="action-btn" onclick="newCampaign()">新建</button>
+                </div>
+            </div>
+
+            <div class="tool-section">
+                <h3>关卡列表</h3>
+                <div class="level-list" id="level-list"></div>
+                <button class="action-btn success" onclick="addLevel()" style="width:100%;margin-top:8px;">+ 添加关卡</button>
+            </div>
+
+            <div class="tool-section" id="level-editor-section" style="display:none;">
+                <h3>当前关卡设置</h3>
+                <label class="editor-label">关卡名称</label>
+                <input type="text" id="level-name" class="editor-input" onchange="updateCurrentLevel()">
+                <label class="editor-label">描述</label>
+                <textarea id="level-desc" class="editor-textarea" rows="2" onchange="updateCurrentLevel()"></textarea>
+                <label class="editor-label">地图大小 (宽 x 高)</label>
+                <div class="size-row">
+                    <input type="number" id="map-width" class="editor-input size-input" value="20" min="5" max="80" onchange="resizeMap()">
+                    <span>x</span>
+                    <input type="number" id="map-height" class="editor-input size-input" value="15" min="5" max="60" onchange="resizeMap()">
+                    <button class="action-btn secondary" onclick="resizeMap()">应用</button>
+                </div>
+                <label class="editor-label">玩家1初始金币</label>
+                <input type="number" id="player1-gold" class="editor-input" value="48" min="0" onchange="updateCurrentLevel()">
+                <label class="editor-label">敌人初始金币</label>
+                <input type="number" id="player2-gold" class="editor-input" value="48" min="0" onchange="updateCurrentLevel()">
+            </div>
+
+            <div class="tool-section" id="star-section" style="display:none;">
+                <h3>★ 星数回合限时</h3>
+                <label class="editor-label">3星 (≤ 回合)</label>
+                <input type="number" id="star-3" class="editor-input" value="10" min="1" onchange="updateCurrentLevel()">
+                <label class="editor-label">2星 (≤ 回合)</label>
+                <input type="number" id="star-2" class="editor-input" value="15" min="1" onchange="updateCurrentLevel()">
+                <label class="editor-label">1星 (≤ 回合)</label>
+                <input type="number" id="star-1" class="editor-input" value="25" min="1" onchange="updateCurrentLevel()">
+            </div>
+
+            <div class="tool-section" id="ai-section" style="display:none;">
+                <h3>AI难度</h3>
+                <select id="ai-difficulty" class="editor-input" onchange="updateCurrentLevel()">
+                    <option value="casual">休闲 - AI不会移动</option>
+                    <option value="normal" selected>普通</option>
+                    <option value="expert">专家</option>
+                    <option value="master">大师</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="main-area">
+            <div class="editor-tabs">
+                <button class="tab-btn active" data-tab="terrain" onclick="switchTab('terrain')">地形</button>
+                <button class="tab-btn" data-tab="units" onclick="switchTab('units')">单位</button>
+                <button class="tab-btn" data-tab="behavior" onclick="switchTab('behavior')">行为</button>
+                <button class="tab-btn" data-tab="objectives" onclick="switchTab('objectives')">目标</button>
+            </div>
+
+            <div class="tab-content" id="tab-terrain">
+                <div class="cell-buttons" id="cell-buttons"></div>
+                <div class="map-viewport" id="map-viewport">
+                    <div class="map-container" id="map-container"></div>
+                    <div class="map-info" id="map-info"></div>
+                </div>
+            </div>
+
+            <div class="tab-content" id="tab-units" style="display:none;">
+                <div class="unit-toolbar">
+                    <div class="player-selector">
+                        <button class="player-btn active" data-player="1" onclick="setPlayer(1)">玩家1</button>
+                        <button class="player-btn" data-player="2" onclick="setPlayer(2)">玩家2</button>
+                    </div>
+                    <div class="unit-buttons" id="unit-buttons"></div>
+                    <div class="unit-actions">
+                        <button class="action-btn" onclick="clearUnits()">清空单位</button>
+                    </div>
+                </div>
+                <div class="map-viewport" id="map-viewport-units">
+                    <div class="map-container" id="map-container-units"></div>
+                </div>
+            </div>
+
+            <div class="tab-content" id="tab-behavior" style="display:none;">
+                <div class="behavior-toolbar" id="behavior-panel" style="display:none;"></div>
+                <div class="map-viewport" id="map-viewport-behavior">
+                    <div class="map-container" id="map-container-behavior"></div>
+                </div>
+            </div>
+
+            <div class="tab-content" id="tab-objectives" style="display:none;">
+                <div class="obj-toolbar">
+                    <div class="obj-types" id="obj-types">
+                        <button class="obj-btn" data-type="move_to" onclick="selectObjectiveType('move_to')">
+                            <span class="obj-icon"></span>移动到目标点
+                        </button>
+                        <button class="obj-btn" data-type="attack" onclick="selectObjectiveType('attack')">
+                            <span class="obj-icon"></span>摧毁目标
+                        </button>
+                        <button class="obj-btn" data-type="defeat_all" onclick="selectObjectiveType('defeat_all')">
+                            <span class="obj-icon"></span>消灭所有敌人
+                        </button>
+                        <button class="obj-btn" data-type="survive" onclick="selectObjectiveType('survive')">
+                            <span class="obj-icon"></span>存活N回合
+                        </button>
+                    </div>
+                    <div class="obj-detail" id="obj-detail"></div>
+                    <div class="obj-list" id="obj-list">
+                        <h4>已添加目标</h4>
+                    </div>
+                </div>
+                <div class="map-viewport" id="map-viewport-obj">
+                    <div class="map-container" id="map-container-obj"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <input type="file" id="load-campaign-file" style="display:none" accept=".json" onchange="handleLoadCampaignFile(event)">
+
+    <script src="campaign_editor.js"></script>
+</body>
+</html>

@@ -1,0 +1,22 @@
+{
+  "_comment": "单位基础属性。编辑后重启服务器生效。Python 训练器直接从本文件读取。",
+  "civilian":          { "name": "民夫",     "damage": 6,  "armor": 0, "penetration": 0, "basePrice": 6,  "hp": 8,  "speed": 3, "range": 1 },
+  "strong_civilian":   { "name": "健壮民夫",  "damage": 8,  "armor": 0, "penetration": 0, "basePrice": 8,  "hp": 12, "speed": 2, "range": 1 },
+  "swift_civilian":    { "name": "迅捷民夫",  "damage": 6,  "armor": 0, "penetration": 0, "basePrice": 4,  "hp": 6,  "speed": 5, "range": 1 },
+  "thrower_civilian":  { "name": "投掷者民夫","damage": 6,  "armor": 0, "penetration": 0, "basePrice": 6,  "hp": 6,  "speed": 2, "range": 3 },
+  "axe_warrior":       { "name": "战斧兵",   "damage": 12, "armor": 0, "penetration": 0, "basePrice": 10, "hp": 12, "speed": 3, "range": 1, "properties": { "armorValue": 6, "armorDurability": 10, "armorBreak": 1, "flexibleAttack": true } },
+  "armor_destroyer":   { "name": "破甲锥手",  "damage": 6,  "armor": 0, "penetration": 0, "basePrice": 4,  "hp": 6,  "speed": 4, "range": 1, "properties": { "armorPenetration": 6 } },
+  "sword_warrior":     { "name": "剑士",     "damage": 8,  "armor": 0, "penetration": 0, "basePrice": 6,  "hp": 8,  "speed": 3, "range": 1, "properties": { "armorValue": 3, "armorDurability": 6 } },
+  "spearman":          { "name": "长矛兵",   "damage": 8,  "armor": 0, "penetration": 0, "basePrice": 7,  "hp": 8,  "speed": 2, "range": 1, "properties": { "armorValue": 3, "armorDurability": 8 } },
+  "strongman":         { "name": "壮汉",     "damage": 10, "armor": 1, "penetration": 1, "basePrice": 8,  "hp": 12, "speed": 2, "range": 1, "properties": { "impact": 1 } },
+  "shield_bearer":     { "name": "盾兵",     "damage": 0,  "armor": 0, "penetration": 0, "basePrice": 12, "hp": 16, "speed": 2, "range": 1, "properties": { "armorValue": 6, "armorDurability": 10 } },
+  "archer":            { "name": "弓箭手",   "damage": 6,  "armor": 0, "penetration": 0, "basePrice": 6,  "hp": 6,  "speed": 2, "range": 12 },
+  "crossbowman":       { "name": "弩手",     "damage": 6,  "armor": 0, "penetration": 2, "basePrice": 6,  "hp": 6,  "speed": 2, "range": 16 },
+  "cavalry":           { "name": "轻骑兵",   "damage": 12, "armor": 0, "penetration": 0, "basePrice": 16, "hp": 12, "speed": 6, "range": 1, "properties": { "armorValue": 4, "armorDurability": 18, "armorPenetration": 4, "cavalryMode": "melee" } },
+  "knight":            { "name": "骑士",     "damage": 16, "armor": 5, "penetration": 0, "basePrice": 36, "hp": 16, "speed": 5, "range": 1, "properties": { "armorValue": 6, "armorDurability": 18, "autoAttack": true } },
+  "knight_apprentice": { "name": "骑士学徒", "damage": 10, "armor": 0, "penetration": 0, "basePrice": 8,  "hp": 10, "speed": 5, "range": 1, "properties": { "armorValue": 4, "armorDurability": 12, "requiresFormation": true } },
+  "mage":              { "name": "魔法师",   "damage": 6,  "armor": 0, "penetration": 0, "basePrice": 32, "hp": 6,  "speed": 3, "range": 20, "properties": { "attackCooldown": 3 } },
+  "healer":            { "name": "治疗师",   "damage": 6,  "armor": 0, "penetration": 0, "basePrice": 32, "hp": 6,  "speed": 3, "range": 12, "properties": { "attackCooldown": 3 } },
+  "ballista":          { "name": "床弩",     "damage": 20, "armor": 5, "penetration": 0, "basePrice": 32, "hp": 20, "speed": 2, "range": 20, "properties": { "armorValue": 5, "armorDurability": 20, "attackCooldown": 3 } },
+  "elephant_warrior":  { "name": "象兵",     "damage": 8,  "armor": 7, "penetration": 0, "basePrice": 100, "hp": 32, "speed": 4, "range": 16, "properties": { "armorValue": 7, "armorDurability": 10, "maxArmor": 10, "maxArmorDurability": 12 } }
+}

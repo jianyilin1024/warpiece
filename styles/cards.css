@@ -1,0 +1,291 @@
+/* 卡牌系统 - 右侧面板样式 */
+
+.card {
+    width: 100%;
+    min-height: 60px;
+    padding: 6px 8px;
+    cursor: pointer;
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    box-shadow: 2px 2px 0px rgba(0, 0, 0, 0.3);
+    font-size: 0.75rem;
+    position: relative;
+    overflow: hidden;
+    background: var(--card-bg);
+    border: 2px solid #0f172a;
+}
+
+.card::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 2px;
+    background: var(--primary-blue);
+    opacity: 0;
+    transition: opacity 0.3s ease;
+}
+
+.card:hover {
+    transform: translateY(-2px);
+    box-shadow: 3px 3px 0px rgba(0, 0, 0, 0.4);
+    border-color: var(--primary-blue);
+}
+
+.card:hover::before {
+    opacity: 1;
+}
+
+.card .card-name {
+    font-weight: 600;
+    margin-bottom: 2px;
+    font-size: 0.75rem;
+    color: var(--text-primary);
+}
+
+.card .card-cost {
+    background: var(--light-bg);
+    padding: 2px 6px;
+    margin-bottom: 4px;
+    font-size: 9px;
+    color: var(--primary-red);
+    align-self: flex-start;
+    font-weight: 600;
+    border: 2px solid #0f172a;
+}
+
+.card .card-desc {
+    font-size: 0.65rem;
+    line-height: 1.3;
+    color: var(--text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    line-clamp: 3;
+}
+
+/* 卡牌提示框 */
+.card-tooltip {
+    position: fixed;
+    background: linear-gradient(135deg, var(--card-bg) 0%, var(--light-bg) 100%);
+    border: var(--pixel-border);
+    padding: 10px 14px;
+    max-width: 260px;
+    min-width: 160px;
+    box-shadow: var(--pixel-shadow);
+    z-index: 10000;
+    pointer-events: none;
+    opacity: 0;
+    transform: translateX(-10px);
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.card-tooltip.show {
+    opacity: 1;
+    transform: translateX(0);
+}
+
+.card-tooltip .tooltip-name {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 6px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.card-tooltip .tooltip-cost {
+    background: var(--light-bg);
+    padding: 3px 6px;
+    font-size: 11px;
+    color: #ff6b6b;
+    font-weight: 600;
+    border: 2px solid rgba(239, 68, 68, 0.3);
+}
+
+.card-tooltip .tooltip-desc {
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--text-secondary);
+    margin-top: 6px;
+}
+
+.card-tooltip .tooltip-type {
+    font-size: 10px;
+    color: var(--text-secondary);
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 2px solid rgba(255, 255, 255, 0.1);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+}
+
+/* 卡牌类型样式 */
+.card-shield {
+    border-color: var(--primary-purple);
+}
+
+.card-shield::before {
+    background: var(--primary-purple);
+}
+
+.card-shield:hover {
+    border-color: var(--primary-purple);
+}
+
+.card-quick_action {
+    border-color: var(--primary-red);
+}
+
+.card-quick_action::before {
+    background: var(--primary-red);
+}
+
+.card-quick_action:hover {
+    border-color: var(--primary-red);
+}
+
+.card-training_unit {
+    border-color: var(--primary-blue);
+}
+
+.card-training_unit::before {
+    background: var(--primary-blue);
+}
+
+.card-training_unit:hover {
+    border-color: var(--primary-blue);
+}
+
+.card-battle_medic {
+    border-color: var(--primary-green);
+}
+
+.card-battle_medic::before {
+    background: var(--primary-green);
+}
+
+.card-battle_medic:hover {
+    border-color: var(--primary-green);
+}
+
+.card-instant {
+    border-color: var(--accent-gold);
+}
+
+.card-instant::before {
+    background: var(--accent-gold);
+}
+
+.card-instant:hover {
+    border-color: var(--accent-gold);
+}
+
+/* 卡牌选中状态 */
+.card.selected {
+    border-width: 3px;
+    animation: cardPulse 1.5s infinite;
+}
+
+.card-battle_armor.selected {
+    border-color: var(--primary-orange);
+    box-shadow: 3px 3px 0px var(--primary-orange);
+}
+
+.card-shield.selected {
+    border-color: var(--primary-purple);
+    box-shadow: 3px 3px 0px var(--primary-purple);
+}
+
+.card-quick_action.selected {
+    border-color: var(--primary-red);
+    box-shadow: 3px 3px 0px var(--primary-red);
+}
+
+.card-training_unit.selected {
+    border-color: var(--primary-blue);
+    box-shadow: 3px 3px 0px var(--primary-blue);
+}
+
+.card-battle_medic.selected {
+    border-color: var(--primary-green);
+    box-shadow: 3px 3px 0px var(--primary-green);
+}
+
+.card-instant.selected {
+    border-color: var(--accent-gold);
+    box-shadow: 3px 3px 0px var(--accent-gold);
+}
+
+@keyframes cardPulse {
+    0%, 100% { 
+        transform: translateY(-2px);
+    }
+    50% { 
+        transform: translateY(-4px);
+    }
+}
+
+/* 招募模式 */
+.recruit-mode .cell.available-recruit {
+    background: rgba(59, 130, 246, 0.2) !important;
+    border: 2px solid var(--primary-blue) !important;
+    box-shadow: 2px 2px 0px var(--primary-blue);
+    z-index: 5 !important;
+    position: relative;
+    overflow: hidden;
+}
+
+.recruit-mode .cell.available-recruit::after {
+    content: '+';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    font-size: 20px;
+    font-weight: bold;
+    color: var(--primary-blue);
+    text-shadow: 1px 1px 0px rgba(0, 0, 0, 0.5);
+}
+
+/* 卡牌弃牌按钮 */
+.card-discard {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 18px;
+    height: 18px;
+    background: rgba(239, 68, 68, 0.8);
+    border: 1px solid #0f172a;
+    color: white;
+    font-size: 12px;
+    line-height: 16px;
+    text-align: center;
+    cursor: pointer;
+    opacity: 0;
+    transition: all 0.2s ease;
+    border-radius: 2px;
+}
+
+.card:hover .card-discard {
+    opacity: 1;
+}
+
+.card-discard:hover {
+    background: #ef4444;
+    transform: scale(1.1);
+}
+
+/* 在线权威卡牌目标预览（仅高亮，不拦截点击/不本地结算） */
+.cell.card-target-preview {
+    outline: 2px solid rgba(96, 165, 250, 0.95);
+    outline-offset: -2px;
+    background-color: rgba(96, 165, 250, 0.18) !important;
+    z-index: 4;
+}

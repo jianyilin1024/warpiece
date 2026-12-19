@@ -1,0 +1,48 @@
+# Dependencies
+node_modules/
+
+# Build / test artifacts
+.out/
+*.tgz
+*.log
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Local runtime / private server state (never commit real data)
+.env
+.env.*
+data/accounts.json
+data/accounts-secret
+data/online-resume-secret
+data/saves/*
+!data/saves/.gitkeep
+data/bugs/*
+!data/bugs/.gitkeep
+data/campaigns/*
+!data/campaigns/.gitkeep
+data/formation-ranges/*
+!data/formation-ranges/.gitkeep
+replays/*
+!replays/viewer.html
+
+# Local deployment / automation / editor state
+.deploy/
+plugins/
+tunnel_url.txt
+tunnel.log
+server.log
+server_install.log
+*.docx
+*.xlsx
+*.code-workspace
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Test run outputs
+tests/results/

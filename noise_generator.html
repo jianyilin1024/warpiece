@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>噪点图片生成器</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            background: #f0f0f0;
+        }
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+        }
+        h1 {
+            text-align: center;
+            color: #333;
+        }
+        .controls {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            margin-bottom: 20px;
+        }
+        .control-group {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+        label {
+            font-size: 12px;
+            color: #666;
+        }
+        input[type="color"] {
+            width: 60px;
+            height: 30px;
+            cursor: pointer;
+        }
+        input[type="range"] {
+            width: 150px;
+        }
+        input[type="number"] {
+            width: 80px;
+            padding: 5px;
+        }
+        button {
+            padding: 8px 16px;
+            background: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 14px;
+        }
+        button:hover {
+            background: #45a049;
+        }
+        .preview {
+            display: flex;
+            gap: 20px;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+        .preview-item {
+            text-align: center;
+        }
+        .preview-item h3 {
+            margin: 10px 0;
+            font-size: 14px;
+            color: #666;
+        }
+        canvas {
+            border: 1px solid #ccc;
+            image-rendering: pixelated;
+        }
+        .presets {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            margin-bottom: 20px;
+        }
+        .preset-btn {
+            padding: 6px 12px;
+            background: #2196F3;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 12px;
+        }
+        .preset-btn:hover {
+            background: #1976D2;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>噪点图片生成器</h1>
+        
+        <div class="presets">
+            <button class="preset-btn" onclick="setColor('#808080')">灰色</button>
+            <button class="preset-btn" onclick="setColor('#FF6B6B')">红色</button>
+            <button class="preset-btn" onclick="setColor('#4ECDC4')">青色</button>
+            <button class="preset-btn" onclick="setColor('#45B7D1')">蓝色</button>
+            <button class="preset-btn" onclick="setColor('#96CEB4')">绿色</button>
+            <button class="preset-btn" onclick="setColor('#FFEAA7')">黄色</button>
+            <button class="preset-btn" onclick="setColor('#DDA0DD')">紫色</button>
+            <button class="preset-btn" onclick="setColor('#FF8C00')">橙色</button>
+        </div>
+        
+        <div class="controls">
+            <div class="control-group">
+                <label>基准颜色</label>
+                <input type="color" id="baseColor" value="#808080" onchange="generate()">
+            </div>
+            <div class="control-group">
+                <label>噪点范围 (±0-{50})</label>
+                <input type="range" id="noiseRange" min="0" max="50" value="30" onchange="generate()">
+                <span id="noiseRangeValue">30</span>
+            </div>
+            <div class="control-group">
+                <label>图片尺寸</label>
+                <input type="number" id="size" value="30" min="1" max="100" onchange="generate()">
+            </div>
+            <div class="control-group">
+                <label>缩放倍数 (显示)</label>
+                <input type="number" id="scale" value="10" min="1" max="20" onchange="generate()">
+            </div>
+            <div class="control-group">
+                <label>&nbsp;</label>
+                <button onclick="generate()">重新生成</button>
+            </div>
+            <div class="control-group">
+                <label>&nbsp;</label>
+                <button onclick="download()" style="background: #2196F3;">下载图片</button>
+            </div>
+        </div>
+        
+        <div class="preview">
+            <div class="preview-item">
+                <canvas id="preview"></canvas>
+                <h3>预览 (缩放后)</h3>
+            </div>
+            <div class="preview-item">
+                <canvas id="original"></canvas>
+                <h3>原始尺寸</h3>
+            </div>
+        </div>
+    </div>
+    
+    <script>
+        function hexToRgb(hex) {
+            const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+            return result ? {
+                r: parseInt(result[1], 16),
+                g: parseInt(result[2], 16),
+                b: parseInt(result[3], 16)
+            } : null;
+        }
+        
+        function rgbToHex(r, g, b) {
+            return '#' + [r, g, b].map(x => {
+                const hex = Math.max(0, Math.min(255, Math.round(x))).toString(16);
+                return hex.length === 1 ? '0' + hex : hex;
+            }).join('');
+        }
+        
+        function clamp(value, min, max) {
+            return Math.max(min, Math.min(max, value));
+        }
+        
+        function generate() {
+            const baseColor = document.getElementById('baseColor').value;
+            const noiseRange = parseInt(document.getElementById('noiseRange').value);
+            const size = parseInt(document.getElementById('size').value);
+            const scale = parseInt(document.getElementById('scale').value);
+            
+            document.getElementById('noiseRangeValue').textContent = noiseRange;
+            
+            const rgb = hexToRgb(baseColor);
+            
+            const previewCanvas = document.getElementById('preview');
+            const originalCanvas = document.getElementById('original');
+            
+            previewCanvas.width = size * scale;
+            previewCanvas.height = size * scale;
+            originalCanvas.width = size;
+            originalCanvas.height = size;
+            
+            const previewCtx = previewCanvas.getContext('2d');
+            const originalCtx = originalCanvas.getContext('2d');
+            
+            for (let y = 0; y < size; y++) {
+                for (let x = 0; x < size; x++) {
+                    const noiseR = (Math.random() - 0.5) * 2 * noiseRange;
+                    const noiseG = (Math.random() - 0.5) * 2 * noiseRange;
+                    const noiseB = (Math.random() - 0.5) * 2 * noiseRange;
+                    
+                    const r = clamp(rgb.r + noiseR, 0, 255);
+                    const g = clamp(rgb.g + noiseG, 0, 255);
+                    const b = clamp(rgb.b + noiseB, 0, 255);
+                    
+                    const color = rgbToHex(r, g, b);
+                    
+                    originalCtx.fillStyle = color;
+                    originalCtx.fillRect(x, y, 1, 1);
+                    
+                    previewCtx.fillStyle = color;
+                    previewCtx.fillRect(x * scale, y * scale, scale, scale);
+                }
+            }
+        }
+        
+        function download() {
+            const canvas = document.getElementById('original');
+            const link = document.createElement('a');
+            link.download = 'noise_image_' + Date.now() + '.png';
+            link.href = canvas.toDataURL('image/png');
+            link.click();
+        }
+        
+        function setColor(color) {
+            document.getElementById('baseColor').value = color;
+            generate();
+        }
+        
+        document.getElementById('noiseRange').addEventListener('input', function() {
+            document.getElementById('noiseRangeValue').textContent = this.value;
+        });
+        
+        generate();
+    </script>
+</body>
+</html>

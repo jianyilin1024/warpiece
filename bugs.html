@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/jpeg" href="images/ui/emblem.jpg">
+    <title>公共 BUG 板 — 列王征阵</title>
+<style>
+    :root {
+        --bg: #0f1724;
+        --panel: #172233;
+        --panel-2: #1d2a3f;
+        --line: #2b3a52;
+        --text: #dbe4f0;
+        --muted: #8a9ab0;
+        --blue: #4f9dff;
+        --green: #47c46b;
+        --red: #ff6b6b;
+        --amber: #ffb347;
+    }
+    * { box-sizing: border-box; }
+    body {
+        margin: 0; min-height: 100vh; color: var(--text);
+        background: radial-gradient(1200px 600px at 50% -10%, #1d3355 0%, var(--bg) 55%);
+        font: 14px/1.55 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+    }
+    .wrap { max-width: 980px; margin: 0 auto; padding: 34px 18px 80px; }
+    header { display: flex; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
+    h1 { margin: 0; font-size: 26px; letter-spacing: .5px; }
+    .sub { color: var(--muted); font-size: 13px; margin-top: 4px; }
+    .spacer { flex: 1; }
+    .btn {
+        background: #1b2a40; color: var(--text); border: 1px solid var(--line);
+        border-radius: 7px; padding: 7px 12px; cursor: pointer; font: inherit;
+    }
+    .btn:hover { border-color: var(--blue); }
+    .btn.primary { background: #245aa8; border-color: #4f9dff; }
+    .btn.danger { color: #ffb3b3; border-color: #663a3a; }
+    .toolbar {
+        display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
+        background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+        padding: 10px 12px; margin-bottom: 14px;
+    }
+    .toolbar .pill {
+        padding: 4px 10px; border-radius: 999px; border: 1px solid #31527c;
+        color: #a9c9ff; background: #12233a; font-size: 12px;
+    }
+    .toolbar input {
+        flex: 1; min-width: 180px; background: #0b1220; color: var(--text);
+        border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px; font: inherit;
+    }
+    #status-line { color: var(--muted); font-size: 12px; min-height: 18px; }
+    #bug-list { display: grid; gap: 10px; }
+    .bug {
+        background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+        overflow: hidden; transition: border-color .15s ease, opacity .2s ease;
+    }
+    .bug:hover { border-color: #3c5b86; }
+    .bug.open { border-color: #3c5b86; }
+    .bug.confirmed-unfixed { border-color: #6b5528; }
+    .bug.summary {
+        display: flex; gap: 10px; align-items: flex-start; padding: 11px 13px;
+        cursor: pointer; user-select: none;
+    }
+    .dot { width: 9px; height: 9px; border-radius: 50%; margin-top: 6px; flex: 0 0 auto; background: var(--amber); }
+    .bug.confirmed-unfixed .dot { background: #d99a3a; }
+    .bug-main { flex: 1; min-width: 0; }
+    .bug-text {
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        font-weight: 600; color: #eaf1fb;
+    }
+    .bug.open .bug-text { white-space: normal; }
+    .bug-meta { display: flex; gap: 8px; flex-wrap: wrap; color: var(--muted); font-size: 11.5px; margin-top: 3px; }
+    .bug-meta .tag {
+        border: 1px solid #2b3a52; border-radius: 999px; padding: 0 6px; color: #9fb4cf;
+    }
+    .chev { color: var(--muted); font-size: 12px; margin-top: 2px; }
+    .bug-detail { display: none; border-top: 1px solid var(--line); padding: 12px 13px; background: #131e2d; }
+    .bug.open .bug-detail { display: block; }
+    .bug-detail .full-text { white-space: pre-wrap; word-break: break-word; margin: 0 0 10px; }
+    .detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 6px 14px; color: var(--muted); font-size: 12px; }
+    .detail-grid b { color: #c7d5ea; font-weight: 600; }
+    .actions { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-top: 12px; padding-top: 10px; border-top: 1px dashed #2b3a52; }
+    .confirm-label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: #c7d5ea; font-size: 13px; }
+    .confirm-label input { width: auto; accent-color: var(--green); }
+    .confirm-label.negative input { accent-color: var(--amber); }
+    .confirmed-note { color: var(--muted); font-size: 12px; }
+    .empty { color: var(--muted); text-align: center; padding: 40px 12px; border: 1px dashed var(--line); border-radius: 10px; }
+    .error { color: #ffb3b3; }
+    a { color: #9fc6ff; }
+    .footer { margin-top: 22px; color: var(--muted); font-size: 12px; display: flex; gap: 14px; flex-wrap: wrap; }
+    @media (max-width: 620px) {
+        .wrap { padding: 22px 10px 60px; }
+        h1 { font-size: 21px; }
+    }
+</style>
+    <script src="utils/ui_theme.js"></script>
+</head>
+<body>
+<div class="wrap">
+    <header>
+        <div>
+            <h1>公共 BUG 板</h1>
+            <div class="sub">所有玩家都能查看已上报的问题。点击条目展开详情；确认已修复后自动归档并隐藏。</div>
+        </div>
+        <div class="spacer"></div>
+        <a class="btn" href="start.html">← 返回主菜单</a>
+        <button class="btn primary" id="refresh-btn">刷新</button>
+    </header>
+
+    <div class="toolbar">
+        <span class="pill">公开可见</span>
+        <input id="search" type="search" placeholder="搜索 BUG 内容 / 页面 / 上报人">
+        <span class="pill" id="count-pill">加载中…</span>
+    </div>
+    <div id="status-line"></div>
+    <div id="bug-list"><div class="empty">正在加载…</div></div>
+
+    <div class="footer">
+        <span>修复确认由所有查看者共同完成；误点可点「撤销确认」。</span>
+        <a href="index.html" target="_blank" rel="noopener">打开游戏</a>
+    </div>
+</div>
+
+<script src="ui/account_panel.js"></script>
+<script>
+(function () {
+    'use strict';
+    const API = '/api/bugs';
+    const listEl = document.getElementById('bug-list');
+    const statusEl = document.getElementById('status-line');
+    const countEl = document.getElementById('count-pill');
+    const searchEl = document.getElementById('search');
+    let items = [];
+    let keyword = '';
+
+    function esc(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        }[c]));
+    }
+    function fmtTime(s) {
+        if (!s) return '';
+        try { return new Date(s).toLocaleString(); } catch (_) { return s; }
+    }
+    function authHeaders() {
+        const token = window.AccountPanel && window.AccountPanel.getToken
+            ? window.AccountPanel.getToken() : '';
+        return token ? { 'Authorization': 'Bearer ' + token } : {};
+    }
+    async function api(url, options) {
+        const res = await fetch(url, Object.assign({
+            headers: Object.assign({ 'Content-Type': 'application/json' }, authHeaders())
+        }, options || {}));
+        const text = await res.text();
+        let data = null;
+        try { data = text ? JSON.parse(text) : null; } catch (_) { /* ignore */ }
+        if (!res.ok || !data || data.ok === false) throw new Error((data && data.error) || ('HTTP ' + res.status));
+        return data;
+    }
+    function setStatus(text, err) {
+        statusEl.textContent = text || '';
+        statusEl.className = err ? 'error' : '';
+    }
+
+    function filtered() {
+        if (!keyword) return items;
+        const k = keyword.toLowerCase();
+        return items.filter(b => [b.text, b.page, b.reporter, b.id].some(v => String(v || '').toLowerCase().includes(k)));
+    }
+
+    function metaTags(b) {
+        const tags = [];
+        tags.push('<span class="tag">' + esc(b.status === 'fixed' ? '已归档' : (b.confirmedUnfixed ? '已确认未修复' : '待处理')) + '</span>');
+        if (b.creator === 'bug') tags.push('<span class="tag">BUG 速记</span>');
+        if (b.snapshotMeta) {
+            const kb = Math.max(1, Math.round((b.snapshotMeta.bytes || 0) / 1024));
+            const bits = ['快照 ' + kb + 'KB'];
+            if (b.snapshotMeta.gameMode) bits.push(b.snapshotMeta.gameMode);
+            if (b.snapshotMeta.phase === 'preparation') bits.push('布阵');
+            if (b.snapshotMeta.currentPlayerId != null) bits.push('P' + b.snapshotMeta.currentPlayerId);
+            if (b.snapshotMeta.round != null) bits.push('回合 ' + b.snapshotMeta.round);
+            if (b.snapshotMeta.authorityMode) bits.push('权威');
+            tags.push('<span class="tag">' + esc(bits.join(' · ')) + '</span>');
+        }
+        return tags.join(' ');
+    }
+
+    function render() {
+        const list = filtered();
+        listEl.innerHTML = '';
+        countEl.textContent = list.length + ' 条未归档';
+        if (!list.length) {
+            listEl.innerHTML = '<div class="empty">' + (items.length ? '没有匹配的 BUG' : '暂时没有待处理的 BUG 🎉') + '</div>';
+            return;
+        }
+        for (const bug of list) listEl.appendChild(bugNode(bug));
+    }
+
+    function bugNode(bug) {
+        const card = document.createElement('div');
+        card.className = 'bug' + (bug.confirmedUnfixed ? ' confirmed-unfixed' : '');
+        card.dataset.id = bug.id;
+
+        const textPreview = (bug.text || '').replace(/\s+/g, ' ').trim();
+        const summary = document.createElement('div');
+        summary.className = 'summary';
+        summary.innerHTML =
+            '<span class="dot"></span>' +
+            '<div class="bug-main">' +
+            '  <div class="bug-text">' + esc(textPreview) + '</div>' +
+            '  <div class="bug-meta">' +
+            '    <span>' + esc(fmtTime(bug.createdAt)) + '</span>' +
+            '    <span>上报：' + esc(bug.reporter || '匿名玩家') + '</span>' +
+            (bug.page ? '<span>' + esc(bug.page) + '</span>' : '') +
+            metaTags(bug) +
+            '  </div>' +
+            '</div>' +
+            '<span class="chev">展开 ⌄</span>';
+
+        const detail = document.createElement('div');
+        detail.className = 'bug-detail';
+        const confirmed = [];
+        if (bug.confirmedAt) confirmed.push('确认时间：' + esc(fmtTime(bug.confirmedAt)));
+        if (bug.confirmedBy) confirmed.push('确认人：' + esc(bug.confirmedBy));
+        if (bug.archivedAt) confirmed.push('归档时间：' + esc(fmtTime(bug.archivedAt)));
+        detail.innerHTML =
+            '<p class="full-text">' + esc(bug.text) + '</p>' +
+            '<div class="detail-grid">' +
+            '  <div><b>ID</b><br>' + esc(bug.id) + '</div>' +
+            '  <div><b>页面</b><br>' + esc(bug.page || '-') + '</div>' +
+            '  <div><b>状态</b><br>' + esc(bug.status === 'fixed' ? '已归档' : (bug.confirmedUnfixed ? '已确认未修复' : '待处理')) + '</div>' +
+            '  <div><b>上报人</b><br>' + esc(bug.reporter || '匿名玩家') + '</div>' +
+            '</div>' +
+            (confirmed.length ? '<div class="confirmed-note">' + confirmed.join(' · ') + '</div>' : '') +
+            '<div class="actions"></div>';
+
+        const actions = detail.querySelector('.actions');
+        const fixedLabel = document.createElement('label');
+        fixedLabel.className = 'confirm-label';
+        fixedLabel.innerHTML = '<input type="checkbox"> 确认已修复（归档后不再展示）';
+        const unfixedLabel = document.createElement('label');
+        unfixedLabel.className = 'confirm-label negative';
+        unfixedLabel.innerHTML = '<input type="checkbox"> 确认未修复（保留展示）';
+        const fixedCb = fixedLabel.querySelector('input');
+        const unfixedCb = unfixedLabel.querySelector('input');
+        fixedCb.checked = bug.status === 'fixed';
+        unfixedCb.checked = !!bug.confirmedUnfixed;
+
+        async function submitResolution(resolution) {
+            fixedCb.disabled = true;
+            unfixedCb.disabled = true;
+            try {
+                const data = await api(API + '/' + encodeURIComponent(bug.id), {
+                    method: 'PATCH',
+                    body: JSON.stringify({ resolution })
+                });
+                if (resolution === 'fixed') {
+                    card.style.opacity = '0';
+                    setTimeout(() => {
+                        items = items.filter(x => x.id !== bug.id);
+                        render();
+                    }, 180);
+                    setStatus('已确认修复，已归档并隐藏：' + bug.id);
+                } else {
+                    Object.assign(bug, data.bug || {});
+                    fixedCb.checked = false;
+                    unfixedCb.checked = resolution === 'unfixed';
+                    setStatus(resolution === 'unfixed' ? '已标记为“确认未修复”：' + bug.id : '已撤销确认：' + bug.id);
+                    render();
+                }
+            } catch (err) {
+                setStatus('更新失败：' + err.message, true);
+                fixedCb.checked = bug.status === 'fixed';
+                unfixedCb.checked = !!bug.confirmedUnfixed;
+            } finally {
+                fixedCb.disabled = false;
+                unfixedCb.disabled = false;
+            }
+        }
+
+        fixedCb.addEventListener('change', () => {
+            if (!fixedCb.checked) { submitResolution('reopen'); return; }
+            unfixedCb.checked = false;
+            if (confirm('确认这条 BUG 已修复？确认后会归档并从公共列表隐藏。')) submitResolution('fixed');
+            else fixedCb.checked = false;
+        });
+        unfixedCb.addEventListener('change', () => {
+            if (!unfixedCb.checked) { submitResolution('reopen'); return; }
+            fixedCb.checked = false;
+            submitResolution('unfixed');
+        });
+
+        actions.appendChild(fixedLabel);
+        actions.appendChild(unfixedLabel);
+        const unfixedBtn = document.createElement('button');
+        unfixedBtn.className = 'btn';
+        unfixedBtn.textContent = '该 BUG 未修复';
+        unfixedBtn.addEventListener('click', () => {
+            fixedCb.checked = false;
+            unfixedCb.checked = true;
+            submitResolution('unfixed');
+        });
+        actions.appendChild(unfixedBtn);
+        if (bug.hasSnapshot) {
+            const snapBtn = document.createElement('button');
+            snapBtn.className = 'btn';
+            snapBtn.textContent = '下载快照';
+            snapBtn.addEventListener('click', async (e) => {
+                e.stopPropagation();
+                try {
+                    const data = await api(API + '/' + encodeURIComponent(bug.id));
+                    const snapshot = data.bug && data.bug.snapshot;
+                    if (!snapshot) throw new Error('该 BUG 没有快照');
+                    const blob = new Blob([JSON.stringify(snapshot, null, 2)], { type: 'application/json;charset=utf-8' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = 'bug-' + bug.id + '-snapshot.json';
+                    document.body.appendChild(a);
+                    a.click();
+                    a.remove();
+                    setTimeout(() => URL.revokeObjectURL(url), 1000);
+                } catch (err) {
+                    setStatus('下载失败：' + err.message, true);
+                }
+            });
+            actions.appendChild(snapBtn);
+        }
+
+        summary.addEventListener('click', () => {
+            card.classList.toggle('open');
+        });
+        // 详情区域内的点击/勾选不折叠卡片
+        detail.addEventListener('click', (e) => e.stopPropagation());
+
+        card.appendChild(summary);
+        card.appendChild(detail);
+        return card;
+    }
+
+    async function load() {
+        setStatus('正在读取公共 BUG 列表…');
+        try {
+            const data = await api(API + '?limit=200');
+            items = data.items || [];
+            render();
+            setStatus('');
+        } catch (err) {
+            listEl.innerHTML = '<div class="empty error">读取失败：' + esc(err.message) + '</div>';
+            setStatus('服务端不可用：' + err.message, true);
+        }
+    }
+
+    searchEl.addEventListener('input', () => {
+        keyword = searchEl.value.trim();
+        render();
+    });
+    document.getElementById('refresh-btn').addEventListener('click', load);
+    load();
+})();
+</script>
+</body>
+</html>

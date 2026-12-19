@@ -1,0 +1,1749 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/jpeg" href="images/ui/emblem.jpg">
+    <title>列王征阵</title>
+    <link rel="stylesheet" href="styles/start-screen.css">
+    <style>
+        /* 屏幕切换基础样式 */
+        .screen {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: none;
+            overflow-y: auto;
+        }
+        
+        .screen.active {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            animation: screenIn 0.32s ease-out;
+        }
+
+        @keyframes screenIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        
+        /* 主菜单屏幕 */
+        #main-screen {
+            background: #1e293b;
+        }
+        
+        /* 游戏方式选择屏幕 */
+        #game-mode-screen {
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+        }
+        
+        .mode-screen-content {
+            text-align: center;
+            padding: 40px;
+            max-width: 600px;
+            width: 100%;
+        }
+        
+        .mode-screen-title {
+            font-size: 36px;
+            color: #e0e0ff;
+            margin-bottom: 10px;
+            text-shadow: 0 2px 4px rgba(0, 0, 0, 0.5);
+        }
+        
+        .mode-screen-subtitle {
+            font-size: 18px;
+            color: #888;
+            margin-bottom: 40px;
+        }
+        
+        .mode-buttons {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+            margin-bottom: 30px;
+        }
+        
+        .mode-option-btn {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 12px;
+            padding: 20px 32px;
+            font-size: 18px;
+            font-weight: bold;
+            border: 2px solid #4a4a6a;
+            border-radius: 0;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            background: rgba(255, 255, 255, 0.05);
+            color: #e0e0ff;
+            font-family: 'Courier New', monospace;
+        }
+        
+        .mode-option-btn:hover {
+            background: rgba(102, 126, 234, 0.2);
+            border-color: #667eea;
+            transform: translateY(-2px);
+        }
+        
+        .mode-option-btn.primary {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            border-color: transparent;
+        }
+        
+        .mode-option-btn.primary:hover {
+            box-shadow: 0 4px 20px rgba(102, 126, 234, 0.4);
+        }
+        
+        .back-button {
+            padding: 12px 24px;
+            background: transparent;
+            border: 1px solid #4a4a6a;
+            color: #888;
+            border-radius: 0;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            font-size: 16px;
+            font-family: 'Courier New', monospace;
+        }
+        
+        .back-button:hover {
+            background: rgba(255, 255, 255, 0.1);
+            color: #fff;
+        }
+        
+        /* 在线对战大厅屏幕 */
+        #lobby-screen {
+            background: #1e293b;
+        }
+        
+        .lobby-container {
+            width: 90%;
+            max-width: 900px;
+            height: 85vh;
+            background: var(--card-bg);
+            border: var(--pixel-border);
+            box-shadow: var(--pixel-shadow);
+            display: flex;
+            flex-direction: column;
+        }
+        
+        .lobby-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 16px 24px;
+            border-bottom: 2px solid var(--border-color);
+        }
+        
+        .lobby-title {
+            font-size: 24px;
+            color: var(--text-primary);
+        }
+        
+        .lobby-status {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 14px;
+            color: var(--text-secondary);
+        }
+        
+        .status-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            display: inline-block;
+        }
+        
+        .status-dot.connected {
+            background: #22c55e;
+        }
+        
+        .status-dot.disconnected {
+            background: #ef4444;
+        }
+        
+        .lobby-body {
+            flex: 1;
+            display: flex;
+            overflow: hidden;
+            padding: 20px;
+            gap: 20px;
+        }
+        
+        .lobby-left {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+        }
+        
+        .lobby-right {
+            width: 300px;
+            display: flex;
+            flex-direction: column;
+        }
+        
+        .lobby-section-title {
+            font-size: 16px;
+            color: var(--text-secondary);
+            margin-bottom: 12px;
+            padding-bottom: 8px;
+            border-bottom: 1px solid var(--border-color);
+        }
+        
+        .room-list {
+            flex: 1;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        
+        .room-card {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 12px;
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid var(--border-color);
+            border-radius: 0;
+        }
+        
+        .room-card-icon {
+            font-size: 24px;
+        }
+        
+        .room-card-info {
+            flex: 1;
+        }
+        
+        .room-card-name {
+            font-size: 14px;
+            color: var(--text-primary);
+            font-weight: bold;
+        }
+        
+        .room-card-detail {
+            font-size: 12px;
+            color: var(--text-muted);
+            margin-top: 2px;
+        }
+        
+        .room-join-btn {
+            padding: 6px 12px;
+            background: var(--primary-blue);
+            border: none;
+            border-radius: 0;
+            color: white;
+            cursor: pointer;
+            font-size: 12px;
+        }
+        
+        .room-join-btn:hover {
+            background: #2563eb;
+        }
+        
+        .room-empty {
+            text-align: center;
+            color: var(--text-muted);
+            padding: 40px;
+        }
+        
+        .create-room-form {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+        
+        .form-group {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+        
+        .form-label {
+            font-size: 14px;
+            color: var(--text-secondary);
+        }
+        
+        .form-select {
+            padding: 10px;
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid var(--border-color);
+            border-radius: 0;
+            color: var(--text-primary);
+            font-size: 14px;
+        }
+        
+        .mode-radio-group {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        
+        .mode-radio {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            cursor: pointer;
+            padding: 8px;
+            border-radius: 0;
+            transition: background 0.2s;
+        }
+        
+        .mode-radio:hover {
+            background: rgba(255, 255, 255, 0.05);
+        }
+        
+        .mode-radio-label {
+            color: var(--text-primary);
+            font-size: 14px;
+        }
+        
+        .lobby-footer {
+            padding: 16px 24px;
+            border-top: 2px solid var(--border-color);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        .lobby-waiting {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(15, 23, 42, 0.95);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 100;
+        }
+        
+        .waiting-spinner {
+            width: 50px;
+            height: 50px;
+            border: 4px solid rgba(102, 126, 234, 0.3);
+            border-top-color: #667eea;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+        
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+        
+        .waiting-text {
+            margin-top: 20px;
+            font-size: 18px;
+            color: var(--text-primary);
+        }
+        
+        .waiting-room-info {
+            margin-top: 16px;
+            padding: 16px;
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 0;
+            text-align: center;
+            color: var(--text-secondary);
+        }
+        
+        /* 模态框样式：右侧抽屉浮层（可 ✕ 关闭、不铺满不居中，2026-12-19） */
+        .modal-overlay {
+            position: fixed;
+            top: 76px;
+            right: 18px;
+            left: auto;
+            bottom: 18px;
+            width: min(480px, calc(100vw - 36px));
+            height: auto;
+            background: transparent;
+            display: none;
+            justify-content: flex-end;
+            align-items: flex-start;
+            z-index: 30000;
+            pointer-events: none;
+        }
+        
+        .modal-overlay.active {
+            display: flex;
+        }
+        
+        .modal-content {
+            pointer-events: auto;
+            background: var(--card-bg);
+            border: var(--pixel-border);
+            box-shadow: var(--pixel-shadow);
+            width: 100%;
+            max-width: none;
+            max-height: 100%;
+            display: flex;
+            flex-direction: column;
+        }
+        
+        .modal-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 16px 20px;
+            border-bottom: 2px solid var(--border-color);
+        }
+        
+        .modal-title {
+            font-size: 20px;
+            color: var(--text-primary);
+        }
+        
+        .modal-close {
+            background: none;
+            border: none;
+            color: var(--text-muted);
+            font-size: 20px;
+            cursor: pointer;
+            padding: 4px 8px;
+        }
+        
+        .modal-close:hover {
+            color: var(--text-primary);
+        }
+        
+        .modal-body {
+            padding: 20px;
+            overflow-y: auto;
+            flex: 1;
+        }
+        
+        .modal-list {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        
+        .modal-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 12px;
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid var(--border-color);
+            border-radius: 0;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        
+        .modal-item:hover {
+            background: rgba(102, 126, 234, 0.1);
+            border-color: #667eea;
+        }
+        
+        .modal-item-info {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+        
+        .modal-item-name {
+            font-size: 14px;
+            color: var(--text-primary);
+            font-weight: bold;
+        }
+        
+        .modal-item-detail {
+            font-size: 12px;
+            color: var(--text-muted);
+        }
+        
+        .modal-item-date {
+            font-size: 12px;
+            color: var(--text-muted);
+        }
+        
+        .modal-empty {
+            text-align: center;
+            padding: 40px;
+            color: var(--text-muted);
+        }
+        
+        .modal-item-actions {
+            display: flex;
+            gap: 8px;
+        }
+        
+        .modal-item-btn {
+            padding: 6px 12px;
+            background: var(--primary-blue);
+            border: none;
+            border-radius: 0;
+            color: white;
+            cursor: pointer;
+            font-size: 12px;
+        }
+        
+        .modal-item-btn:hover {
+            background: #2563eb;
+        }
+
+        /* 热座/人机“选择游戏方式”页：与主菜单同一套深色像素风 */
+        #game-mode-screen {
+            background: #1e293b;
+        }
+
+        #game-mode-screen .mode-screen-content {
+            background: var(--card-bg);
+            border: var(--pixel-border);
+            box-shadow: var(--pixel-shadow);
+            padding: 36px 40px;
+            max-width: 520px;
+        }
+
+        #game-mode-screen .mode-screen-title {
+            color: var(--primary-blue);
+            text-shadow: 4px 4px 0px #0f172a;
+            letter-spacing: 4px;
+            font-size: 38px;
+        }
+
+        #game-mode-screen .mode-screen-subtitle {
+            color: var(--text-secondary);
+            letter-spacing: 2px;
+        }
+
+        #game-mode-screen .mode-option-btn {
+            background: var(--card-bg);
+            border: 3px solid #0f172a;
+            border-radius: 0;
+            box-shadow: 4px 4px 0px #0f172a;
+            color: var(--text-primary);
+            padding: 16px 24px;
+            font-size: 16px;
+        }
+
+        #game-mode-screen .mode-option-btn:hover {
+            background: var(--light-bg);
+            border-color: #0f172a;
+            transform: translate(-2px, -2px);
+            box-shadow: 6px 6px 0px #0f172a;
+        }
+
+        #game-mode-screen .mode-option-btn.primary {
+            background: var(--primary-blue);
+            border-color: #0f172a;
+            color: #fff;
+        }
+
+        #game-mode-screen .mode-option-btn.primary:hover {
+            background: #2563eb;
+        }
+
+        #game-mode-screen .back-button {
+            border: 2px solid var(--border-color);
+            color: var(--text-secondary);
+            box-shadow: 2px 2px 0px #0f172a;
+        }
+
+        #game-mode-screen .back-button:hover {
+            background: var(--light-bg);
+            color: #fff;
+        }
+    </style>
+    <link rel="stylesheet" href="styles/notices.css">
+    <script src="utils/ui_theme.js"></script>
+</head>
+<body>
+    <!-- ═══════════════════════════════════════════════════════════════
+         主菜单屏幕
+         ═══════════════════════════════════════════════════════════════ -->
+    <div class="screen active" id="main-screen">
+        <div class="start-content">
+            <img class="game-emblem" src="images/ui/emblem.jpg" alt="列王征阵徽记">
+            <h1 class="game-title">列王征阵</h1>
+            <p class="game-subtitle">策略战棋游戏</p>
+            <p class="game-tagline">执子落阵 · 以谋定天下</p>
+            <div class="title-ornament" aria-hidden="true"><span>❖</span></div>
+            
+            <div class="menu-buttons">
+                <!-- 一级菜单：选择对战模式 -->
+                <div class="menu-group menu-primary">
+                <button class="menu-button primary mode-select-btn" id="hotseat-btn">
+                    <span class="menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><polyline points="14.5 17.5 3 6 3 3 6 3 17.5 14.5"/><line x1="13" y1="19" x2="19" y2="13"/><line x1="16" y1="16" x2="20" y2="20"/><line x1="19" y1="21" x2="21" y2="19"/><polyline points="14.5 6.5 18 3 21 3 21 6 17.5 9.5"/><line x1="5" y1="14" x2="9" y2="18"/><line x1="7" y1="17" x2="4" y2="20"/><line x1="3" y1="19" x2="5" y2="21"/></svg></span>
+                    <div>
+                        <div class="button-text">热座对战</div>
+                        <div class="mode-desc">本地双人对战，轮流操作</div>
+                    </div>
+                </button>
+
+                <button class="menu-button primary mode-select-btn" id="ai-battle-btn">
+                    <span class="menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5"/><circle cx="12" cy="3.4" r="1.2"/><path d="M9 13v2M15 13v2"/><path d="M9 17h6"/><path d="M4 12H2M22 12h-2"/></svg></span>
+                    <div>
+                        <div class="button-text">人机对战</div>
+                        <div class="mode-desc">与AI对战，挑战智能对手</div>
+                    </div>
+                </button>
+
+                <button class="menu-button primary mode-select-btn" id="online-battle-btn">
+                    <span class="menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 010 18M12 3a14 14 0 000 18"/></svg></span>
+                    <div>
+                        <div class="button-text">在线对战</div>
+                        <div class="mode-desc">网络对战，与玩家实时对决</div>
+                    </div>
+                </button>
+
+                </div>
+
+                <div class="menu-group menu-secondary">
+                <button class="menu-button tertiary" id="map-editor-btn">
+                    <span class="menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2V6z"/><path d="M9 4v14M15 6v14"/></svg></span>
+                    <span class="button-text">地图绘制</span>
+                </button>
+
+                <button class="menu-button tertiary" id="campaign-editor-btn" data-developer-only title="仅开发者账号可用（账号面板 → 开发者管理）">
+                    <span class="menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4h10a2 2 0 012 2v13a2 2 0 01-2 2H7a2 2 0 01-2-2V6a2 2 0 012-2z"/><path d="M7 4a2 2 0 00-2 2v13a2 2 0 002 2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg></span>
+                    <span class="button-text">关卡编辑器</span>
+                </button>
+
+                <button class="menu-button tertiary" id="formation-editor-btn" data-developer-only title="仅开发者账号可用（账号面板 → 开发者管理）">
+                    <span class="menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polygon points="15.5 8.5 13 13 8.5 15.5 11 11 15.5 8.5"/></svg></span>
+                    <span class="button-text">阵型标注</span>
+                </button>
+
+                <button class="menu-button" id="tutorial-btn">
+                    <span class="menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6a4 4 0 00-4-2H3v14h5a4 4 0 014 2 4 4 0 014-2h5V4h-5a4 4 0 00-4 2z"/><path d="M12 6v14"/></svg></span>
+                    <span class="button-text">教学模式</span>
+                </button>
+
+                <button class="menu-button" id="bug-board-btn">
+                    <span class="menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="6" width="8" height="14" rx="4"/><path d="M12 6V4M9 8L7 6M15 8l2-2M4 13h4M16 13h4M5 18l3-1M19 18l-3-1"/></svg></span>
+                    <span class="button-text">公共 BUG 板</span>
+                </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ═══════════════════════════════════════════════════════════════
+         游戏方式选择屏幕（二级菜单）
+         ═══════════════════════════════════════════════════════════════ -->
+    <div class="screen" id="game-mode-screen">
+        <div class="mode-screen-content">
+            <h2 class="mode-screen-title" id="mode-screen-title">热座对战</h2>
+            <p class="mode-screen-subtitle">选择游戏方式</p>
+            
+            <div class="mode-buttons">
+                <button class="mode-option-btn primary" id="new-game-btn">
+                    <span>开始新游戏</span>
+                </button>
+                <button class="mode-option-btn" id="load-save-btn">
+                    <span>读取存档</span>
+                </button>
+                <button class="mode-option-btn" id="load-local-save-btn">
+                    <span>导入存档文件</span>
+                </button>
+                <button class="mode-option-btn" id="load-map-btn">
+                    <span>读取地图</span>
+                </button>
+                <button class="mode-option-btn" id="load-local-map-btn">
+                    <span>本地地图</span>
+                </button>
+            </div>
+            
+            <button class="back-button" id="mode-back-btn">← 返回主菜单</button>
+        </div>
+    </div>
+
+    <input type="file" id="load-local-map-file" style="display:none" accept=".json,.txt,.warpiecemap" onchange="handleLoadLocalMapFile(event)">
+    <input type="file" id="load-local-save-file" style="display:none" accept=".json,.txt,.warpiece.json" onchange="handleLoadLocalSaveFile(event)">
+
+    <!-- ═══════════════════════════════════════════════════════════════
+         在线对战大厅屏幕
+         ═══════════════════════════════════════════════════════════════ -->
+    <div class="screen" id="lobby-screen">
+        <div class="lobby-container">
+            <div class="lobby-header">
+                <h2 class="lobby-title">在线对战大厅</h2>
+                <div class="lobby-status">
+                    <span class="status-dot disconnected" id="status-dot"></span>
+                    <span id="status-text">未连接</span>
+                </div>
+            </div>
+
+            <div class="lobby-body" style="position: relative;">
+                <div class="lobby-left" id="lobby-room-list-panel">
+                    <div class="lobby-resume-panel" id="lobby-resume-panel" style="display: none;">
+                        <div class="lobby-section-title">上局续玩（断线存档）</div>
+                        <div class="resume-list" id="resume-list"></div>
+                    </div>
+                    <div class="lobby-section-title">房间列表</div>
+                    <div class="room-list" id="room-list">
+                        <div class="room-empty">正在连接服务器...</div>
+                    </div>
+                </div>
+
+                <div class="lobby-right" id="lobby-create-panel">
+                    <div class="lobby-section-title">创建房间</div>
+                    <div class="create-room-form">
+                        <div class="form-group">
+                            <label class="form-label">选择地图</label>
+                            <select class="form-select" id="room-map-select">
+                                <option value="完全平原.json">完全平原</option>
+                                <option value="经典山地1.json">经典山地1</option>
+                                <option value="经典迷宫1.json">经典迷宫1</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">游戏模式</label>
+                            <div class="mode-radio-group">
+                                <label class="mode-radio">
+                                    <input type="radio" name="room-mode" value="standard" checked>
+                                    <span class="mode-radio-label">标准模式</span>
+                                </label>
+                                <label class="mode-radio">
+                                    <input type="radio" name="room-mode" value="deployment">
+                                    <span class="mode-radio-label">排兵布阵</span>
+                                </label>
+                            </div>
+                        </div>
+                        <button class="menu-button primary" id="create-room-btn" style="width: 100%;">
+                            <span class="button-text">创建房间</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="lobby-waiting" id="lobby-waiting" style="display: none;">
+                    <div class="waiting-spinner"></div>
+                    <div class="waiting-text" id="waiting-text">等待对手加入...</div>
+                    <div class="waiting-room-info" id="waiting-room-info"></div>
+                    <button class="menu-button" id="leave-room-btn" style="margin-top: 20px;">
+                        <span class="button-text">离开房间</span>
+                    </button>
+                </div>
+            </div>
+
+            <div class="lobby-footer">
+                <button class="menu-button" id="lobby-back-btn">
+                    <span class="button-text">← 返回主菜单</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ═══════════════════════════════════════════════════════════════
+         模态框（用于选择存档/地图）
+         ═══════════════════════════════════════════════════════════════ -->
+    <div class="modal-overlay" id="modal-overlay">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="modal-title" id="modal-title">选择</h2>
+                <button class="modal-close" id="modal-close">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="modal-list" id="modal-list"></div>
+            </div>
+        </div>
+    </div>
+
+    <script src="ui/notice_center.js"></script>
+    <script src="managers/save_codec.js?v=2"></script>
+    <script src="utils/api_client.js"></script>
+    <script src="utils/account_session.js"></script>
+    <script src="utils/save_file.js"></script>
+    <script src="utils/local_save_store.js"></script>
+    <script src="utils/online_resume_store.js"></script>
+    <script src="managers/online_battle.js"></script>
+    <script>
+        // ═══════════════════════════════════════════════════════════════
+        // 屏幕管理
+        // ═══════════════════════════════════════════════════════════════
+        const screens = {
+            main: document.getElementById('main-screen'),
+            gameMode: document.getElementById('game-mode-screen'),
+            lobby: document.getElementById('lobby-screen')
+        };
+        
+        function showScreen(screenName) {
+            Object.values(screens).forEach(screen => screen.classList.remove('active'));
+            if (screens[screenName]) {
+                screens[screenName].classList.add('active');
+            }
+        }
+        
+        // ═══════════════════════════════════════════════════════════════
+        // 游戏模式状态管理
+        // ═══════════════════════════════════════════════════════════════
+        const GameMode = {
+            HOTSEAT: 'hotseat',
+            AI: 'ai',
+            ONLINE: 'online'
+        };
+        
+        let currentGameMode = null;
+        
+        const modeNames = {
+            [GameMode.HOTSEAT]: '热座对战',
+            [GameMode.AI]: '人机对战',
+            [GameMode.ONLINE]: '在线对战'
+        };
+        
+        // ═══════════════════════════════════════════════════════════════
+        // 模态框功能
+        // ═══════════════════════════════════════════════════════════════
+        const modalOverlay = document.getElementById('modal-overlay');
+        const modalTitle = document.getElementById('modal-title');
+        const modalList = document.getElementById('modal-list');
+        const modalClose = document.getElementById('modal-close');
+
+        function showModal(title, items, onSelect, emptyText, options) {
+            const opts = options || {};
+            modalTitle.textContent = title;
+            modalList.innerHTML = '';
+
+            if (!items || items.length === 0) {
+                const empty = document.createElement('div');
+                empty.className = 'modal-empty';
+                empty.textContent = emptyText || '暂无数据';
+                modalList.appendChild(empty);
+            } else {
+                items.forEach((item, index) => {
+                    const row = document.createElement('div');
+                    row.className = 'modal-item';
+
+                    const info = document.createElement('div');
+                    info.className = 'modal-item-info';
+
+                    const nameSpan = document.createElement('div');
+                    nameSpan.className = 'modal-item-name';
+                    nameSpan.textContent = item.name || item.filename;
+                    info.appendChild(nameSpan);
+
+                    if (item.roundNumber) {
+                        const detail = document.createElement('div');
+                        detail.className = 'modal-item-detail';
+                        let label = '回合 ' + item.roundNumber + (item.gameMode === 'deployment' ? ' · 排兵布阵' : ' · 标准');
+                        if (item.gameModeType === 'ai') label += ' · 人机';
+                        else if (item.gameModeType === 'ai_vs_ai') label += ' · AI 对战';
+                        else if (item.gameModeType === 'hotseat') label += ' · 热座';
+                        detail.textContent = label;
+                        info.appendChild(detail);
+                    }
+                    if (item.width) {
+                        const detail = document.createElement('div');
+                        detail.className = 'modal-item-detail';
+                        detail.textContent = item.width + '×' + item.height;
+                        info.appendChild(detail);
+                    }
+
+                    const date = document.createElement('div');
+                    date.className = 'modal-item-date';
+                    // 服务端列表返回 mtime（毫秒）/ lastModified；旧字段 timestamp 兜底
+                    const rawDate = item.lastModified || item.timestamp || item.mtime;
+                    const d = rawDate ? new Date(rawDate) : null;
+                    date.textContent = (d && !isNaN(d.getTime())) ? d.toLocaleString('zh-CN') : '时间未知';
+                    info.appendChild(date);
+
+                    row.appendChild(info);
+
+                    const actions = document.createElement('div');
+                    actions.className = 'modal-item-actions';
+
+                    const loadBtn = document.createElement('button');
+                    loadBtn.className = 'modal-item-btn primary';
+                    loadBtn.dataset.action = 'load';
+                    loadBtn.textContent = opts.selectText || '选择';
+                    loadBtn.onclick = () => {
+                        onSelect(item);
+                        closeModal();
+                    };
+                    actions.appendChild(loadBtn);
+
+                    if (typeof opts.onExport === 'function') {
+                        const exportBtn = document.createElement('button');
+                        exportBtn.className = 'modal-item-btn export';
+                        exportBtn.dataset.action = 'export';
+                        exportBtn.textContent = '导出';
+                        exportBtn.title = '导出为 .warpiece.json 文件（备份/换设备用）';
+                        exportBtn.onclick = (e) => {
+                            e.stopPropagation();
+                            opts.onExport(item, row);
+                        };
+                        actions.appendChild(exportBtn);
+                    }
+                    if (typeof opts.onDelete === 'function') {
+                        const delBtn = document.createElement('button');
+                        delBtn.className = 'modal-item-btn delete';
+                        delBtn.dataset.action = 'delete';
+                        delBtn.textContent = '删除';
+                        delBtn.title = '删除本机上的这份存档（不可恢复）';
+                        delBtn.onclick = (e) => {
+                            e.stopPropagation();
+                            opts.onDelete(item, row);
+                        };
+                        actions.appendChild(delBtn);
+                    }
+
+                    row.appendChild(actions);
+                    modalList.appendChild(row);
+                });
+            }
+
+            modalOverlay.classList.add('active');
+        }
+
+        function closeModal() {
+            modalOverlay.classList.remove('active');
+        }
+
+        modalClose.addEventListener('click', closeModal);
+        modalOverlay.addEventListener('click', (e) => {
+            if (e.target === modalOverlay) {
+                closeModal();
+            }
+        });
+
+        // ═══════════════════════════════════════════════════════════════
+        // 主菜单事件
+        // ═══════════════════════════════════════════════════════════════
+        
+        // 热座对战
+        document.getElementById('hotseat-btn').addEventListener('click', () => {
+            currentGameMode = GameMode.HOTSEAT;
+            document.getElementById('mode-screen-title').textContent = modeNames[GameMode.HOTSEAT];
+            showScreen('gameMode');
+        });
+        
+        // 人机对战
+        document.getElementById('ai-battle-btn').addEventListener('click', () => {
+            currentGameMode = GameMode.AI;
+            document.getElementById('mode-screen-title').textContent = modeNames[GameMode.AI];
+            showScreen('gameMode');
+        });
+        
+        // 在线对战
+        document.getElementById('online-battle-btn').addEventListener('click', () => {
+            // 在线对战要求登录账号（游客只能单机/本地玩法）
+            if (!window.AccountPanel || !window.AccountPanel.getToken()) {
+                alert('请先登录账号后再进行在线对战。');
+                if (window.AccountPanel) window.AccountPanel.open();
+                return;
+            }
+            currentGameMode = GameMode.ONLINE;
+            showScreen('lobby');
+            initLobby();
+        });
+        
+        // 地图编辑器
+        document.getElementById('map-editor-btn').addEventListener('click', () => {
+            window.location.href = 'map_editor/index.html';
+        });
+        
+        // 关卡编辑器
+        document.getElementById('campaign-editor-btn').addEventListener('click', () => {
+            window.location.href = 'campaign_editor/index.html';
+        });
+
+        // 阵型攻击范围标注器
+        document.getElementById('formation-editor-btn').addEventListener('click', () => {
+            window.location.href = 'formation_editor/index.html';
+        });
+        
+        // 教学模式
+        document.getElementById('tutorial-btn').addEventListener('click', () => {
+            alert('教学模式即将推出！');
+        });
+
+        // 公共 BUG 板（所有玩家可见，可确认修复/未修复）
+        document.getElementById('bug-board-btn').addEventListener('click', () => {
+            window.location.href = 'bugs.html';
+        });
+
+        // ═══════════════════════════════════════════════════════════════
+        // 游戏方式选择屏幕事件
+        // ═══════════════════════════════════════════════════════════════
+        
+        // 返回主菜单
+        document.getElementById('mode-back-btn').addEventListener('click', () => {
+            showScreen('main');
+            currentGameMode = null;
+        });
+        
+        // 开始新游戏
+        document.getElementById('new-game-btn').addEventListener('click', () => {
+            // 单机开局前清掉联机残留，免得被当成在线对局
+            sessionStorage.removeItem('online_room_id');
+            sessionStorage.removeItem('online_player_id');
+            sessionStorage.removeItem('online_battle_active');
+            sessionStorage.removeItem('load_map_data');
+            sessionStorage.removeItem('load_map_mode');
+            if (currentGameMode === GameMode.AI) {
+                sessionStorage.setItem('game_mode', 'ai');
+                sessionStorage.setItem('ai_player', '2');
+                sessionStorage.setItem('game_start_mode', 'deployment');
+            } else {
+                sessionStorage.setItem('game_mode', 'hotseat');
+                sessionStorage.removeItem('ai_player');
+                sessionStorage.removeItem('game_start_mode');
+            }
+            window.location.href = 'index.html';
+        });
+        
+        // 读取存档：按当前登录账号读取“本机浏览器”存档库（IndexedDB / localStorage），不访问服务器
+        let localSaveModalOpening = false;
+        async function promptLocalSaveLogin(message) {
+            alert(message);
+            if (window.AccountPanel && typeof window.AccountPanel.open === 'function') window.AccountPanel.open();
+        }
+        async function loadLocalSaveForAccount(account, item) {
+            try {
+                const current = window.AccountSession ? AccountSession.current() : null;
+                if (!current || String(current.id) !== String(account.id)) {
+                    alert('账号已切换，请重新打开「读取存档」。');
+                    return;
+                }
+                const compact = await LocalSaveStore.load(account.id, item.id);
+                if (!compact) throw new Error('本机存档不存在或已被删除');
+                if (!SaveCodec.validate(compact, 'game_save')) throw new Error('本机存档内容已损坏或类型不正确');
+                sessionStorage.setItem('load_save_data', JSON.stringify(compact));
+                applySaveModeToSession(compact);
+                window.location.href = 'index.html?loadFromFile=true';
+            } catch (err) {
+                alert('加载本机存档失败: ' + err.message);
+            }
+        }
+        async function openLocalSaveModal() {
+            if (localSaveModalOpening) return;
+            const account = window.AccountSession ? AccountSession.current() : null;
+            if (!account || !account.id) {
+                await promptLocalSaveLogin('请先登录账号后再读取存档：存档按账号保存在本机浏览器，不保存在服务器。');
+                return;
+            }
+            if (!window.LocalSaveStore) {
+                alert('本机存档模块未加载，无法读取存档。');
+                return;
+            }
+            localSaveModalOpening = true;
+            try {
+                const saves = await LocalSaveStore.list(account.id);
+                showModal(`选择存档（@${account.username} · 本机）`, saves,
+                    (item) => { loadLocalSaveForAccount(account, item); },
+                    `@${account.username} 在本机还没有存档：先开始游戏，在游戏里点「存档」即可保存到本机`,
+                    {
+                        selectText: '读取',
+                        onExport: async (item) => {
+                            const current = window.AccountSession ? AccountSession.current() : null;
+                            if (!current || String(current.id) !== String(account.id)) {
+                                alert('账号已切换，请重新打开「读取存档」。');
+                                return;
+                            }
+                            try {
+                                const compact = await LocalSaveStore.load(account.id, item.id);
+                                if (!compact) throw new Error('本机存档不存在或已被删除');
+                                SaveFile.downloadCompact(compact, item.name);
+                            } catch (err) {
+                                alert('导出存档失败: ' + err.message);
+                            }
+                        },
+                        onDelete: async (item) => {
+                            const current = window.AccountSession ? AccountSession.current() : null;
+                            if (!current || String(current.id) !== String(account.id)) {
+                                alert('账号已切换，请重新打开「读取存档」。');
+                                return;
+                            }
+                            const okDelete = (typeof window.wpAskConfirm === 'function')
+                                ? await window.wpAskConfirm(`确定删除 @${account.username} 的本机存档「${item.name}」吗？\n删除后不可恢复（建议先「导出」备份）。`)
+                                : confirm(`确定删除 @${account.username} 的本机存档「${item.name}」吗？\n删除后不可恢复（建议先「导出」备份）。`);
+                            if (!okDelete) return;
+                            try {
+                                await LocalSaveStore.delete(account.id, item.id);
+                                await openLocalSaveModal();
+                            } catch (err) {
+                                alert('删除本机存档失败: ' + err.message);
+                            }
+                        }
+                    });
+            } catch (err) {
+                alert('读取本机存档列表失败: ' + err.message);
+            } finally {
+                localSaveModalOpening = false;
+            }
+        }
+        document.getElementById('load-save-btn').addEventListener('click', openLocalSaveModal);
+
+        // 导入无预置单位的地图时选择模式：非阻塞角落选择卡（旧原生 prompt 居中阻塞已移除）
+        async function chooseImportedMapMode() {
+            try {
+                if (window.WpNotify && typeof window.WpNotify.choose === 'function') {
+                    return await window.WpNotify.choose('载入的地图没有预置单位，请选择游戏模式', [
+                        { label: '对战模式', value: 'standard', primary: true },
+                        { label: '排兵布阵', value: 'deployment' },
+                        { label: '取消', value: null }
+                    ]);
+                }
+            } catch (_) { /* fallthrough */ }
+            return null;
+        }
+        
+        // 读取地图
+        document.getElementById('load-map-btn').addEventListener('click', async () => {
+            try {
+                const maps = await ApiClient.listMaps();
+                showModal('选择地图', maps, (item) => {
+                    ApiClient.loadMap(item.filename).then(async mapData => {
+                        const jsonStr = JSON.stringify(mapData);
+                        sessionStorage.setItem('load_map_data', jsonStr);
+                        
+                        if (currentGameMode === GameMode.AI) {
+                            sessionStorage.setItem('game_mode', 'ai');
+                            sessionStorage.setItem('ai_player', '2');
+                        } else {
+                            sessionStorage.setItem('game_mode', 'hotseat');
+                            sessionStorage.removeItem('ai_player');
+                        }
+
+                        const hasUnits = mapData.u && mapData.u.length > 0;
+                        if (hasUnits) {
+                            sessionStorage.setItem('load_map_mode', 'deployment');
+                            window.location.href = 'index.html?loadMapFromFile=true';
+                        } else {
+                            const chosenMode = await chooseImportedMapMode();
+                            if (chosenMode === 'standard' || chosenMode === 'deployment') {
+                                sessionStorage.setItem('load_map_mode', chosenMode);
+                                window.location.href = 'index.html?loadMapFromFile=true';
+                            } else {
+                                sessionStorage.removeItem('load_map_data');
+                                sessionStorage.removeItem('game_mode');
+                                sessionStorage.removeItem('ai_player');
+                            }
+                        }
+                    }).catch(err => {
+                        alert('加载地图失败: ' + err.message);
+                    });
+                }, '服务器上没有找到地图');
+            } catch (err) {
+                alert('获取地图列表失败: ' + err.message);
+            }
+        });
+
+        // ═══════════════════════════════════════════════════════════════
+        // 在线对战大厅逻辑
+        // ═══════════════════════════════════════════════════════════════
+        let battle = null;
+        let roomsData = [];
+        let savedRoomId = null;
+        let resumeWaitingId = null;
+        let refreshInterval = null;
+
+        function initLobby() {
+            // 清理之前的连接
+            if (refreshInterval) {
+                clearInterval(refreshInterval);
+                refreshInterval = null;
+            }
+            if (battle) {
+                battle.disconnect();
+                battle = null;
+            }
+            
+            showLobbyMain();
+
+            const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+            const wsUrl = `${protocol}//${window.location.host}`;
+
+            battle = new OnlineBattle();
+
+            battle.on('onConnectionChange', (connected) => {
+                updateConnectionStatus(connected);
+                if (connected) {
+                    battle.requestRoomList();
+                    refreshResumePanel();
+                    refreshInterval = setInterval(() => {
+                        if (battle && battle.connected && !battle.roomId) {
+                            battle.requestRoomList();
+                        }
+                    }, 3000);
+                } else {
+                    if (refreshInterval) {
+                        clearInterval(refreshInterval);
+                        refreshInterval = null;
+                    }
+                }
+            });
+
+            battle.on('onRoomList', (rooms) => {
+                roomsData = rooms;
+                refreshRoomList();
+            });
+
+            /* ── 断线续玩：本机断线存档 → 双方各自点「继续上局」配对恢复 ── */
+            battle.on('onResumeWaiting', (d) => {
+                resumeWaitingId = d && d.resumeId;
+                showWaiting('已登记续玩，等待对方在在线大厅点击同一局的「继续上局」…');
+                const roundText = d && d.round ? ('第 ' + d.round + ' 回合 · ') : '';
+                document.getElementById('waiting-room-info').innerHTML = `
+                    <div>续玩对局: <strong>${String((d && d.mapName) || '').replace(/\.json$/i, '')}</strong></div>
+                    <div>${roundText}模式: ${d && d.mode === 'deployment' ? '排兵布阵' : '标准模式'}</div>
+                    <div>对方也进入在线大厅并点击同一局的「继续上局」后，双方自动进入恢复对局</div>
+                    <div style="margin-top:6px;color:#94a3b8;">等待期间本机续玩存档不会删除；可点「取消等待」稍后再试</div>
+                `;
+                const leaveBtnText = document.querySelector('#leave-room-btn .button-text');
+                if (leaveBtnText) leaveBtnText.textContent = '取消等待';
+            });
+
+            battle.on('onResumeError', (d) => {
+                const code = d && d.code;
+                const msg = (d && d.message) || '续玩失败，请稍后重试';
+                if (code === 'resume_expired' || code === 'resume_invalid' || code === 'match_finished' || code === 'resume_version') {
+                    try {
+                        const acct = window.AccountSession ? AccountSession.current() : null;
+                        if (acct && d && d.resumeId && window.OnlineResumeStore) {
+                            window.OnlineResumeStore.remove(acct.id, d.resumeId, null);
+                        }
+                    } catch (_) { /* ignore */ }
+                }
+                resumeWaitingId = null;
+                alert(msg);
+                showLobbyMain();
+                refreshResumePanel();
+            });
+
+            battle.on('onResumeCancelled', (d) => {
+                if (!d || !resumeWaitingId || d.resumeId === resumeWaitingId) {
+                    resumeWaitingId = null;
+                    showLobbyMain();
+                    refreshResumePanel();
+                }
+                if (d && d.reason !== 'self_cancelled') {
+                    alert((d && d.message) || '续玩等待已取消；本机存档仍然保留');
+                }
+            });
+
+            battle.on('onRoomCreated', (d) => {
+                savedRoomId = d.roomId;
+                showWaiting('等待对手加入...');
+                document.getElementById('waiting-room-info').innerHTML = `
+                    <div>房间号: <strong>${d.roomId}</strong></div>
+                    <div>地图: ${mapDisplayName(d.mapName)}</div>
+                    <div>模式: ${d.mode === 'deployment' ? '排兵布阵' : '标准模式'}</div>
+                    <div>把房间号发给对手，或让他在左侧房间列表点「加入」</div>
+                `;
+            });
+
+            battle.on('onRoomJoined', (roomId, isHost) => {
+                savedRoomId = roomId;
+                showWaiting(isHost ? '等待对手加入...' : '对手已到位，正在同步地图...');
+            });
+
+            battle.on('onGameStart', (data) => {
+                resumeWaitingId = null;
+                if (!data.mapData) {
+                    alert('服务器上没有找到地图：' + (data.mapName || '未知'));
+                    showLobbyMain();
+                    return;
+                }
+                try {
+                    sessionStorage.setItem('load_map_data', JSON.stringify(data.mapData));
+                } catch (err) {
+                    alert('地图数据无法传输：' + err.message);
+                    showLobbyMain();
+                    return;
+                }
+                sessionStorage.setItem('load_map_mode', data.mode === 'deployment' ? 'deployment' : 'standard');
+                sessionStorage.setItem('online_player_id', String(data.playerId));
+                sessionStorage.setItem('online_room_id', data.roomId);
+                sessionStorage.setItem('online_map_name', data.mapName || '');
+                sessionStorage.setItem('online_map_mode', data.mode === 'deployment' ? 'deployment' : 'standard');
+                sessionStorage.setItem('online_battle_active', 'true');
+                // 清掉单机/AI 残留设置，避免进了联机对局还跑 AI 回合
+                sessionStorage.removeItem('game_mode');
+                sessionStorage.removeItem('ai_player');
+                sessionStorage.removeItem('game_start_mode');
+                sessionStorage.removeItem('load_save_data');
+                window.location.href = 'index.html?online=true&loadMapFromFile=true';
+            });
+
+            battle.on('onOpponentLeft', () => {
+                alert('对手已离开房间');
+                savedRoomId = null;
+                showLobbyMain();
+            });
+
+            battle.on('onRoomClosed', (d) => {
+                if (resumeWaitingId) {
+                    resumeWaitingId = null;
+                    showLobbyMain();
+                    refreshResumePanel();
+                }
+                alert(d && d.reason === 'reconnect_timeout'
+                    ? '对手长时间未重连，房间已关闭'
+                    : '房间已关闭');
+                savedRoomId = null;
+                showLobbyMain();
+            });
+
+            battle.on('onError', (err) => {
+                if (resumeWaitingId) resumeWaitingId = null;
+                alert('连接错误: ' + ((err && err.message) || '未知错误'));
+                showLobbyMain();
+                refreshResumePanel();
+            });
+
+            battle.connect(wsUrl);
+        }
+
+        function updateConnectionStatus(connected) {
+            const statusDot = document.getElementById('status-dot');
+            const statusText = document.getElementById('status-text');
+            if (connected) {
+                statusDot.className = 'status-dot connected';
+                statusText.textContent = '已连接';
+            } else {
+                statusDot.className = 'status-dot disconnected';
+                statusText.textContent = '未连接';
+            }
+        }
+
+        const MAP_LABELS = {
+            '完全平原.json': '完全平原',
+            '经典山地1.json': '经典山地1',
+            '经典迷宫1.json': '经典迷宫1'
+        };
+
+        function mapDisplayName(name) {
+            return MAP_LABELS[name] || String(name || '').replace(/\.json$/i, '');
+        }
+
+        function refreshRoomList() {
+            const roomListEl = document.getElementById('room-list');
+            roomListEl.innerHTML = '';
+            
+            if (!roomsData || roomsData.length === 0) {
+                roomListEl.innerHTML = '<div class="room-empty">暂无可用房间</div>';
+                return;
+            }
+
+            const modeLabels = {
+                'standard': '标准模式',
+                'deployment': '排兵布阵'
+            };
+
+            roomsData.forEach(room => {
+                const card = document.createElement('div');
+                card.className = 'room-card';
+
+                card.innerHTML = `
+                    <div class="room-card-info">
+                        <div class="room-card-name">${mapDisplayName(room.mapName)}</div>
+                        <div class="room-card-detail">${modeLabels[room.mode] || room.mode} · ${room.playerCount}/2 人</div>
+                    </div>
+                    <button class="room-join-btn" data-room-id="${room.roomId}">加入</button>
+                `;
+
+                card.querySelector('.room-join-btn').addEventListener('click', () => {
+                    if (battle && battle.connected) {
+                        if (resumeWaitingId) {
+                            try { battle.cancelResume(resumeWaitingId); } catch (_) { /* ignore */ }
+                            resumeWaitingId = null;
+                        }
+                        battle.joinRoom(room.roomId);
+                        showWaiting('正在加入房间...');
+                    } else {
+                        alert('未连接到服务器');
+                    }
+                });
+
+                roomListEl.appendChild(card);
+            });
+        }
+
+        function showWaiting(text) {
+            document.getElementById('lobby-room-list-panel').style.display = 'none';
+            document.getElementById('lobby-create-panel').style.display = 'none';
+            document.getElementById('lobby-waiting').style.display = 'flex';
+            document.getElementById('waiting-text').textContent = text || '等待对手加入...';
+        }
+
+        function showLobbyMain() {
+            document.getElementById('lobby-room-list-panel').style.display = 'flex';
+            document.getElementById('lobby-create-panel').style.display = 'flex';
+            document.getElementById('lobby-waiting').style.display = 'none';
+            document.getElementById('waiting-room-info').innerHTML = '';
+            const leaveBtnText = document.querySelector('#leave-room-btn .button-text');
+            if (leaveBtnText) leaveBtnText.textContent = '离开房间';
+            refreshResumePanel();
+        }
+
+        function currentResumeAccountId() {
+            try {
+                const acct = window.AccountSession ? AccountSession.current() : null;
+                return acct && acct.id ? acct.id : null;
+            } catch (_) { return null; }
+        }
+
+        function formatResumeTime(ms) {
+            if (!ms) return '';
+            try {
+                const d = new Date(Number(ms));
+                return `${d.getMonth() + 1}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+            } catch (_) { return ''; }
+        }
+
+        /** 从本机账号存档读取断线续玩记录并渲染到大堂左侧（不是离线单人存档） */
+        function refreshResumePanel() {
+            const panel = document.getElementById('lobby-resume-panel');
+            const listEl = document.getElementById('resume-list');
+            if (!panel || !listEl) return;
+            const accountId = currentResumeAccountId();
+            if (!accountId || !window.OnlineResumeStore) {
+                panel.style.display = 'none';
+                listEl.innerHTML = '';
+                return;
+            }
+            try { window.OnlineResumeStore.prune(accountId); } catch (_) { /* ignore */ }
+            let records = [];
+            try { records = window.OnlineResumeStore.list(accountId) || []; } catch (_) { records = []; }
+            if (!records.length) {
+                panel.style.display = 'none';
+                listEl.innerHTML = '';
+                return;
+            }
+            panel.style.display = 'block';
+            listEl.innerHTML = '';
+            records.forEach(rec => {
+                const card = document.createElement('div');
+                card.className = 'resume-card';
+                card.dataset.resumeId = rec.resumeId;
+                card.dataset.playerId = String(rec.playerId);
+                const mapLabel = String(rec.mapName || '未知地图').replace(/\.json$/i, '');
+                const modeLabel = rec.mode === 'deployment' ? '排兵布阵' : '标准模式';
+                const opp = rec.opponentName ? ('对手：' + rec.opponentName + ' · ') : '';
+                const stateText = rec.state === 'disconnected' ? '已断线保存' : '进行中';
+                const when = formatResumeTime(rec.disconnectedAt || rec.updatedAt || rec.savedAt);
+                const info = document.createElement('div');
+                info.className = 'resume-info';
+                info.innerHTML = `<div class="resume-title">${mapLabel} · ${modeLabel} · 第 ${Number(rec.round) || 1} 回合</div>
+                    <div>${opp}${stateText}${when ? ' · ' + when : ''} · 本机保存</div>`;
+                const actions = document.createElement('div');
+                actions.className = 'resume-actions';
+                const cont = document.createElement('button');
+                cont.type = 'button';
+                cont.className = 'resume-continue-btn';
+                cont.textContent = '继续上局';
+                cont.addEventListener('click', () => {
+                    if (!battle || !battle.connected) { alert('未连接到服务器，请稍后再试'); return; }
+                    const fresh = window.OnlineResumeStore ? window.OnlineResumeStore.get(accountId, rec.resumeId, rec.playerId) : rec;
+                    if (!fresh) { refreshResumePanel(); return; }
+                    if (resumeWaitingId && resumeWaitingId !== fresh.resumeId) {
+                        try { battle.cancelResume(resumeWaitingId); } catch (_) { /* ignore */ }
+                    }
+                    resumeWaitingId = fresh.resumeId;
+                    battle.claimResume(fresh);
+                    showWaiting('正在登记续玩，等待对方也点击「继续上局」…');
+                    const leaveBtnText = document.querySelector('#leave-room-btn .button-text');
+                    if (leaveBtnText) leaveBtnText.textContent = '取消等待';
+                    document.getElementById('waiting-room-info').innerHTML = `
+                        <div>续玩对局: <strong>${mapLabel}</strong></div>
+                        <div>第 ${Number(fresh.round) || 1} 回合 · ${modeLabel}</div>
+                        <div>请对方也进入在线大厅，点击同一局的「继续上局」</div>
+                    `;
+                });
+                const del = document.createElement('button');
+                del.type = 'button';
+                del.className = 'resume-delete-btn';
+                del.textContent = '删除';
+                del.addEventListener('click', async () => {
+                    const msg = `删除本机保存的这局断线续玩存档（${mapLabel} · 第 ${Number(rec.round) || 1} 回合）？\n删除后双方将无法从该断点续玩。`;
+                    const ok = (typeof window.wpAskConfirm === 'function') ? await window.wpAskConfirm(msg) : confirm(msg);
+                    if (!ok) return;
+                    try {
+                        window.OnlineResumeStore.remove(accountId, rec.resumeId, rec.playerId);
+                    } catch (_) { /* ignore */ }
+                    if (resumeWaitingId === rec.resumeId) {
+                        try { battle && battle.cancelResume(rec.resumeId); } catch (_) { /* ignore */ }
+                        resumeWaitingId = null;
+                        showLobbyMain();
+                    } else {
+                        refreshResumePanel();
+                    }
+                });
+                actions.appendChild(cont);
+                actions.appendChild(del);
+                card.appendChild(info);
+                card.appendChild(actions);
+                listEl.appendChild(card);
+            });
+        }
+
+        // 账号切换/退出后刷新续玩列表（只显示当前账号本机记录）
+        try { window.addEventListener('account:change', () => { refreshResumePanel(); }); } catch (_) { /* ignore */ }
+
+        // 返回主菜单
+        document.getElementById('lobby-back-btn').addEventListener('click', () => {
+            if (resumeWaitingId && battle) {
+                try { battle.cancelResume(resumeWaitingId); } catch (_) { /* ignore */ }
+                resumeWaitingId = null;
+            }
+            if (refreshInterval) {
+                clearInterval(refreshInterval);
+                refreshInterval = null;
+            }
+            if (battle) {
+                battle.disconnect();
+                battle = null;
+            }
+            showScreen('main');
+            currentGameMode = null;
+        });
+
+        // 创建房间
+        document.getElementById('create-room-btn').addEventListener('click', () => {
+            if (battle && battle.connected) {
+                if (resumeWaitingId) {
+                    try { battle.cancelResume(resumeWaitingId); } catch (_) { /* ignore */ }
+                    resumeWaitingId = null;
+                }
+                const mapSelect = document.getElementById('room-map-select');
+                const modeRadio = document.querySelector('input[name="room-mode"]:checked');
+                battle.createRoom(mapSelect.value, modeRadio.value);
+            } else {
+                alert('未连接到服务器');
+            }
+        });
+
+        // 离开房间
+        document.getElementById('leave-room-btn').addEventListener('click', () => {
+            if (resumeWaitingId && battle) {
+                try { battle.cancelResume(resumeWaitingId); } catch (_) { /* ignore */ }
+                resumeWaitingId = null;
+                showLobbyMain();
+                return;
+            }
+            if (battle) {
+                battle.leaveRoom();
+            }
+            showLobbyMain();
+        });
+
+        document.getElementById('load-local-map-btn').addEventListener('click', () => {
+            document.getElementById('load-local-map-file').click();
+        });
+
+        window.handleLoadLocalMapFile = function(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = async (event) => {
+                try {
+                    const fileContent = event.target.result;
+                    const format = SaveCodec.detectFormatFromFilename(file.name);
+
+                    let dataToStore, hasUnits;
+                    if (format === 'base64') {
+                        const decoded = SaveCodec.decode(fileContent, 'base64');
+                        const recompacted = SaveCodec.mapToCompact({
+                            name: decoded.name || 'imported',
+                            width: decoded.width,
+                            height: decoded.height,
+                            cells: decoded.cells,
+                            units: decoded.units || []
+                        });
+                        dataToStore = JSON.stringify(recompacted);
+                        hasUnits = decoded.units && decoded.units.length > 0;
+                    } else {
+                        const raw = JSON.parse(fileContent);
+                        if (String(raw._v) === '3.0' || String(raw._v) === '2.0') {
+                            dataToStore = fileContent;
+                            hasUnits = raw.u && raw.u.length > 0;
+                        } else if (raw.cells) {
+                            const recompacted = SaveCodec.mapToCompact({
+                                name: raw.name || 'imported',
+                                width: raw.width || raw.cells[0].length,
+                                height: raw.height || raw.cells.length,
+                                cells: raw.cells,
+                                units: raw.units || []
+                            });
+                            dataToStore = JSON.stringify(recompacted);
+                            hasUnits = raw.units && raw.units.length > 0;
+                        } else {
+                            dataToStore = fileContent;
+                            hasUnits = false;
+                        }
+                    }
+
+                    sessionStorage.setItem('load_map_data', dataToStore);
+
+                    if (currentGameMode === GameMode.AI) {
+                        sessionStorage.setItem('game_mode', 'ai');
+                        sessionStorage.setItem('ai_player', '2');
+                    } else {
+                        sessionStorage.setItem('game_mode', 'hotseat');
+                        sessionStorage.removeItem('ai_player');
+                    }
+
+                    if (hasUnits) {
+                        sessionStorage.setItem('load_map_mode', 'deployment');
+                        window.location.href = 'index.html?loadMapFromFile=true';
+                    } else {
+                        const chosenMode = await chooseImportedMapMode();
+                        if (chosenMode === 'standard' || chosenMode === 'deployment') {
+                            sessionStorage.setItem('load_map_mode', chosenMode);
+                            window.location.href = 'index.html?loadMapFromFile=true';
+                        } else {
+                            sessionStorage.removeItem('load_map_data');
+                            sessionStorage.removeItem('game_mode');
+                            sessionStorage.removeItem('ai_player');
+                        }
+                    }
+                } catch (err) {
+                    alert('加载本地地图失败: ' + err.message);
+                }
+            };
+            reader.readAsText(file);
+            e.target.value = '';
+        };
+
+        /* ── 读档时把「对局模式」同步到 sessionStorage ──
+         * 存档里带了 gt/aip（紧凑）或 gameModeType/aiPlayerId（展开）就按存档来：
+         * 否则从主菜单读一个 AI 存档会退化成热座/双人，AI 永远不会行动。
+         * 旧存档没有模式字段时，退回按主菜单当前选择。
+         */
+        function applySaveModeToSession(saveData) {
+            const data = saveData || {};
+            // 读本地/服务器存档都进入单机读档流程：清掉可能残留的在线房间标记，
+            // 避免读档被误判为在线模式重连（旧 session 残留导致隐藏存档按钮/连错房间）。
+            try {
+                sessionStorage.removeItem('online_room_id');
+                sessionStorage.removeItem('online_player_id');
+                sessionStorage.removeItem('online_battle_active');
+                sessionStorage.removeItem('load_map_data');
+                sessionStorage.removeItem('load_map_mode');
+            } catch (_) { /* ignore */ }
+            const modeType = data.gt || data.gameModeType || null;
+            const aiPid = (data.aip !== undefined && data.aip !== null) ? data.aip
+                : (data.aiPlayerId !== undefined && data.aiPlayerId !== null ? data.aiPlayerId : null);
+            if (modeType === 'ai' || modeType === 'ai_vs_ai') {
+                sessionStorage.setItem('game_mode', modeType);
+                if (modeType === 'ai') sessionStorage.setItem('ai_player', String(aiPid != null ? aiPid : 2));
+                else sessionStorage.removeItem('ai_player');
+                return;
+            }
+            if (modeType === 'hotseat') {
+                sessionStorage.setItem('game_mode', 'hotseat');
+                sessionStorage.removeItem('ai_player');
+                return;
+            }
+            if (currentGameMode === GameMode.AI) {
+                sessionStorage.setItem('game_mode', 'ai');
+                sessionStorage.setItem('ai_player', '2');
+            } else {
+                sessionStorage.setItem('game_mode', 'hotseat');
+                sessionStorage.removeItem('ai_player');
+            }
+        }
+
+        /* ── 导入本地存档文件（下载的 .warpiece.json / 旧 base64 存档都能读） ── */
+        document.getElementById('load-local-save-btn').addEventListener('click', () => {
+            document.getElementById('load-local-save-file').click();
+        });
+
+        window.handleLoadLocalSaveFile = function(e) {
+            const file = e.target.files && e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (event) => {
+                try {
+                    const text = String(event.target.result || '').trim();
+                    if (!text) throw new Error('文件是空的');
+
+                    // 注意：主菜单页没有加载 Unit 等游戏类，**不能**在这里 SaveCodec.decode
+                    //（fromCompact 会 new Unit() → ReferenceError: Unit is not defined）。
+                    // 这里只做「结构识别」，把文件原文交给 index.html 的读档逻辑去解码。
+                    let meta = null;          // 仅用于读模式（紧凑/展开格式里有 gt/aip）
+                    if (text.startsWith('{') || text.startsWith('[')) {
+                        let parsed = null;
+                        try { parsed = JSON.parse(text); } catch (_) { throw new Error('JSON 解析失败'); }
+                        if (parsed && parsed.type === 'map_editor_save') {
+                            throw new Error('这是地图文件，不是游戏存档（请用“本地地图”）');
+                        }
+                        const v = parsed && typeof parsed === 'object' ? String(parsed._v || '') : '';
+                        if (v === '3.0' || v === '2.0') {
+                            if (!SaveCodec.validate(parsed, 'game_save')) throw new Error('存档内容不完整（缺少网格或尺寸）');
+                            meta = parsed;                         // 紧凑格式
+                        } else if (parsed && parsed.type !== 'map_editor_save' && SaveCodec.validate(parsed, 'game_save')) {
+                            meta = parsed;                         // 展开格式（旧导出/手改文件）
+                        } else {
+                            throw new Error('不是有效的存档文件');
+                        }
+                    } else if (/^[A-Za-z0-9+/=\s]+$/.test(text)) {
+                        // 旧 base64 存档：先在这里解出紧凑 JSON 做类型/完整性校验（不需要 Unit 类）
+                        let parsed = null;
+                        try {
+                            const bin = atob(text.replace(/\s+/g, ''));
+                            const bytes = Uint8Array.from(bin, ch => ch.charCodeAt(0));
+                            parsed = JSON.parse(new TextDecoder().decode(bytes));
+                        } catch (_) { throw new Error('base64 存档损坏或不是合法 JSON'); }
+                        if (!parsed || parsed.type === 'map_editor_save' || !SaveCodec.validate(parsed, 'game_save')) {
+                            throw new Error('不是有效的游戏存档（base64 内容校验失败）');
+                        }
+                        meta = parsed;
+                    } else {
+                        throw new Error('不是有效的存档文件');
+                    }
+
+                    sessionStorage.setItem('load_save_data', text);
+                    applySaveModeToSession(meta || {});
+                    window.location.href = 'index.html?loadFromFile=true';
+                } catch (err) {
+                    alert('导入存档失败: ' + err.message);
+                } finally {
+                    e.target.value = '';
+                }
+            };
+            reader.onerror = () => alert('读取文件失败');
+            reader.readAsText(file);
+        };
+    </script>
+    <!-- 读档失败提示（由游戏页写 sessionStorage.save_load_error 后跳回主菜单；不阻塞页面） -->
+    <script>
+    (function () {
+        try {
+            var msg = sessionStorage.getItem('save_load_error');
+            if (!msg) return;
+            sessionStorage.removeItem('save_load_error');
+            window.__saveLoadError = msg;
+            var show = function () {
+                var old = document.getElementById('save-load-error-banner');
+                if (old) old.remove();
+                var box = document.createElement('div');
+                box.id = 'save-load-error-banner';
+                box.setAttribute('role', 'alert');
+                box.style.cssText = 'position:fixed;left:50%;top:18px;transform:translateX(-50%);z-index:99999;max-width:min(680px,92vw);padding:12px 16px;border-radius:8px;background:#3b1414;color:#ffe9e0;border:2px solid #c2574c;box-shadow:0 8px 28px rgba(0,0,0,.45);font-size:14px;line-height:1.5;display:flex;gap:12px;align-items:flex-start;';
+                var text = document.createElement('div');
+                text.style.cssText = 'flex:1;min-width:0;word-break:break-word;';
+                text.textContent = '读取存档失败：' + msg;
+                var close = document.createElement('button');
+                close.type = 'button';
+                close.textContent = '知道了';
+                close.style.cssText = 'flex:0 0 auto;cursor:pointer;padding:4px 10px;border-radius:5px;border:1px solid #c2574c;background:#5a2020;color:#fff;font-size:13px;';
+                close.onclick = function () { box.remove(); };
+                box.appendChild(text); box.appendChild(close);
+                document.body.appendChild(box);
+            };
+            if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', show);
+            else show();
+        } catch (_) { /* ignore */ }
+    })();
+    </script>
+    <!-- 账号（右上角登录/注册；本机可无限创建测试账号） -->
+    <script src="ui/account_panel.js"></script>
+    <!-- 开发者专属入口显隐（服务端同时校验：/campaign_editor、/formation_editor 仅开发者可访问） -->
+    <script src="ui/developer_access.js"></script>
+    <!-- BUG 速记（右下角 🐞 / Ctrl+Shift+B），记录存服务端 /api/bugs -->
+    <script src="ui/bug_notebook.js"></script>
+</body>
+</html>

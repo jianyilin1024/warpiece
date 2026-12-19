@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>列王征阵 · 即时战略版</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <div id="topbar">
+    <div class="res res-p1">
+      <span class="tag">P1 蓝军</span>
+      <span class="item">🪙 <b id="g1">0</b></span>
+      <span class="item">💎 <b id="o1">0</b></span>
+      <span class="item">⚔️ <b id="u1">0</b></span>
+      <span class="item">🏰 <b id="c1">128</b></span>
+    </div>
+    <div class="center">
+      <span id="clock">00:00</span>
+      <div class="btnrow">
+        <button id="btnPause" class="btn">⏸ 暂停</button>
+        <button id="btnSpeed" class="btn">速度 1×</button>
+        <button id="btnCfg" class="btn">⚙ 配置</button>
+        <button id="btnRestart" class="btn">↻ 重开</button>
+      </div>
+    </div>
+    <div class="res res-p2">
+      <span class="tag">P2 红军</span>
+      <span class="item">🪙 <b id="g2">0</b></span>
+      <span class="item">💎 <b id="o2">0</b></span>
+      <span class="item">⚔️ <b id="u2">0</b></span>
+      <span class="item">🏰 <b id="c2">128</b></span>
+    </div>
+  </div>
+  <div id="main">
+    <div id="stage">
+      <canvas id="cv" width="1500" height="900"></canvas>
+      <div id="banner" class="hidden"></div>
+    </div>
+    <aside id="side">
+      <h3>编队编组</h3>
+      <div id="squads" class="sq-panel"></div>
+      <h3>战报</h3>
+      <div id="log"></div>
+      <div class="legend">
+        <h3>玩法说明</h3>
+        <ul>
+          <li>1 回合 = 2 秒；移速 N = N/2 格/秒</li>
+          <li>地形：只能进入比自身高或低 1 个高度（含相等）的格子；落差 ≥2 为不可通行悬崖（山脉夹出的 1 格通道即隘口）</li>
+          <li>山地移速 = 平原 × 2/3；水域移速 = 平原 × 1/3</li>
+          <li>民夫自动采矿：到矿停顿 1s，回营 +4金（金矿）或 +6矿（铁矿）；无免费收入，经济全靠采矿</li>
+          <li>迅捷民夫移速为民夫 2 倍；投掷者民夫 4 人围 3x2 中空方阵 → 营地 12 格内回营民夫穿中直接入库（投掷动画）</li>
+          <li>迎击：2 秒内能打到敌人的单位会主动出击</li>
+          <li>骑士直线冲锋 5 格，不可转向；冲锋后攻击</li>
+          <li>远程单位每 4 次攻击耗 1 矿；床弩每炮 6 矿</li>
+          <li>阵型：长蛇/楔形/传统/矢型 → 攻击加成</li>
+          <li>最多同时指挥 8 个单位；目标：拆掉敌方大营</li>
+          <li>攻营顺序：前线营地 → 次前线营地 → 大营（须依次攻陷）</li>
+          <li>盾兵遇敌会举盾立防，保护自身与两翼；长矛兵楔形对高速目标伤害更高</li>
+          <li>立盾盾牌防御区（自身+两翼）敌方不可通行；破甲锥手无视盾牌；弱单位会躲到盾兵身后</li>
+          <li>象兵/骑士为自动攻击（移动中范围重合即打，不影响移动）；象兵对建筑伤害翻倍、只能上下左右移动</li>
+          <li>长矛兵 5金2矿（优先于弩手招募），静止时自动攻击（仅楔形阵）</li>
+          <li>骑士学徒必须有骑士在场才能招募；大力士在我方大量低速单位时使用</li>
+          <li>箭塔：12金·2x2·32血·弓手/弩手入内→类似床弩的全向贯穿射线（射程-2）</li>
+          <li>滚轮缩放地图 · 按住左键拖动地图（重开后仍可用）</li>
+        </ul>
+      </div>
+    </aside>
+  </div>
+</div>
+<div id="cfgModal" class="modal hidden">
+  <div class="modal-box">
+    <h2>⚙️ 开局 AI 配置</h2>
+    <p class="modal-sub">观战者视角：配置双方 AI 可招募的单位、招募阶段与战术库，点「开始对局」生效（注意：禁用民夫会导致该 AI 无矿工采矿，经济瘫痪）</p>
+    <div class="cfg-cols">
+      <div class="cfg-col cfg-p1">
+        <h3><span class="tag">P1 蓝军</span></h3>
+        <div class="cfg-sec">
+          <h4>可招募单位（阶段 = 开局后第几秒开始招募）</h4>
+          <div class="cfg-rows" id="cfgUnits1"></div>
+        </div>
+        <div class="cfg-sec">
+          <h4>战术库</h4>
+          <div class="cfg-rows" id="cfgTactics1"></div>
+        </div>
+      </div>
+      <div class="cfg-col cfg-p2">
+        <h3><span class="tag">P2 红军</span></h3>
+        <div class="cfg-sec">
+          <h4>可招募单位（阶段 = 开局后第几秒开始招募）</h4>
+          <div class="cfg-rows" id="cfgUnits2"></div>
+        </div>
+        <div class="cfg-sec">
+          <h4>战术库</h4>
+          <div class="cfg-rows" id="cfgTactics2"></div>
+        </div>
+      </div>
+    </div>
+    <div class="cfg-actions">
+      <button id="btnCfgStart" class="btn">▶ 开始对局</button>
+      <button id="btnCfgReset" class="btn">恢复默认</button>
+    </div>
+  </div>
+</div>
+<script src="../formations/formation_rules.js"></script>
+<script src="units.js"></script>
+<script src="engine.js"></script>
+<script src="ai.js"></script>
+<script src="render.js"></script>
+<script src="main.js"></script>
+</body>
+</html>

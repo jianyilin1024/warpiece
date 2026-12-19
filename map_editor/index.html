@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/png" href="../images/ui/emblem.jpg">
+    <title>列王征阵 - 地图绘制</title>
+    <link rel="stylesheet" href="../styles/start-screen.css">
+    <link rel="stylesheet" href="map_editor.css">
+    <script src="../managers/save_codec.js"></script>
+    <script src="../utils/api_client.js"></script>
+    <script src="../utils/unit_renderer.js"></script>
+    <script src="../utils/ui_theme.js"></script>
+</head>
+<body>
+    <div class="map-editor-container" id="map-editor">
+        <div class="tool-panel">
+            <h2>地图绘制工具</h2>
+            
+            <div class="tool-section">
+                <h3>方格类型</h3>
+                <div class="cell-buttons" id="cell-buttons">
+                </div>
+            </div>
+            
+            <div class="tool-section action-buttons">
+                <button class="action-btn primary" onclick="showSaveMapModal()">保存地图</button>
+                <button class="action-btn secondary" onclick="showLoadMapModal()">预设地图</button>
+                <button class="action-btn secondary" onclick="document.getElementById('load-map-file').click()">加载本地地图</button>
+                <button class="action-btn success" onclick="generateRandomMap()">生成随机地图</button>
+                <button class="action-btn" onclick="showResizeModal()">调整尺寸</button>
+                <button class="action-btn" onclick="clearMap()">清除地图</button>
+            </div>
+            
+            <div class="tool-section">
+                <h3>随机地图种子</h3>
+                <div class="seed-input-group">
+                    <input type="number" id="seed-input" placeholder="留空随机生成">
+                    <button class="action-btn secondary" onclick="randomizeSeed()">随机</button>
+                </div>
+            </div>
+            
+            <div class="tool-section">
+                <h3>放置单位</h3>
+                <div class="player-selector" style="margin-bottom: 10px; display: flex; gap: 10px;">
+                    <button class="player-btn active" id="player1-btn" onclick="selectPlayer(1)" style="flex: 1; padding: 8px; border: 2px solid #3b82f6; background: rgba(59, 130, 246, 0.3); color: #fff; cursor: pointer; border-radius: 4px;">玩家1</button>
+                    <button class="player-btn" id="player2-btn" onclick="selectPlayer(2)" style="flex: 1; padding: 8px; border: 2px solid #666; background: transparent; color: #ccc; cursor: pointer; border-radius: 4px;">玩家2</button>
+                </div>
+                <div class="unit-buttons" id="unit-buttons"></div>
+                <div class="unit-actions">
+                    <button class="action-btn" id="clear-units-btn" onclick="clearPlacedUnits()">清空单位</button>
+                </div>
+            </div>
+            
+            <div class="tool-section legend">
+                <h3>操作说明</h3>
+                <div class="help-text">
+                    • 鼠标左键拖拽：绘制格子<br>
+                    • Ctrl + 拖拽：移动地图<br>
+                    • 滚轮：缩放地图<br>
+                    • 选择单位后点击地图：放置单位<br>
+                    • 右键点击地图上的单位：删除单位
+                </div>
+            </div>
+            
+            <a href="../start.html" class="back-btn">返回主菜单</a>
+        </div>
+        
+        <div class="map-viewport" id="map-viewport">
+            <div class="map-container" id="map-container"></div>
+            <div class="map-info" id="map-info">50 x 30</div>
+        </div>
+    </div>
+    
+    <input type="file" id="load-map-file" style="display: none" accept=".warpiecemap,.txt" onchange="handleLoadMapFile(event)">
+    
+    <script src="../utils/FastNoiseLite.js"></script>
+    <script src="../utils/terrain_generator.js"></script>
+    <script src="map_generator.js"></script>
+    <script src="map_editor.js"></script>
+</body>
+</html>

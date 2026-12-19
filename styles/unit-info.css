@@ -1,0 +1,73 @@
+/* 单位信息框样式 */
+
+/* 单位信息区域 */
+.unit-info-section {
+    background: var(--card-bg);
+    border: var(--pixel-border);
+    padding: 16px 8px;
+    width: 140px;
+    box-shadow: var(--pixel-shadow);
+    position: fixed;
+    top: 150px;
+    right: 30px;
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    z-index: 1000;
+    pointer-events: none;
+    opacity: 0;
+    backdrop-filter: blur(10px);
+    border-radius: 0;
+    transform: translateX(20px);
+}
+
+.unit-info-section.active {
+    opacity: 1;
+    transform: translateX(0);
+    box-shadow: 4px 4px 0px rgba(0, 0, 0, 0.4);
+}
+
+.unit-info-container {
+    display: grid;
+    grid-template-columns: repeat(1, 1fr);
+    grid-template-rows: repeat(8, auto);
+    gap: 10px;
+    align-items: start;
+}
+
+.unit-info-item {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+    min-width: 0;
+}
+
+.unit-info-label {
+    font-weight: 600;
+    color: var(--text-secondary);
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    white-space: nowrap;
+}
+
+.unit-info-value {
+    color: var(--text-primary);
+    font-weight: 700;
+    background: var(--light-bg);
+    padding: 6px 12px;
+    border: 2px solid #0f172a;
+    min-width: 50px;
+    text-align: center;
+    box-shadow: 2px 2px 0px rgba(0, 0, 0, 0.3);
+    font-family: 'Courier New', Courier, monospace;
+    font-size: 0.85rem;
+    white-space: nowrap;
+}
+
+.unit-info-hint {
+    font-size: 0.65rem;
+    color: var(--text-secondary);
+    font-weight: 400;
+}

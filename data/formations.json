@@ -1,0 +1,68 @@
+{
+  "_comment": "阵型定义。variants 是相对偏移数组，第 i 个元素对应 units 第 i 个兵种。编辑后重启服务器生效。",
+  "SPEARMAN_WEDGE": {
+    "id": "spearman_wedge",
+    "units": ["spearman", "spearman", "spearman"],
+    "cost": 21, "line": "front", "minCount": 1,
+    "variants": [
+      [{ "dr": -1, "dc": 0 }, { "dr": 1, "dc": 0 }, { "dr": 0, "dc": 1 }],
+      [{ "dr": -1, "dc": 0 }, { "dr": 1, "dc": 0 }, { "dr": 0, "dc": -1 }],
+      [{ "dr": 0, "dc": -1 }, { "dr": 0, "dc": 1 }, { "dr": -1, "dc": 0 }],
+      [{ "dr": 0, "dc": -1 }, { "dr": 0, "dc": 1 }, { "dr": 1, "dc": 0 }]
+    ]
+  },
+  "SHIELD_WALL": {
+    "id": "shield_wall",
+    "units": ["shield_bearer", "shield_bearer", "shield_bearer"],
+    "cost": 36, "line": "front", "minCount": 1,
+    "variants": [
+      [{ "dr": 0, "dc": 0 }, { "dr": 0, "dc": 1 }, { "dr": 0, "dc": 2 }],
+      [{ "dr": 0, "dc": 0 }, { "dr": 1, "dc": 0 }, { "dr": 2, "dc": 0 }]
+    ]
+  },
+  "SPEARMAN_TRADITIONAL": {
+    "id": "spearman_traditional",
+    "units": ["spearman", "spearman"],
+    "cost": 14, "line": "front", "minCount": 2,
+    "variants": [
+      [{ "dr": 0, "dc": 0 }, { "dr": 1, "dc": 1 }],
+      [{ "dr": 0, "dc": 0 }, { "dr": 1, "dc": -1 }]
+    ]
+  },
+  "SWORD_TRADITIONAL": {
+    "id": "sword_traditional",
+    "units": ["sword_warrior", "sword_warrior"],
+    "cost": 12, "line": "mid", "minCount": 2,
+    "variants": [
+      [{ "dr": 0, "dc": 0 }, { "dr": 1, "dc": 1 }],
+      [{ "dr": 0, "dc": 0 }, { "dr": 1, "dc": -1 }]
+    ]
+  },
+  "KNIGHT_CHARGE": {
+    "id": "knight_charge",
+    "units": ["knight", "knight_apprentice", "knight_apprentice"],
+    "cost": 52, "line": "mid", "minCount": 1,
+    "variants": [
+      [{ "dr": 0, "dc": 0 }, { "dr": 1, "dc": -1 }, { "dr": 1, "dc": 1 }],
+      [{ "dr": 0, "dc": 0 }, { "dr": -1, "dc": -1 }, { "dr": -1, "dc": 1 }]
+    ]
+  },
+  "ARCHER_SNAKE": {
+    "id": "archer_snake",
+    "units": ["archer", "archer", "archer"],
+    "cost": 18, "line": "back", "minCount": 1,
+    "variants": [
+      [{ "dr": 0, "dc": 0 }, { "dr": 0, "dc": 1 }, { "dr": 0, "dc": 2 }],
+      [{ "dr": 0, "dc": 0 }, { "dr": 1, "dc": 0 }, { "dr": 2, "dc": 0 }]
+    ]
+  },
+  "CROSSBOW_SNAKE": {
+    "id": "crossbow_snake",
+    "units": ["crossbowman", "crossbowman", "crossbowman"],
+    "cost": 18, "line": "back", "minCount": 1,
+    "variants": [
+      [{ "dr": 0, "dc": 0 }, { "dr": 0, "dc": 1 }, { "dr": 0, "dc": 2 }],
+      [{ "dr": 0, "dc": 0 }, { "dr": 1, "dc": 0 }, { "dr": 2, "dc": 0 }]
+    ]
+  }
+}

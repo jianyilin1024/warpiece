@@ -1,0 +1,1054 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>阵型地图编辑器</title>
+<script>var JSZip=null;!function(){try{JSZip=function(){throw new Error('no cdn')}}catch(e){}}()</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" onload="JSZip=window.JSZip" onerror="console.warn('JSZip CDN加载失败，ZIP导出不可用')"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Courier New',Courier,monospace;background:#0f172a;color:#e2e8f0;overflow:hidden;height:100vh}
+.editor{display:flex;height:100vh}
+.panel{width:340px;background:#1e293b;padding:12px;border-right:3px solid #0f172a;overflow-y:auto;flex-shrink:0}
+.panel h2{color:#eab308;text-align:center;margin-bottom:12px;font-size:18px}
+.sec{background:#0f172a;border:1px solid #475569;border-radius:4px;padding:10px;margin-bottom:10px}
+.sec h3{font-size:12px;color:#94a3b8;margin-bottom:6px;text-transform:uppercase;letter-spacing:1px}
+.btn{padding:5px 12px;border:2px solid #475569;border-radius:3px;cursor:pointer;font-family:inherit;font-size:12px;color:#e2e8f0;background:#0f172a;transition:.2s;display:inline-block;margin:2px}
+.btn:hover{background:#1e293b}
+.btn.primary{border-color:#3b82f6;color:#3b82f6}
+.btn.success{border-color:#22c55e;color:#22c55e}
+.btn.danger{border-color:#ef4444;color:#ef4444}
+.btn.yellow{border-color:#eab308;color:#eab308}
+.btn-row{display:flex;gap:4px;flex-wrap:wrap;margin-top:4px}
+.terrain-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:3px;margin-bottom:4px}
+.tbtn{padding:6px 4px;border:2px solid transparent;border-radius:3px;cursor:pointer;color:#fff;font-size:11px;font-family:inherit;text-align:center;transition:.2s}
+.tbtn:hover{transform:scale(1.05)}
+.tbtn.sel{border-color:#fff;box-shadow:0 0 6px rgba(255,255,255,.5)}
+.unit-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:3px;max-height:180px;overflow-y:auto}
+.ubtn{padding:4px;border:2px solid #475569;border-radius:3px;cursor:pointer;background:#0f172a;color:#e2e8f0;font-size:11px;font-family:inherit;transition:.2s}
+.ubtn:hover{border-color:#3b82f6}
+.ubtn.sel{border-color:#eab308;background:rgba(234,179,8,.15)}
+.ppick{display:flex;gap:4px;margin-bottom:4px}
+.pbtn{flex:1;padding:5px;border:2px solid #475569;border-radius:3px;cursor:pointer;font-family:inherit;font-size:12px;color:#e2e8f0;background:#0f172a;transition:.2s}
+.pbtn.p1.active{border-color:#3b82f6;background:rgba(59,130,246,.3);color:#fff}
+.pbtn.p2.active{border-color:#ef4444;background:rgba(239,68,68,.3);color:#fff}
+.dir-sel{display:none;margin-top:4px}
+.dir-sel.visible{display:flex;gap:3px}
+.dir-btn{flex:1;padding:4px;border:2px solid #475569;border-radius:3px;cursor:pointer;background:#0f172a;color:#e2e8f0;font-size:16px;font-family:inherit;text-align:center;transition:.2s}
+.dir-btn:hover{border-color:#eab308}
+.dir-btn.sel{border-color:#eab308;background:rgba(234,179,8,.2)}
+.main{flex:1;display:flex;flex-direction:column;overflow:hidden}
+.view{flex:1;position:relative;overflow:hidden;background:#1a1a2e}
+.map{position:absolute;transform-origin:0 0}
+.cell{position:absolute;width:30px;height:30px;border:1px solid rgba(0,0,0,.15);cursor:crosshair}
+.cell:hover{transform:scale(1.08);z-index:10;box-shadow:0 0 5px rgba(0,0,0,.5)}
+.unit-el{position:absolute;z-index:10;pointer-events:none;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:14px}
+.unit-p1{background:rgba(59,130,246,.7);border:2px solid #3b82f6}
+.unit-p2{background:rgba(239,68,68,.7);border:2px solid #ef4444}
+.obj-el{position:absolute;width:32px;height:32px;z-index:12;pointer-events:none;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:16px}
+.divider{position:absolute;top:0;width:3px;height:100%;background:repeating-linear-gradient(to bottom,rgba(255,200,50,.7) 0,rgba(255,200,50,.7) 8px,transparent 8px,transparent 16px);pointer-events:none;z-index:5}
+.info{position:absolute;bottom:6px;right:6px;background:rgba(0,0,0,.7);padding:4px 10px;font-size:12px;color:#94a3b8;pointer-events:none;z-index:100}
+input,select{background:#0f172a;border:1px solid #475569;color:#e2e8f0;padding:4px 6px;border-radius:3px;font-family:inherit;font-size:12px}
+input:focus{outline:none;border-color:#3b82f6}
+.map-list{max-height:150px;overflow-y:auto}
+.mitem{display:flex;align-items:center;padding:4px 6px;background:#1e293b;border:1px solid #475569;border-radius:3px;margin-bottom:3px;cursor:pointer;font-size:12px;gap:6px}
+.mitem:hover{border-color:#3b82f6}
+.mitem.active{border-color:#eab308;background:rgba(234,179,8,.1)}
+.mitem .name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mitem .del{width:18px;height:18px;background:#ef4444;border:none;color:#fff;cursor:pointer;border-radius:3px;font-size:11px;text-align:center;line-height:18px;flex-shrink:0}
+.mitem .sz{color:#64748b;font-size:10px;margin-right:4px}
+</style>
+    <script src="../utils/ui_theme.js"></script>
+</head>
+<body>
+<div class="editor">
+<div class="panel">
+<h2>阵型编辑器</h2>
+<div class="sec">
+<h3>地图管理</h3>
+<div class="btn-row">
+<button class="btn primary" onclick="newMap()">新建</button>
+<select id="map-src" style="width:100px;font-size:11px;padding:4px 4px;margin:2px 4px 2px 0">
+<option value="noise">噪声生成</option>
+<option value="plains">完全平原</option>
+<option value="mountain">经典山地1</option>
+<option value="maze">经典迷宫1</option>
+</select>
+<button class="btn success" onclick="saveMap()">保存</button>
+<button class="btn" onclick="openMap()">打开</button>
+<input type="file" id="file-input" accept=".json" style="display:none" onchange="loadFile(event)">
+<button class="btn yellow" onclick="exportZip()">ZIP导出</button>
+<button class="btn" onclick="downloadJSON()">下载JSON</button>
+</div>
+<div style="margin-top:6px;display:flex;gap:4px">
+<label style="font-size:11px;color:#94a3b8;line-height:26px">宽</label>
+<select id="mw" onchange="resizeMap()" style="width:55px">
+<option value="20">20</option><option value="30">30</option><option value="40">40</option><option value="50" selected>50</option><option value="60">60</option><option value="80">80</option><option value="100">100</option>
+</select>
+<label style="font-size:11px;color:#94a3b8;line-height:26px">高</label>
+<select id="mh" onchange="resizeMap()" style="width:55px">
+<option value="15">15</option><option value="20">20</option><option value="25">25</option><option value="30" selected>30</option><option value="40">40</option><option value="50">50</option>
+</select>
+<button class="btn" onclick="clearMap()" style="font-size:11px;padding:5px 8px">清空</button>
+</div>
+<div style="margin-top:6px;display:flex;gap:4px;align-items:center">
+<label style="font-size:11px;color:#94a3b8;white-space:nowrap">种子</label>
+<input type="number" id="seed-inp" placeholder="留空随机" style="flex:1;min-width:60px">
+<button class="btn success" onclick="generateRandomMap()" style="font-size:11px;padding:5px 10px;white-space:nowrap">随机生成</button>
+</div>
+<div style="margin-top:4px">
+<label style="font-size:11px;color:#94a3b8">缓存地图列表</label>
+<div class="map-list" id="maplist"></div>
+</div>
+</div>
+<div class="sec">
+<h3>地形</h3>
+<div class="terrain-grid" id="tg"></div>
+</div>
+<div class="sec">
+<h3>单位</h3>
+<div class="ppick">
+<button class="pbtn p1 active" data-p="1" onclick="setP(1)">玩家1</button>
+<button class="pbtn p2" data-p="2" onclick="setP(2)">玩家2</button>
+</div>
+<div class="unit-grid" id="ug"></div>
+<div class="dir-sel" id="dir-sel">
+<button class="dir-btn" data-d="up" onclick="setDir('up')">↑</button>
+<button class="dir-btn sel" data-d="right" onclick="setDir('right')">→</button>
+<button class="dir-btn" data-d="down" onclick="setDir('down')">↓</button>
+<button class="dir-btn" data-d="left" onclick="setDir('left')">←</button>
+</div>
+</div>
+<div class="sec">
+<h3>目标</h3>
+<div class="btn-row">
+<button class="btn" data-ot="move_to" onclick="setOT('move_to')">移动点</button>
+<button class="btn" data-ot="attack" onclick="setOT('attack')">摧毁目标</button>
+<button class="btn" data-ot="defeat_all" onclick="setOT('defeat_all')">全歼</button>
+<button class="btn" data-ot="survive" onclick="setOT('survive')">存活</button>
+</div>
+<div id="od" style="font-size:11px;color:#94a3b8;margin-top:4px"></div>
+</div>
+<div class="sec" style="font-size:11px;color:#64748b">
+<b>操作：</b>左键涂地形/放单位/放目标 | 右键删除单位/目标 | Ctrl+Z 撤销 | 滚轮缩放 | Ctrl+拖拽平移
+</div>
+</div>
+<div class="main">
+<div class="view" id="vw"><div class="map" id="mm"></div><div class="info" id="info"></div></div>
+</div>
+</div>
+<script>
+// ─── 内置地图 ───
+var BUILTIN_MAPS=[
+  {n:"完全平原",w:50,h:30,g:"d1500"},
+  {n:"经典山地1",w:50,h:30,g:"d61a3v3bv3b2a3u3b2t3b2d2a3o3b7u3b2d9c2d9bd28b2d7c3d9bd2c4w3b2d4c5d3gd4b2z3gd3bd3c6d3g2d2b2d27gd3bd3c6d2g2hdb2d8g6n3g2d2bd3c6d2ghib2d4g5h3g3l3cdgi2b2d3c5d2g2i2gd5gd3ghig2p3gi2d6c2d5g2hgd5g4i2hs3h3gd4c2d7g4d5gdhgt3gh2gj3ed4g2d6h2b2t3hg2dg2d3gp3hgd2b2r3hgd2gd4g2d9cd5gd4br3gd3igd4g2d4g2dc2d5gd4bu3gid6g2d3gd2c2d6gd4bu3b2d5g2hg2d3c2dbd9bu3hbd4gd2i2hgd3cd2bd8b3r3g2b2d2g3i3g2d6b3adad5bu3b2d4gh2gd8a5d4b2v3bd4g2dbd8a4d29bd4gd2bd9a3d27b2d8b4d35b2m3b3d30b2ap3bd31a4j3b6d29a5d9bd34a8d33"},
+  {n:"经典迷宫1",w:50,h:30,g:"d7ik3id4id4il3in3ik3id4id4il3in3ik3id4id4il3in3ik3id4id4il3in3ik3id4id4il3in3id4g4id2id4id4id2ig4d5in3id4gh2id3id4id4id3ih2gd5in3id4ghid4id9id4ihgd5in3id4gid5id9id5igd5in3id4id6id9id6id5in3ik3id9il3in3ip3iq3in3ip3iq3in3ip3iq3im3hip3iq3ihk3ghi36hgk3hip3iq3ihm3ip3iq3in3ip3iq3in3ip3iq3in3ik3id9il3in3id4id6id9id6id5in3id4gid5id9id5igd5in3id4ghid4id9id4ihgd5in3id4gh2id3id4id4id3ih2gd5in3id4g4id2id4id4id2ig4d5in3ik3id4id4il3in3ik3id4id4il3in3ik3id4id4il3in3ik3id4id4il3id7"}
+];
+
+// ─── 数据定义（颜色与主编辑器 map_editor.js 对齐） ───
+var CELL_TYPES=[
+  {t:'water',   h:-2, n:'深水', c:'#1565C0'},
+  {t:'water',   h:-1, n:'浅水', c:'#42A5F5'},
+  {t:'plains',  h:-1, n:'低地', c:'#2E7D32'},
+  {t:'plains',  h:0,  n:'平原', c:'#388E3C'},
+  {t:'plains',  h:1,  n:'高地', c:'#43A047'},
+  {t:'plains',  h:2,  n:'丘陵', c:'#4CAF50'},
+  {t:'mountain',h:1,  n:'低山', c:'#424242'},
+  {t:'mountain',h:2,  n:'中山', c:'#616161'},
+  {t:'mountain',h:3,  n:'高山', c:'#757575'}
+];
+
+var UNITS=[
+  {id:'civilian',         n:'民夫',       s:'民', g:6},
+  {id:'strong_civilian',  n:'健壮民夫',   s:'健', g:8},
+  {id:'swift_civilian',   n:'迅捷民夫',   s:'迅', g:4},
+  {id:'thrower_civilian', n:'投掷者',     s:'投', g:6},
+  {id:'axe_warrior',      n:'战斧兵',     s:'斧', g:10},
+  {id:'armor_destroyer',  n:'破甲锥手',   s:'破', g:4},
+  {id:'sword_warrior',    n:'剑士',       s:'剑', g:6},
+  {id:'spearman',         n:'长矛兵',     s:'矛', g:7},
+  {id:'strongman',        n:'壮汉',       s:'壮', g:8},
+  {id:'shield_bearer',    n:'盾兵',       s:'盾', g:12},
+  {id:'archer',           n:'弓箭手',     s:'弓', g:6},
+  {id:'crossbowman',      n:'弩手',       s:'弩', g:6},
+  {id:'cavalry',          n:'轻骑兵',     s:'骑', g:16},
+  {id:'knight',           n:'骑士',       s:'骑', g:36},
+  {id:'knight_apprentice',n:'骑士学徒',   s:'学', g:8},
+  {id:'mage',             n:'魔法师',     s:'魔', g:32},
+  {id:'healer',           n:'治疗师',     s:'治', g:32},
+  {id:'ballista',         n:'床弩',       s:'弩', g:32},
+  {id:'elephant_warrior', n:'象兵',       s:'象', g:100}
+];
+
+// ─── 状态 ───
+var curP=1, curCT=4, curUI=-1, curDir='right', curOT=null, isD=false;
+var maps=[], curIdx=-1;
+var CT={x:0,y:0,s:1}, GP=31;  // GP = 网格像素
+
+// ─── 撤销栈 ───
+var undoStack=[], undoMax=50;
+
+function pushUndo(m) {
+  undoStack.push({cells:JSON.parse(JSON.stringify(m.cells)), units:JSON.parse(JSON.stringify(m.units)), objs:JSON.parse(JSON.stringify(m.objs))});
+  if (undoStack.length > undoMax) undoStack.shift();
+}
+
+function undo() {
+  if (curIdx<0 || undoStack.length===0) return;
+  var m=maps[curIdx];
+  var st=undoStack.pop();
+  m.cells=st.cells; m.units=st.units; m.objs=st.objs;
+  renderAll();
+}
+
+document.addEventListener('keydown',function(e){
+  if (e.ctrlKey && e.key==='z') { e.preventDefault(); undo(); }
+});
+
+// ─── 网格编解码 ───
+function decG(g,w,h){
+  var cells=[], letters='abcdefghi';
+  var typeMap=[{t:'water',h:-2},{t:'water',h:-1},{t:'plains',h:-1},{t:'plains',h:0},{t:'plains',h:1},{t:'plains',h:2},{t:'mountain',h:1},{t:'mountain',h:2},{t:'mountain',h:3}];
+  for(var r=0;r<h;r++){cells[r]=[];for(var c=0;c<w;c++)cells[r][c]=null}
+  var i=0,r=0,c=0;
+  while(i<g.length&&r<h){
+    var ch=g[i++], idx=letters.indexOf(ch);
+    if(idx>=0){
+      var num=0;
+      while(i<g.length&&g[i]>='0'&&g[i]<='9'){num=num*10+(g[i++].charCodeAt(0)-48)}
+      if(num===0)num=1;
+      for(var k=0;k<num;k++){
+        if(r<h&&c<w){cells[r][c]={terrainType:typeMap[idx].t,height:typeMap[idx].h};c++;if(c>=w){c=0;r++}}
+      }
+    } else {
+      var count=9+ch.charCodeAt(0)-'j'.charCodeAt(0)+1;
+      if(i<g.length){
+        var ti=g[i++].charCodeAt(0)-48;
+        if(ti>=0&&ti<typeMap.length){
+          for(var k=0;k<count;k++){
+            if(r<h&&c<w){cells[r][c]={terrainType:typeMap[ti].t,height:typeMap[ti].h};c++;if(c>=w){c=0;r++}}
+          }
+        }
+      }
+    }
+  }
+  for(var rr=0;rr<h;rr++)for(var cc=0;cc<w;cc++)if(!cells[rr][cc])cells[rr][cc]={terrainType:'plains',height:0};
+  return cells;
+}
+
+function encG(cells,w,h){
+  var typeMap=[{t:'water',h:-2},{t:'water',h:-1},{t:'plains',h:-1},{t:'plains',h:0},{t:'plains',h:1},{t:'plains',h:2},{t:'mountain',h:1},{t:'mountain',h:2},{t:'mountain',h:3}];
+  var letters='abcdefghi', out='', seq=0, seqT=-1;
+  for(var rw=0;rw<h;rw++){
+    for(var cl=0;cl<w;cl++){
+      var cd=cells[rw][cl];
+      var ci=typeMap.findIndex(function(t){return t.t===cd.terrainType&&t.h===cd.height});
+      if(ci<0)ci=3;
+      if(ci===seqT){seq++}else{
+        if(seq>0){out+=letters[seqT];if(seq>1)out+=String(seq)}
+        seqT=ci;seq=1;
+      }
+    }
+  }
+  if(seq>0){out+=letters[seqT];if(seq>1)out+=String(seq)}
+  return out;
+}
+
+// ─── 多格单位支持 ───
+function getOccupiedCells(type, row, col, direction) {
+  if (type==='ballista') {
+    var cells=[];
+    for (var r=row-1; r<=row+1; r++)
+      for (var c=col-1; c<=col+1; c++)
+        cells.push({row:r, col:c});
+    return cells;
+  }
+  if (type==='elephant_warrior') {
+    var dir=direction||(curP===1?'right':'left');
+    switch(dir){
+      case 'right': return [{row:row,col:col},{row:row,col:col+1}];
+      case 'up':    return [{row:row,col:col},{row:row-1,col:col}];
+      case 'left':  return [{row:row,col:col},{row:row,col:col-1}];
+      case 'down':  return [{row:row,col:col},{row:row+1,col:col}];
+      default:      return [{row:row,col:col},{row:row,col:col+1}];
+    }
+  }
+  return [{row:row, col:col}];
+}
+
+function getUnitBox(occ) {
+  if (!occ||occ.length<=1) return null;
+  var rows=occ.map(function(c){return c.row});
+  var cols=occ.map(function(c){return c.col});
+  return {
+    minRow: Math.min.apply(null,rows), minCol: Math.min.apply(null,cols),
+    maxRow: Math.max.apply(null,rows), maxCol: Math.max.apply(null,cols),
+    w: Math.max.apply(null,cols)-Math.min.apply(null,cols)+1,
+    h: Math.max.apply(null,rows)-Math.min.apply(null,rows)+1
+  };
+}
+
+// ─── 水域实际高度计算（扩展带搜索） ───
+function findWaterRefHeight(mapData, wx, wy, mw, mh) {
+  var visited = {};
+  var queue = [{x: wx, y: wy, dist: 0}];
+  visited[wy + ',' + wx] = true;
+  var landCells = [];
+  
+  var head = 0;
+  while (head < queue.length) {
+    var curr = queue[head++];
+    var dirs = [{x:0,y:-1},{x:0,y:1},{x:-1,y:0},{x:1,y:0}];
+    for (var d = 0; d < dirs.length; d++) {
+      var nx = curr.x + dirs[d].x;
+      var ny = curr.y + dirs[d].y;
+      var key = ny + ',' + nx;
+      if (nx < 0 || nx >= mw || ny < 0 || ny >= mh) continue;
+      if (visited[key]) continue;
+      visited[key] = true;
+      var nd = curr.dist + 1;
+      var cell = mapData[ny][nx];
+      if (cell.terrainType !== 'water') {
+        landCells.push({height: cell.height, dist: nd});
+      }
+      queue.push({x: nx, y: ny, dist: nd});
+    }
+  }
+  
+  if (landCells.length === 0) return 0;
+  
+  var minDist = Infinity;
+  for (var i = 0; i < landCells.length; i++) {
+    if (landCells[i].dist < minDist) minDist = landCells[i].dist;
+  }
+  
+  var bandWidth = Math.floor(minDist / 2) + 1;
+  var maxDist = minDist + bandWidth - 1;
+  
+  var heightCounts = {};
+  for (var i = 0; i < landCells.length; i++) {
+    var lc = landCells[i];
+    if (lc.dist >= minDist && lc.dist <= maxDist) {
+      var h = lc.height;
+      heightCounts[h] = (heightCounts[h] || 0) + 1;
+    }
+  }
+  
+  var bestH = 0, bestCount = 0;
+  for (var h in heightCounts) {
+    if (heightCounts[h] > bestCount) {
+      bestCount = heightCounts[h];
+      bestH = parseInt(h);
+    }
+  }
+  
+  return bestCount > 0 ? bestH : 0;
+}
+
+function getWaterActualHeight(mapData, row, col, mw, mh) {
+  var cell = mapData[row][col];
+  if (cell.terrainType !== 'water') return cell.height;
+  var refH = findWaterRefHeight(mapData, col, row, mw, mh);
+  return refH + cell.height;
+}
+
+// ─── 创建地图数据（从选择器来源） ───
+function createMapFromSource(src,w,h){
+  var presetIdx={plains:0,mountain:1,maze:2}[src];
+  if(src==='noise'||presetIdx===undefined){
+    var seed=Math.floor(Math.random()*100000);
+    var result=MapGen.generate(seed,w,h);
+    return {name:'随机_'+seed, cells:result.mapData};
+  } else {
+    var m=BUILTIN_MAPS[presetIdx];
+    var cd=decG(m.g,m.w,m.h);
+    var cells=[];
+    for(var r=0;r<h;r++){
+      cells[r]=[];
+      for(var c=0;c<w;c++){
+        cells[r][c]=cd[r]&&cd[r][c]?JSON.parse(JSON.stringify(cd[r][c])):{terrainType:'plains',height:0};
+      }
+    }
+    return {name:m.n, cells:cells};
+  }
+}
+
+// ─── 初始化 ───
+function init(){
+  initTerrain(); initUnits();
+  newMap(); // 初始创建一张地图（按选择器中的默认选项）
+  var v=document.getElementById('vw');
+  v.addEventListener('wheel',onWheel,{passive:false});
+  v.addEventListener('mousedown',function(e){
+    if(e.ctrlKey||e.button===1){CT._dm=true;CT._lx=e.clientX;CT._ly=e.clientY;v.style.cursor='grabbing'}
+  });
+  document.addEventListener('mousemove',function(e){
+    if(CT._dm){CT.x+=e.clientX-CT._lx;CT.y+=e.clientY-CT._ly;CT._lx=e.clientX;CT._ly=e.clientY;upT()}
+  });
+  document.addEventListener('mouseup',function(){
+    CT._dm=false;
+    document.querySelectorAll('.view').forEach(function(v){v.style.cursor=''});
+    isD=false;
+  });
+}
+
+function initTerrain(){
+  var c=document.getElementById('tg'); c.innerHTML='';
+  CELL_TYPES.forEach(function(ct,i){
+    var b=document.createElement('button');
+    b.className='tbtn'+(i===curCT?' sel':'');
+    b.style.background=ct.c; b.textContent=ct.n;
+    b.onclick=function(){curCT=i;curUI=-1;curOT=null;c.querySelectorAll('.tbtn').forEach(function(x,j){x.classList.toggle('sel',j===i)});clrSel('.ubtn');clrSel('[data-ot]');updateDirSel()};
+    c.appendChild(b);
+  });
+}
+
+function initUnits(){
+  var c=document.getElementById('ug'); c.innerHTML='';
+  UNITS.forEach(function(u,i){
+    var b=document.createElement('button');
+    b.className='ubtn'+(i===curUI?' sel':'');
+    b.textContent=u.s+' '+u.n+' '+u.g+'金币';
+    b.onclick=function(){curUI=i;curCT=-1;curOT=null;c.querySelectorAll('.ubtn').forEach(function(x,j){x.classList.toggle('sel',j===i)});clrSel('.tbtn');clrSel('[data-ot]');updateDirSel()};
+    c.appendChild(b);
+  });
+}
+
+function clrSel(s){document.querySelectorAll(s).forEach(function(b){b.classList.remove('sel')})}
+
+function setP(p){
+  curP=p; curDir=(p===1?'right':'left');
+  document.querySelectorAll('.pbtn').forEach(function(b){b.classList.toggle('active',parseInt(b.dataset.p)===p)});
+  updateDirSel();
+}
+
+function setDir(d){
+  curDir=d;
+  document.querySelectorAll('.dir-btn').forEach(function(b){b.classList.toggle('sel',b.dataset.d===d)});
+}
+
+function updateDirSel(){
+  var ds=document.getElementById('dir-sel');
+  if (curUI>=0 && UNITS[curUI] && UNITS[curUI].id==='elephant_warrior') {
+    ds.classList.add('visible');
+    document.querySelectorAll('.dir-btn').forEach(function(b){b.classList.toggle('sel',b.dataset.d===curDir)});
+  } else {
+    ds.classList.remove('visible');
+  }
+}
+
+function setOT(t){
+  curOT=t; curCT=-1; curUI=-1;
+  clrSel('.tbtn'); clrSel('.ubtn');
+  document.querySelectorAll('[data-ot]').forEach(function(b){b.classList.toggle('sel',b.dataset.ot===t)});
+  updOD(); updateDirSel();
+}
+
+function updOD(){
+  var d=document.getElementById('od');
+  if(!curOT){d.innerHTML='<span>选择一个目标类型</span>';return}
+  if(curOT==='move_to')d.innerHTML='点击地图放置目标点';
+  else if(curOT==='attack')d.innerHTML='点击放置攻击目标 <label>HP:</label><input id="ohp" type="number" value="10" min="1" style="width:50px">';
+  else if(curOT==='defeat_all')d.innerHTML='消灭所有敌人（无需放置）';
+  else if(curOT==='survive')d.innerHTML='存活 <input id="oturns" type="number" value="10" min="1" style="width:50px"> 回合';
+}
+
+function newMap(){
+  var w=parseInt(document.getElementById('mw').value), h=parseInt(document.getElementById('mh').value);
+  var src=document.getElementById('map-src').value;
+  var pm=createMapFromSource(src,w,h);
+  var map={name:pm.name, w:w, h:h, cells:pm.cells, units:[], objs:[]};
+  maps.push(map); curIdx=maps.length-1; swMap(curIdx);
+}
+
+function swMap(i){
+  if(i<0||i>=maps.length)return;
+  curIdx=i; undoStack=[];
+  var m=maps[i];
+  document.getElementById('mw').value=m.w; document.getElementById('mh').value=m.h;
+  renderAll(); updMapList();
+}
+
+function updMapList(){
+  var c=document.getElementById('maplist'); c.innerHTML='';
+  maps.forEach(function(m,i){
+    var d=document.createElement('div');
+    d.className='mitem'+(i===curIdx?' active':'');
+    d.innerHTML='<span class="name">'+m.name+'</span><span class="sz">'+m.w+'x'+m.h+'</span>';
+    var db=document.createElement('div'); db.className='del'; db.textContent='x';
+    db.onclick=function(e){e.stopPropagation();
+      maps.splice(i,1);
+      if(curIdx>=maps.length)curIdx=maps.length-1;
+      if(curIdx>=0)swMap(curIdx);else{curIdx=-1;document.getElementById('mm').innerHTML='';updMapList()}
+    };
+    d.appendChild(db);
+    d.onclick=function(){curIdx=i;swMap(i)};
+    c.appendChild(d);
+  });
+}
+
+function saveMap(){
+  if(curIdx<0)return;
+  var m=maps[curIdx], n=prompt('地图名称:',m.name);
+  if(!n)return; m.name=n; updMapList();
+  alert('已保存至缓存！共 '+maps.length+' 张地图');
+}
+
+function resizeMap(){
+  if(curIdx<0)return;
+  var m=maps[curIdx], nw=parseInt(document.getElementById('mw').value), nh=parseInt(document.getElementById('mh').value);
+  var nc=[];
+  for(var r=0;r<nh;r++){
+    nc[r]=[];
+    for(var c=0;c<nw;c++){
+      nc[r][c]=m.cells[r]&&m.cells[r][c]?JSON.parse(JSON.stringify(m.cells[r][c])):{terrainType:'plains',height:0};
+    }
+  }
+  m.w=nw; m.h=nh; m.cells=nc;
+  m.units=m.units.filter(function(u){return u.row<nh&&u.col<nw});
+  m.objs=m.objs.filter(function(o){return o.row<nh&&o.col<nw});
+  undoStack=[]; swMap(curIdx);
+}
+
+function clearMap(){
+  if(curIdx<0||!confirm('确定清空？'))return;
+  var m=maps[curIdx]; pushUndo(m);
+  for(var r=0;r<m.h;r++)for(var c=0;c<m.w;c++)m.cells[r][c]={terrainType:'plains',height:0};
+  m.units=[]; m.objs=[]; renderAll();
+}
+
+// ─── 视图变换 ───
+function upT(){
+  var m=document.getElementById('mm');
+  if(m)m.style.transform='translate('+CT.x+'px,'+CT.y+'px) scale('+CT.s+')';
+}
+
+function onWheel(e){
+  e.preventDefault();
+  var v=e.currentTarget, rect=v.getBoundingClientRect(), mx=e.clientX-rect.left, my=e.clientY-rect.top;
+  var z=Math.exp((e.deltaY>0?-1:1)*0.1);
+  CT.x-=(mx-CT.x)*(z-1); CT.y-=(my-CT.y)*(z-1);
+  CT.s=Math.max(0.3,Math.min(3,CT.s*z)); upT();
+}
+
+// ─── 统一渲染（地形 + 单位 + 目标共存于同一张地图） ───
+function renderAll(){
+  if(curIdx<0)return;
+  var m=maps[curIdx], map=document.getElementById('mm');
+  map.innerHTML=''; var mid=Math.floor(m.w/2);
+
+  // 1) 地形格子
+  for(var r=0;r<m.h;r++){
+    for(var c=0;c<m.w;c++){
+      (function(rr,cc){
+        var cd=m.cells[rr][cc], ct=CELL_TYPES.find(function(x){return x.t===cd.terrainType&&x.h===cd.height});
+        var el=document.createElement('div');
+        el.className='cell';
+        el.style.cssText='left:'+(cc*GP)+'px;top:'+(rr*GP)+'px;background:'+(ct?ct.c:'#388E3C');
+        el.dr=rr; el.dc=cc;
+        // ── 交互：根据当前选中模式决定行为 ──
+        el.addEventListener('mousedown',function(e){
+          if(e.ctrlKey)return; // Ctrl+点击仅用于平移，不放置/绘制任何东西
+          if(e.button===2){e.preventDefault();onRightClick(rr,cc);return}
+          if(curCT>=0){isD=true;pTAt(rr,cc,this)}           // 地形绘制（支持拖拽涂抹）
+          else if(curUI>=0){putAt(rr,cc)}                    // 单位放置（单击一个）
+          else if(curOT&&curOT!=='defeat_all'&&curOT!=='survive'){poAt(rr,cc)} // 目标放置
+        });
+        el.addEventListener('mouseenter',function(e){
+          if(isD&&curCT>=0)pTAt(rr,cc,this); // 只有地形模式支持拖拽涂抹
+        });
+        el.addEventListener('mouseover',function(e){
+          var h=cd.height;
+          if(cd.terrainType==='water')h=getWaterActualHeight(m.cells,rr,cc,m.w,m.h);
+          var gold=m.units.reduce(function(s,u){var du=UNITS.find(function(x){return x.id===u.type});return s+(du?du.g:0)},0);
+          document.getElementById('info').textContent='['+rr+','+cc+'] h='+h+' | 单位:'+m.units.length+' 金币'+gold;
+        });
+        el.addEventListener('mouseout',function(e){
+          var gold=m.units.reduce(function(s,u){var du=UNITS.find(function(x){return x.id===u.type});return s+(du?du.g:0)},0);
+          document.getElementById('info').textContent=m.w+'x'+m.h+' | '+m.name+' | 单位:'+m.units.length+' 金币'+gold;
+        });
+        map.appendChild(el);
+      })(r,c);
+    }
+  }
+
+  // 2) 单位标记（圆形）
+  for(var i=0;i<m.units.length;i++){
+    var u=m.units[i], du=UNITS.find(function(x){return x.id===u.type});
+    if(!du)continue;
+    var uel=document.createElement('div');
+    uel.className='unit-el unit-p'+u.player;
+    uel.style.cssText='left:'+(u.col*GP+1)+'px;top:'+(u.row*GP+1)+'px;width:'+(GP-2)+'px;height:'+(GP-2)+'px';
+    uel.textContent=du.s; map.appendChild(uel);
+  }
+
+  // 3) 目标标记
+  for(var i=0;i<m.objs.length;i++){
+    var o=m.objs[i], oel=document.createElement('div');
+    oel.className='obj-el';
+    oel.style.cssText='left:'+(o.col*GP)+'px;top:'+(o.row*GP)+'px;border:3px solid '+(o.player===1?'#3b82f6':'#ef4444');
+    if(o.type==='move_to'){oel.style.background='rgba(34,197,94,.85)';oel.textContent='目'}
+    else if(o.type==='attack'){oel.style.background='rgba(239,68,68,.85)';oel.textContent='攻'}
+    map.appendChild(oel);
+  }
+
+  // 4) 中线
+  if(m.w>2){addDivider(map,mid,m.h*GP)}
+
+  // 5) 信息栏
+  var gold=m.units.reduce(function(s,u){var du=UNITS.find(function(x){return x.id===u.type});return s+(du?du.g:0)},0);
+  document.getElementById('info').textContent=m.w+'x'+m.h+' | '+m.name+' | 单位:'+m.units.length+' 金币'+gold;
+  upT();
+}
+
+function onRightClick(r,c){
+  // 右键：优先删除单位，其次删除目标
+  var found=rmuAt(r,c);
+  if(!found)rmoAt(r,c);
+}
+
+function pTAt(r,c,el){
+  var m=maps[curIdx];
+  if(!m||!m.cells[r]||!m.cells[r][c])return;
+  var ct=CELL_TYPES[curCT];
+  if(m.cells[r][c].terrainType!==ct.t||m.cells[r][c].height!==ct.h)pushUndo(m);
+  m.cells[r][c]={terrainType:ct.t, height:ct.h};
+  if(el)el.style.background=ct.c;
+}
+
+function putAt(r,c){
+  var m=maps[curIdx], d=UNITS[curUI];
+  if(!m||!d)return;
+  var occ=getOccupiedCells(d.id,r,c,curDir);
+  for(var i=0;i<occ.length;i++){
+    if(occ[i].row<0||occ[i].row>=m.h||occ[i].col<0||occ[i].col>=m.w)return;
+  }
+  var mid=Math.floor(m.w/2);
+  if(curP===1&&c>=mid)return;
+  if(curP===2&&c<mid)return;
+  pushUndo(m);
+  for(var i=m.units.length-1;i>=0;i--){
+    var eu=m.units[i], eOcc=getOccupiedCells(eu.type,eu.row,eu.col,eu.direction);
+    var overlap=occ.some(function(nc){return eOcc.some(function(ec){return ec.row===nc.row&&ec.col===nc.col})});
+    if(overlap)m.units.splice(i,1);
+  }
+  m.units.push({type:d.id, player:curP, row:r, col:c, direction:curDir});
+  renderAll();
+}
+
+function rmuAt(r,c){
+  var m=maps[curIdx]; if(!m)return false;
+  var found=-1;
+  for(var i=m.units.length-1;i>=0;i--){
+    var u=m.units[i], occ=getOccupiedCells(u.type,u.row,u.col,u.direction);
+    if(occ.some(function(oc){return oc.row===r&&oc.col===c})){found=i;break;}
+  }
+  if(found>=0){pushUndo(m);m.units.splice(found,1);renderAll();return true}
+  return false;
+}
+
+function poAt(r,c){
+  var m=maps[curIdx]; if(!m)return;
+  var o={type:curOT, row:r, col:c, player:curP};
+  if(curOT==='attack'){var hp=document.getElementById('ohp');if(hp)o.hp=parseInt(hp.value)||10}
+  if(curOT==='survive'){var tu=document.getElementById('oturns');if(tu)o.turns=parseInt(tu.value)||10}
+  var idx=m.objs.findIndex(function(x){return x.row===r&&x.col===c});
+  if(idx>=0)m.objs.splice(idx,1);
+  m.objs.push(o); renderAll();
+}
+
+function rmoAt(r,c){
+  var m=maps[curIdx]; if(!m)return false;
+  var idx=m.objs.findIndex(function(x){return x.row===r&&x.col===c});
+  if(idx>=0){m.objs.splice(idx,1);renderAll();return true}
+  return false;
+}
+
+function addDivider(map, mid, hPx){
+  var d=document.createElement('div'); d.className='divider';
+  d.style.cssText='position:absolute;top:0;left:'+(mid*GP-1)+'px;width:3px;height:'+hPx+'px;background:repeating-linear-gradient(to bottom,rgba(255,200,50,.7) 0,rgba(255,200,50,.7) 8px,transparent 8px,transparent 16px);pointer-events:none;z-index:5';
+  map.appendChild(d);
+}
+
+// ─── 导出 ───
+function buildCompact(mapObj) {
+  var m=mapObj, g;
+  try{g=encG(m.cells,m.w,m.h)}catch(e){g='d'+(m.w*m.h)}
+  var data={_v:'3.0', type:'map_editor_save', n:m.name||'map', w:m.w, h:m.h, g:g};
+  if(m.units&&m.units.length>0) data.u=m.units.map(function(u){return {t:u.type,p:u.player,r:u.row,c:u.col,d:u.direction||((u.player===1)?'right':'left')}});
+  if(m.objs&&m.objs.length>0) data.o=m.objs;
+  return data;
+}
+
+function downloadJSON(){
+  if(curIdx<0)return;
+  var m=maps[curIdx], data=buildCompact(m);
+  var blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
+  var url=URL.createObjectURL(blob), a=document.createElement('a');
+  a.href=url; a.download=(m.name||'map')+'.json';
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  setTimeout(function(){URL.revokeObjectURL(url)},1000);
+}
+
+function exportZip(){
+  if(maps.length===0){alert('没有地图可导出');return}
+  if(typeof JSZip==='undefined'||!JSZip){downloadJSON();return}
+  try{
+    var zip=new JSZip(), folder=zip.folder('maps');
+    for(var i=0;i<maps.length;i++){
+      var m=maps[i], data=buildCompact(m);
+      folder.file((m.name||'map_'+i)+'.json',JSON.stringify(data,null,2));
+    }
+    zip.generateAsync({type:'blob'}).then(function(blob){
+      var url=URL.createObjectURL(blob), a=document.createElement('a');
+      a.href=url; a.download='maps_dataset.zip';
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      setTimeout(function(){URL.revokeObjectURL(url)},1000);
+      alert('导出成功！共 '+maps.length+' 张地图');
+    }).catch(function(e){downloadJSON()});
+  }catch(e){downloadJSON()}
+}
+
+function openMap(){
+  document.getElementById('file-input').click();
+}
+
+function loadFile(evt){
+  var file=evt.target.files[0];
+  if(!file)return;
+  var reader=new FileReader();
+  reader.onload=function(e){
+    try{
+      var data=JSON.parse(e.target.result);
+      if(data.type!=='map_editor_save'){alert('无效的地图文件');return}
+      var w=data.w||50,h=data.h||30;
+      var cells;
+      if(data.g){cells=decG(data.g,data.w||w,data.h||h)}else{
+        cells=[];for(var r=0;r<h;r++){cells[r]=[];for(var c=0;c<w;c++)cells[r][c]={terrainType:'plains',height:0}}
+      }
+      // 如果尺寸与文件声明不同则裁剪/填充
+      if(cells.length!==h||(cells[0]&&cells[0].length!==w)){
+        var nc=[];for(var r=0;r<h;r++){nc[r]=[];for(var c=0;c<w;c++)nc[r][c]=cells[r]&&cells[r][c]?JSON.parse(JSON.stringify(cells[r][c])):{terrainType:'plains',height:0}}
+        cells=nc;
+      }
+      var units=[];
+      if(data.u&&data.u.length>0){
+        for(var i=0;i<data.u.length;i++){
+          var u=data.u[i];
+          units.push({type:u.t||u.type,player:u.p||u.player,row:u.r||u.row,col:u.c||u.col,direction:u.d||u.direction||(u.p===1?'right':'left')});
+        }
+      }
+      var objs=[];
+      if(data.o&&data.o.length>0){for(var i=0;i<data.o.length;i++){var o=data.o[i];objs.push({type:o.t||o.type||o.ot,row:o.r!=null?o.r:o.row,col:o.c!=null?o.c:o.col,player:o.p!=null?o.p:o.player})}}
+      var map={name:data.n||data.name||'加载的地图',w:w,h:h,cells:cells,units:units,objs:objs};
+      maps.push(map);curIdx=maps.length-1;undoStack=[];
+      swMap(curIdx);
+    }catch(err){alert('读取文件失败: '+err.message)}
+  };
+  reader.readAsText(file);
+  evt.target.value='';
+}
+
+// ─── 随机地图生成器 ───
+var MapGen = {
+  GCT: [
+    {t:'water',   h:-2, n:'深水', c:'#1565C0'},
+    {t:'water',   h:-1, n:'浅水', c:'#42A5F5'},
+    {t:'plains',  h:-1, n:'低地', c:'#2E7D32'},
+    {t:'plains',  h:0,  n:'平原', c:'#388E3C'},
+    {t:'plains',  h:1,  n:'高地', c:'#43A047'},
+    {t:'plains',  h:2,  n:'丘陵', c:'#4CAF50'},
+    {t:'mountain',h:1,  n:'低山', c:'#424242'},
+    {t:'mountain',h:2,  n:'中山', c:'#616161'},
+    {t:'mountain',h:3,  n:'高山', c:'#757575'}
+  ],
+  rng:null, W:50, H:30,
+  sr:function(s){var rng=this;return function(){s=(s*9301+49297)%233280;return s/233280}},
+  generate:function(seed,w,h){
+    this.W=w;this.H=h;
+    if(!seed||isNaN(seed))seed=Math.floor(Math.random()*100000);
+    this.rng=this.sr(seed);
+    var tm=[];for(var y=0;y<h;y++){tm[y]=[];for(var x=0;x<w;x++)tm[y][x]=null}
+    this.mountains(tm);this.smallPlateaus(tm);this.fillEmpty(tm);
+    this.bigPlateaus(tm);this.connect(tm);this.midMountains(tm);
+    this.lowlands(tm);var rv=this.rivers(tm);this.lakes(tm);
+    var md=this.toMapData(tm,rv.rm,rv.rd);
+    this.normWater(md);this.ensureAccess(md);
+    return {seed:seed, mapData:md};
+  },
+  mountains:function(tm){
+    var nr=3+Math.floor(this.rng()*3);
+    for(var ri=0;ri<nr;ri++){
+      var sx=Math.floor(this.rng()*this.W),sy=Math.floor(this.rng()*this.H);
+      var ang=this.rng()*Math.PI,len=12+Math.floor(this.rng()*20),wid=1+Math.floor(this.rng()*2);
+      var x=sx,y=sy,ca=ang,gc=0,ig=false,gl=0;
+      for(var st=0;st<len;st++){
+        if(x<0||x>=this.W||y<0||y>=this.H)break;
+        if(!ig){
+          for(var wy=-wid;wy<=wid;wy++)for(var wx=-wid;wx<=wid;wx++){
+            var tx=Math.floor(x+wx),ty=Math.floor(y+wy);
+            if(tx<0||tx>=this.W||ty<0||ty>=this.H)continue;
+            var df=Math.sqrt(wx*wx+wy*wy);if(df>wid)continue;
+            var fv=1-df/(wid+1)+(this.rng()-0.5)*0.3;
+            if(fv>0.7){if(!tm[ty][tx]||tm[ty][tx].h<3)tm[ty][tx]=this.GCT[8]}
+            else if(fv>0.4){if(!tm[ty][tx]||tm[ty][tx].h<2)tm[ty][tx]=this.GCT[7]}
+            else if(fv>0.1){if(!tm[ty][tx]||tm[ty][tx].h<1)tm[ty][tx]=this.GCT[6]}
+          }
+          if(this.rng()<0.12){
+            var ba=ca+(this.rng()-0.5)*Math.PI*0.8,bl=4+Math.floor(this.rng()*8);
+            var bx=x,by=y,ba2=ba;
+            for(var bs=0;bs<bl;bs++){
+              var btx=Math.floor(bx),bty=Math.floor(by);
+              if(btx<0||btx>=this.W||bty<0||bty>=this.H)break;
+              if(!tm[bty][btx]||tm[bty][btx].h<2)tm[bty][btx]=this.rng()>0.5?this.GCT[7]:this.GCT[6];
+              ba2+=(this.rng()-0.5)*0.4;bx+=Math.cos(ba2);by+=Math.sin(ba2);
+            }
+          }
+          gc++;if(gc>5&&this.rng()<0.15){ig=true;gl=2+Math.floor(this.rng()*3);gc=0}
+        }else{gl--;if(gl<=0)ig=false}
+        ca+=(this.rng()-0.5)*0.5;x+=Math.cos(ca)*1.5;y+=Math.sin(ca)*1.5;
+      }
+    }
+  },
+  organicPlateau:function(tm,cx,cy,br,rw){
+    var np=8,pert=[];
+    for(var i=0;i<np;i++)pert[i]=Math.max(1,br*(0.55+this.rng()*0.5));
+    var mr=Math.ceil(br*1.5)+rw,cells=[];
+    for(var dy=-mr;dy<=mr;dy++)for(var dx=-mr;dx<=mr;dx++){
+      var x=cx+dx,y=cy+dy;
+      if(x<0||x>=this.W||y<0||y>=this.H)continue;
+      var ang=Math.atan2(dy,dx);
+      var fa=(((ang%(2*Math.PI))+2*Math.PI)%(2*Math.PI))/(2*Math.PI)*np;
+      var fi=Math.floor(fa)%np,t=fa-Math.floor(fa),nx=(fi+1)%np;
+      var md=pert[fi]*(1-t)+pert[nx]*t,dist=Math.sqrt(dx*dx+dy*dy);
+      if(dist<=md+rw)cells.push({x:x,y:y,ir:dist>md});
+    }
+    if(cells.length<5)return;
+    for(var i=0;i<cells.length;i++){
+      var c=cells[i];
+      if(c.ir)tm[c.y][c.x]=this.rng()<0.5?this.GCT[7]:this.GCT[6];
+      else tm[c.y][c.x]=this.rng()<0.3?this.GCT[5]:this.GCT[4];
+    }
+  },
+  smallPlateaus:function(tm){
+    var np=8+Math.floor(this.rng()*5);
+    for(var p=0;p<np;p++){
+      var cx=Math.floor(this.rng()*this.W),cy=Math.floor(this.rng()*this.H);
+      var rad=2+Math.floor(this.rng()*3);
+      this.organicPlateau(tm,cx,cy,rad,1);
+    }
+  },
+  bigPlateaus:function(tm){
+    var np=1+Math.floor(this.rng()*2);
+    for(var p=0;p<np;p++){
+      var cx=Math.floor(this.rng()*this.W*0.6+this.W*0.2);
+      var cy=Math.floor(this.rng()*this.H*0.4+this.H*0.1);
+      var rad=4+Math.floor(this.rng()*5);
+      this.organicPlateau(tm,cx,cy,rad,1+Math.floor(this.rng()*1));
+    }
+  },
+  fillEmpty:function(tm){for(var y=0;y<this.H;y++)for(var x=0;x<this.W;x++)if(!tm[y][x])tm[y][x]=this.GCT[3]},
+  findRegions:function(tm){
+    var vis=[];for(var y=0;y<this.H;y++){vis[y]=[];for(var x=0;x<this.W;x++)vis[y][x]=false}
+    var regs=[];
+    for(var y=0;y<this.H;y++)for(var x=0;x<this.W;x++){
+      if(vis[y][x]||tm[y][x].t==='mountain')continue;
+      var reg=[],q=[{x:x,y:y}];vis[y][x]=true;
+      while(q.length>0){
+        var cu=q.shift();reg.push(cu);
+        var ns=[{x:cu.x-1,y:cu.y},{x:cu.x+1,y:cu.y},{x:cu.x,y:cu.y-1},{x:cu.x,y:cu.y+1}];
+        for(var n=0;n<ns.length;n++){
+          var nn=ns[n];
+          if(nn.x<0||nn.x>=this.W||nn.y<0||nn.y>=this.H)continue;
+          if(vis[nn.y][nn.x]||tm[nn.y][nn.x].t==='mountain')continue;
+          vis[nn.y][nn.x]=true;q.push(nn);
+        }
+      }
+      if(reg.length>0)regs.push(reg);
+    }
+    return regs;
+  },
+  mkPassage:function(tm,r1,r2){
+    var md=Infinity,bp=null,ss=Math.min(50,r1.length,r2.length);
+    var s1=r1.slice(0,ss),s2=r2.slice(0,ss);
+    for(var i=0;i<s1.length;i++)for(var j=0;j<s2.length;j++){
+      var d=Math.abs(s1[i].x-s2[j].x)+Math.abs(s1[i].y-s2[j].y);
+      if(d<md){md=d;bp={p1:s1[i],p2:s2[j]}}
+    }
+    if(!bp)return;
+    var x=bp.p1.x,y=bp.p1.y,tx=bp.p2.x,ty=bp.p2.y;
+    while(x!==tx||y!==ty){
+      if(tm[y][x].t==='mountain')tm[y][x]=this.GCT[3];
+      var dx=tx-x,dy=ty-y,mx=dx!==0&&(dy===0||this.rng()<0.5+(Math.abs(dx)/(Math.abs(dx)+Math.abs(dy))-0.5));
+      if(mx&&dx!==0)x+=dx>0?1:-1;else if(dy!==0)y+=dy>0?1:-1;
+    }
+    if(tm[ty]&&tm[ty][tx]&&tm[ty][tx].t==='mountain')tm[ty][tx]=this.GCT[3];
+  },
+  connect:function(tm){
+    var regs=this.findRegions(tm),mi=10;
+    while(regs.length>1&&mi>0){
+      regs.sort(function(a,b){return b.length-a.length});
+      for(var i=1;i<regs.length;i++)this.mkPassage(tm,regs[0],regs[i]);
+      regs=this.findRegions(tm);mi--;
+    }
+  },
+  midMountains:function(tm){
+    var ms=Math.floor(this.W*0.35),me=Math.floor(this.W*0.65);
+    for(var col=ms;col<me;col++){
+      var hm=false;
+      for(var row=0;row<this.H;row++){if(tm[row][col]&&tm[row][col].t==='mountain'){hm=true;break}}
+      if(!hm){
+        var sr=Math.floor(this.H*0.2+this.rng()*this.H*0.6),len=5+Math.floor(this.rng()*10),row=sr;
+        for(var st=0;st<len;st++){
+          if(row<0||row>=this.H)break;
+          var mt=this.rng()>0.5?this.GCT[7]:this.GCT[6];tm[row][col]=mt;
+          if(this.rng()<0.3&&col>0)tm[row][col-1]=mt;
+          if(this.rng()<0.3&&col<this.W-1)tm[row][col+1]=mt;
+          row+=this.rng()>0.5?1:-1;if(this.rng()<0.3)row+=this.rng()>0.5?1:-1;
+        }
+      }
+    }
+  },
+  lowlands:function(tm){
+    var nl=5+Math.floor(this.rng()*5);
+    for(var i=0;i<nl;i++){
+      var cx=Math.floor(this.rng()*this.W),cy=Math.floor(this.rng()*this.H),rad=3+Math.floor(this.rng()*4);
+      for(var dy=-rad;dy<=rad;dy++)for(var dx=-rad;dx<=rad;dx++){
+        var nx=cx+dx,ny=cy+dy;
+        if(nx<0||nx>=this.W||ny<0||ny>=this.H)continue;
+        var dist=Math.sqrt(dx*dx+dy*dy);if(dist>rad)continue;
+        var fv=1-dist/rad;
+        if(fv>0.5&&tm[ny][nx].t==='plains'&&tm[ny][nx].h<=0)tm[ny][nx]=this.GCT[2];
+      }
+    }
+  },
+  rivers:function(tm){
+    var rm=[];for(var y=0;y<this.H;y++){rm[y]=[];for(var x=0;x<this.W;x++)rm[y][x]=false}
+    var rd=[];for(var y=0;y<this.H;y++){rd[y]=[];for(var x=0;x<this.W;x++)rd[y][x]=0}
+    var nc=2+Math.floor(this.rng()*4);
+    for(var ri=0;ri<nc;ri++){
+      var sx=-1,sy=-1;
+      for(var a=0;a<100;a++){
+        var ax=Math.floor(this.rng()*this.W),ay=Math.floor(this.rng()*(this.H/2));
+        if(tm[ay][ax].t==='mountain'||(tm[ay][ax].t==='plains'&&tm[ay][ax].h>=1)){sx=ax;sy=ay;break}
+      }
+      if(sx<0)continue;
+      var x=sx,y=sy,ld=0,dep=1;
+      for(var st=0;st<100;st++){
+        if(x<0||x>=this.W||y<0||y>=this.H)break;
+        if(rm[y][x]){rd[y][x]++;dep=Math.max(dep,rd[y][x]+1)}else{rm[y][x]=true;rd[y][x]=dep}
+        if(y>this.H/2)dep=Math.max(dep,2);
+        if(tm[y][x].t==='plains'&&tm[y][x].h<=0&&st>10){
+          if(x>0){rm[y][x-1]=true;rd[y][x-1]=Math.max(rd[y][x-1]||1,dep)}
+          if(x<this.W-1){rm[y][x+1]=true;rd[y][x+1]=Math.max(rd[y][x+1]||1,dep)}
+          break;
+        }
+        var dirs=[{dx:0,dy:1},{dx:-1,dy:1},{dx:1,dy:1},{dx:-1,dy:0},{dx:1,dy:0}];
+        var bd=dirs[0],bs=-1;
+        for(var d=0;d<dirs.length;d++){
+          var nx=x+dirs[d].dx,ny=y+dirs[d].dy;
+          if(nx<0||nx>=this.W||ny<0||ny>=this.H)continue;
+          var cell=tm[ny][nx],sc=0;
+          if(cell.t==='plains')sc+=2;if(cell.t==='mountain')sc+=1;
+          sc+=(2-cell.h)*0.5;if(d===ld)sc+=0.5;
+          if(sc>bs){bs=sc;bd=dirs[d]}
+        }
+        ld=dirs.findIndex(function(dd){return dd.dx===bd.dx&&dd.dy===bd.dy});
+        x+=bd.dx;y+=bd.dy;
+      }
+    }
+    return {rm:rm,rd:rd};
+  },
+  lakes:function(tm){
+    var nl=1+Math.floor(this.rng()*3);
+    for(var l=0;l<nl;l++){
+      var lx=-1,ly=-1;
+      for(var a=0;a<50;a++){
+        var ax=Math.floor(this.rng()*this.W),ay=Math.floor(this.H/2+this.rng()*(this.H/2));
+        if(tm[ay][ax].t==='plains'&&tm[ay][ax].h<=0){lx=ax;ly=ay;break}
+      }
+      if(lx<0)continue;
+      var lr=2+Math.floor(this.rng()*3);
+      for(var dy=-lr;dy<=lr;dy++)for(var dx=-lr;dx<=lr;dx++){
+        var nx=lx+dx,ny=ly+dy;
+        if(nx<0||nx>=this.W||ny<0||ny>=this.H)continue;
+        if(Math.sqrt(dx*dx+dy*dy)<=lr)tm[ny][nx]=this.GCT[0];
+      }
+    }
+  },
+  toMapData:function(tm,rm,rd){
+    var md=[];for(var y=0;y<this.H;y++){md[y]=[];for(var x=0;x<this.W;x++){
+      var ct=tm[y][x],ir=rm&&rm[y]&&rm[y][x],dep=rd&&rd[y]?rd[y][x]:0;
+      var tn,ht;
+      if(ir){tn='water';ht=dep>=2?-2:-1}else{tn=ct.t;ht=ct.h}
+      md[y][x]={terrainType:tn,height:ht,states:[]};
+    }}
+    return md;
+  },
+  normWater:function(md){
+    for(var y=0;y<this.H;y++)for(var x=0;x<this.W;x++){
+      var c=md[y][x];if(c.terrainType!=='water')continue;
+      var rh=this.findRefH(md,x,y),ah=rh+c.height;
+      if(ah>rh)c.height=-1;if(ah<rh-2)c.height=-2;
+    }
+  },
+  findRefH:function(md,wx,wy){
+    var vis={},q=[{x:wx,y:wy,dist:0}];vis[wy+','+wx]=true;var lc=[];var hd=0;
+    while(hd<q.length){
+      var cu=q[hd++],ds=[{x:0,y:-1},{x:0,y:1},{x:-1,y:0},{x:1,y:0}];
+      for(var d=0;d<ds.length;d++){
+        var nx=cu.x+ds[d].x,ny=cu.y+ds[d].y,key=ny+','+nx;
+        if(nx<0||nx>=this.W||ny<0||ny>=this.H)continue;
+        if(vis[key])continue;vis[key]=true;
+        var nd=cu.dist+1,cell=md[ny][nx];
+        if(cell.terrainType!=='water')lc.push({height:cell.height,dist:nd});
+        q.push({x:nx,y:ny,dist:nd});
+      }
+    }
+    if(lc.length===0)return 0;
+    var md2=Infinity;for(var i=0;i<lc.length;i++)if(lc[i].dist<md2)md2=lc[i].dist;
+    var bw=Math.floor(md2/2)+1,mxd=md2+bw-1;
+    var hc={};for(var i=0;i<lc.length;i++){var l=lc[i];if(l.dist>=md2&&l.dist<=mxd){var h=l.height;hc[h]=(hc[h]||0)+1}}
+    var bh=0,bc=0;for(var h in hc)if(hc[h]>bc){bc=hc[h];bh=parseInt(h)}
+    return bc>0?bh:0;
+  },
+  ensureAccess:function(md){
+    for(var y=0;y<this.H;y++)for(var x=0;x<this.W;x++){
+      var c=md[y][x];if(c.terrainType!=='water'||c.height>-1)continue;
+      var ns=[{nx:x-1,ny:y},{nx:x+1,ny:y},{nx:x,ny:y-1},{nx:x,ny:y+1}];
+      var h0=false;
+      for(var n=0;n<ns.length;n++){
+        var nn=ns[n];
+        if(nn.nx<0||nn.nx>=this.W||nn.ny<0||nn.ny>=this.H)continue;
+        var nb=md[nn.ny][nn.nx];
+        if(nb.terrainType!=='water'&&nb.height===0){h0=true;break}
+      }
+      if(!h0)for(var n=0;n<ns.length;n++){
+        var nn=ns[n];
+        if(nn.nx<0||nn.nx>=this.W||nn.ny<0||nn.ny>=this.H)continue;
+        var nb=md[nn.ny][nn.nx];
+        if(nb.terrainType!=='water'){md[nn.ny][nn.nx]={terrainType:'plains',height:0,states:[]};break}
+      }
+    }
+  }
+};
+
+function generateRandomMap(){
+  var w=parseInt(document.getElementById('mw').value),h=parseInt(document.getElementById('mh').value);
+  var seedVal=document.getElementById('seed-inp').value;
+  var seed=seedVal?parseInt(seedVal):Math.floor(Math.random()*100000);
+  document.getElementById('seed-inp').value=seed;
+  var result=MapGen.generate(seed,w,h);
+  var cells=result.mapData;
+  var map={name:'随机_'+seed,w:w,h:h,cells:cells,units:[],objs:[]};
+  maps.push(map);curIdx=maps.length-1;undoStack=[];
+  document.getElementById('mw').value=w;document.getElementById('mh').value=h;
+  renderAll();updMapList();
+}
+
+// ─── 启动 ───
+document.addEventListener('DOMContentLoaded',init);
+</script>
+</body>
+</html>

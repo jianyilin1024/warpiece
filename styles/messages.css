@@ -1,0 +1,29 @@
+/* 消息提示 */
+
+.message {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    background: rgba(26, 26, 46, 0.95);
+    color: white;
+    padding: 30px 50px;
+    border-radius: 20px;
+    font-size: 28px;
+    text-align: center;
+    z-index: 1000;
+    display: none;
+    box-shadow: 2px 2px 0px rgba(0, 0, 0, 0.5);
+    border: 2px solid rgba(255, 255, 255, 0.1);
+    animation: messageAppear 0.3s ease;
+}
+
+.message.show {
+    display: block;
+}
+
+/* 消息提示动画 */
+@keyframes messageAppear {
+    from { transform: translate(-50%, -50%) scale(0.8); opacity: 0; }
+    to { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+}

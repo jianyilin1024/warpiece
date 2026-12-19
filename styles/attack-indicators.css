@@ -1,0 +1,174 @@
+/* 攻击指示器样式 */
+
+/* 攻击框样式 */
+.attack-box {
+    position: absolute;
+    border: 3px solid #ff0000;
+    background-color: rgba(255, 0, 0, 0.2);
+    z-index: 5;
+    pointer-events: none;
+}
+
+.attack-box.player1 {
+    border: 3px solid var(--primary-red);
+    background-color: rgba(239, 68, 68, 0.25);
+}
+
+.attack-box.player2 {
+    border: 3px solid var(--primary-blue);
+    background-color: rgba(59, 130, 246, 0.25);
+}
+
+.attack-box.hidden {
+    display: none;
+}
+
+.attack-box.wedge {
+    border-style: dashed;
+    animation: wedgePixelPulse 1.5s infinite;
+}
+
+.attack-box.wedge.player1 {
+    border-color: var(--primary-red);
+    background-color: rgba(239, 68, 68, 0.35);
+}
+
+.attack-box.wedge.player2 {
+    border-color: var(--primary-blue);
+    background-color: rgba(59, 130, 246, 0.35);
+}
+
+.attack-box.hexagram-magic {
+    border: 4px double #9333ea;
+    background: linear-gradient(45deg, rgba(147, 51, 234, 0.1), rgba(147, 51, 234, 0.3));
+    border-radius: 4px;
+    animation: hexagramMagicPulse 2s infinite alternate;
+}
+
+.attack-box.hexagram-magic.player1 {
+    border: 4px double var(--primary-red);
+    background: linear-gradient(45deg, rgba(239, 68, 68, 0.1), rgba(239, 68, 68, 0.3));
+    box-shadow: 0 0 10px rgba(239, 68, 68, 0.5), inset 0 0 10px rgba(239, 68, 68, 0.2);
+}
+
+.attack-box.hexagram-magic.player2 {
+    border: 4px double var(--primary-blue);
+    background: linear-gradient(45deg, rgba(59, 130, 246, 0.1), rgba(59, 130, 246, 0.3));
+    box-shadow: 0 0 10px rgba(59, 130, 246, 0.5), inset 0 0 10px rgba(59, 130, 246, 0.2);
+}
+
+@keyframes wedgePixelPulse {
+    0%, 100% {
+        opacity: 0.6;
+        border-width: 3px;
+    }
+    50% {
+        opacity: 1;
+        border-width: 4px;
+    }
+}
+
+@keyframes hexagramMagicPulse {
+    0% {
+        opacity: 0.7;
+        box-shadow: 0 0 10px rgba(147, 51, 234, 0.5), inset 0 0 10px rgba(147, 51, 234, 0.2);
+    }
+    100% {
+        opacity: 1;
+        box-shadow: 0 0 20px rgba(147, 51, 234, 0.8), inset 0 0 20px rgba(147, 51, 234, 0.4);
+    }
+}
+
+@keyframes meteor-strike {
+    0% {
+        transform: scale(0.5);
+        opacity: 0;
+    }
+    30% {
+        transform: scale(1.5);
+        opacity: 1;
+    }
+    60% {
+        transform: scale(1.2);
+        opacity: 0.8;
+    }
+    100% {
+        transform: scale(1);
+        opacity: 0;
+    }
+}
+
+.attack-box.axe-warrior-attack {
+    border: 3px solid;
+    border-radius: 4px;
+    pointer-events: none;
+}
+
+.attack-box.axe-warrior-attack.can-attack.player1 {
+    border-color: #ef4444;
+    background: rgba(239, 68, 68, 0.2);
+    box-shadow: 0 0 8px rgba(239, 68, 68, 0.6);
+}
+
+.attack-box.axe-warrior-attack.can-attack.player2 {
+    border-color: #ef4444;
+    background: rgba(239, 68, 68, 0.2);
+    box-shadow: 0 0 8px rgba(239, 68, 68, 0.6);
+}
+
+.attack-box.axe-warrior-attack.cannot-attack {
+    border-color: #666;
+    background: rgba(100, 100, 100, 0.1);
+    opacity: 0.5;
+}
+
+/* 攻击指示器 - 统一样式 */
+.attack-indicator,
+.archer-attack-indicator,
+.crossbowman-attack-indicator,
+.cavalry-attack-indicator,
+.knight-attack-indicator,
+.mage-attack-indicator,
+.healer-attack-indicator,
+.strongman-attack-indicator,
+.sword-attack,
+.spear-attack {
+    position: absolute;
+    border: 2px solid red;
+    background-color: rgba(255, 0, 0, 0.3);
+    pointer-events: none;
+    z-index: 1;
+}
+
+/* 击杀效果 */
+.kill-effect {
+    animation: killPulse 0.5s ease-out forwards;
+}
+
+@keyframes killPulse {
+    0% {
+        transform: scale(0.5);
+        opacity: 0;
+    }
+    50% {
+        transform: scale(1.2);
+        opacity: 1;
+    }
+    100% {
+        transform: scale(1.5);
+        opacity: 0;
+    }
+}
+
+/* 治疗效果 */
+.heal-effect {
+    animation: healPulse 0.3s ease-out !important;
+}
+
+@keyframes healPulse {
+    0% { transform: scale(0.5); opacity: 0; }
+    50% { transform: scale(1.2); opacity: 1; }
+    100% { transform: scale(1); opacity: 0; }
+}
+
+/* 攻击指示器 canvas 层 - 位于网格与迷雾之间 */

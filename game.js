@@ -1,0 +1,1839 @@
+/** 玩家可感知的事件类型：命中/攻击类事件会进 BUG 快照的「最近操作」（伤害/死亡不单独算一步） */
+const PLAYER_OPERATION_EVENTS = new Set([
+    'attack', 'archer_attack', 'crossbowman_attack', 'healer_attack', 'mage_attack',
+    'ballista_attack', 'thrower_attack', 'hexagram', 'teleport', 'card_used'
+]);
+
+class WarPieceGame {
+    constructor() {
+        this.operationListeners = [];
+        this.skipModeSelection = false;
+        this.onlineBattle = null;
+        this.isOnlineMode = false;
+        this.onlinePlayerId = null;
+        this.onlineSync = null;
+        this.authorityMode = false;   // 在线对战：以服务端权威判定为准
+        this.aiSpeedMultiplier = 1;
+        this.aiAccelerated = false;
+        // BUG 速记用：最近的操作流水（玩家操作/攻击事件/出牌），只保留最近 20 条
+        this.recentOperations = [];
+        this.failedOperations = [];
+        this._operationSeq = 0;
+    }
+
+    /**
+     * 记录一条「玩家可感知的操作」，供 BUG 速记快照附带「前五次操作」。
+     * 只做摘要，不存对象引用（避免快照里出现循环结构）。
+     */
+    recordOperation(type, detail) {
+        try {
+            const entry = Object.assign({
+                seq: ++this._operationSeq,
+                at: new Date().toISOString(),
+                type: String(type || 'unknown'),
+                player: this.playerManager ? this.playerManager.currentPlayerId : null,
+                round: this.turnManager ? this.turnManager.roundNumber : null,
+                phase: this.isPreparationPhase ? 'preparation' : 'battle'
+            }, detail || {});
+            // 同一种操作在 400ms 内对同一格只记一次（攻击事件和 replay 记录可能成对出现）
+            const last = this.recentOperations[this.recentOperations.length - 1];
+            if (last && last.type === entry.type &&
+                last.row === entry.row && last.col === entry.col &&
+                Math.abs(Date.parse(entry.at) - Date.parse(last.at)) < 400) {
+                return;
+            }
+            this.recentOperations.push(entry);
+            if (this.recentOperations.length > 20) this.recentOperations.shift();
+        } catch (_) { /* 快照辅助信息，失败不影响游戏 */ }
+    }
+
+    /** 取最近 n 条操作（BUG 速记默认取 5 条） */
+    getRecentOperations(n) {
+        return (this.recentOperations || []).slice(-(Number(n) || 5));
+    }
+
+    /** 记录一次失败/被拒操作（BUG 快照要能看到“我尝试过什么但没成功”） */
+    recordFailedOperation(type, detail) {
+        try {
+            const d = detail || {};
+            let intent = null;
+            try { intent = d.intent ? JSON.parse(JSON.stringify(d.intent)) : null; } catch (_) { intent = null; }
+            this.failedOperations.push({
+                at: new Date().toISOString(),
+                type: String(type || 'FAILED').slice(0, 40),
+                code: d.code != null ? String(d.code).slice(0, 80) : null,
+                error: d.error != null ? String(d.error).slice(0, 300) : null,
+                message: d.message != null ? String(d.message).slice(0, 300) : null,
+                intentType: d.intentType != null ? String(d.intentType).slice(0, 40) : null,
+                intent
+            });
+            if (this.failedOperations.length > 20) this.failedOperations.shift();
+        } catch (_) { /* 快照辅助信息，失败不影响游戏 */ }
+    }
+
+    getRecentFailedOperations(n) {
+        return (this.failedOperations || []).slice(-(Number(n) || 5));
+    }
+
+    /** 把事件数据压成快照可读的小对象（不塞入整颗棋子对象） */
+    _summarizeEventData(data) {
+        const out = {};
+        if (!data || typeof data !== 'object') return out;
+        for (const key of ['targetRow', 'targetCol', 'row', 'col', 'centerRow', 'centerCol', 'attackingPlayer', 'attackType', 'cardId', 'index']) {
+            if (data[key] !== undefined) out[key] = data[key];
+        }
+        if (data.piece && typeof data.piece === 'object') {
+            out.piece = {
+                type: data.piece.type, player: data.piece.player,
+                row: data.piece.row, col: data.piece.col
+            };
+        }
+        if (Array.isArray(data.attackPositions)) out.attackCount = data.attackPositions.length;
+        if (Array.isArray(data.selectedPieces)) out.selectedCount = data.selectedPieces.length;
+        // 统一成 row/col 便于和「移动/攻击」操作放在一起看（目标坐标也保留原字段）
+        if (out.row === undefined && out.targetRow !== undefined) out.row = out.targetRow;
+        if (out.col === undefined && out.targetCol !== undefined) out.col = out.targetCol;
+        if (out.row === undefined && out.centerRow !== undefined) out.row = out.centerRow;
+        if (out.col === undefined && out.centerCol !== undefined) out.col = out.centerCol;
+        return out;
+    }
+    
+    updateLoadingProgress(text, progress) {
+        const loadingText = document.getElementById('loading-text');
+        const progressBar = document.getElementById('loading-progress-bar');
+        if (loadingText) loadingText.textContent = text;
+        if (progressBar) progressBar.style.width = progress + '%';
+    }
+    
+    hideLoadingScreen() {
+        const loadingScreen = document.getElementById('loading-screen');
+        const gameArea = document.getElementById('game-area');
+        if (loadingScreen) {
+            loadingScreen.classList.add('fade-out');
+            setTimeout(() => {
+                loadingScreen.style.display = 'none';
+            }, 500);
+        }
+        if (gameArea) {
+            gameArea.style.display = 'flex';
+        }
+    }
+    
+    async initialize() {
+        try {
+            this.resourceLoader = new ResourceLoader();
+            this.resourceLoader.setProgressCallback((text, progress) => {
+                this.updateLoadingProgress(text, progress);
+            });
+            
+            const resources = await this.resourceLoader.loadAll();
+            
+            this.updateLoadingProgress('正在初始化管理器...', 70);
+            this.managerLoader = new ManagerLoader(this);
+            this.managerLoader.loadAllManagers();
+            
+            this.nameManager.setNameList(resources.nameList);
+            
+            const urlParams = new URLSearchParams(window.location.search);
+            const loadFromFile = urlParams.get('loadFromFile');
+            const loadMapFromFile = urlParams.get('loadMapFromFile');
+
+            // 联机对局刷新页面时，sessionStorage 里的地图已被上一次加载消费掉：
+            // 按开局时记下的地图名回服务器再取一份，保证刷新后仍是同一张图
+            const isOnline = urlParams.get('online') === 'true' || sessionStorage.getItem('online_battle_active') === 'true';
+            if (isOnline && loadMapFromFile && !sessionStorage.getItem('load_map_data')) {
+                await this.restoreOnlineMap();
+            }
+
+            this.pendingMapData = null;
+            
+            if (loadFromFile) {
+                this.updateLoadingProgress('正在加载存档...', 85);
+                const saveDataJson = sessionStorage.getItem('load_save_data');
+                if (saveDataJson) {
+                    try {
+                        const saveData = this._decodeSaveData(saveDataJson);
+                        if (!saveData) throw new Error('存档格式无法识别（既不是紧凑存档也不是展开存档）');
+                        this.saveManager.applySaveData(saveData);
+                        this.loadedFromSave = true;
+                        sessionStorage.removeItem('load_save_data');
+                        this.skipModeSelection = true;
+                    } catch (e) {
+                        console.error('加载存档失败:', e);
+                        this.lastLoadError = e.message;
+                        this._failSaveLoad(e && e.message ? e.message : '读取存档失败');
+                        return;
+                    }
+                } else {
+                    console.warn('找不到存档数据');
+                    this.lastLoadError = '没有找到存档数据';
+                    this._failSaveLoad('没有找到待读取的存档数据（链接或缓存已失效），请重新选择存档');
+                    return;
+                }
+            } else if (loadMapFromFile) {
+                this.updateLoadingProgress('正在加载地图...', 85);
+                const mapDataJson = sessionStorage.getItem('load_map_data');
+                const mapMode = sessionStorage.getItem('load_map_mode');
+                if (mapDataJson) {
+                    try {
+                        const format = SaveCodec.detectFormat(mapDataJson);
+                        const mapData = SaveCodec.decode(mapDataJson, format);
+                        this.gridSizeX = mapData.width;
+                        this.gridSizeY = mapData.height;
+                        this.gridManager.setGridData(mapData.cells);
+                        this.pendingMapData = mapData;
+                        sessionStorage.removeItem('load_map_data');
+                        sessionStorage.removeItem('load_map_mode');
+                        
+                        if (mapMode === 'standard' || mapMode === 'deployment') {
+                            this.gameMode = mapMode;
+                            this.skipModeSelection = true;
+                        }
+                        if (mapData.units && mapData.units.length > 0) {
+                            this.gameMode = 'deployment';
+                            this.skipModeSelection = true;
+                        }
+                    } catch (e) {
+                        console.error('加载地图失败:', e);
+                    }
+                } else {
+                    console.warn('找不到地图数据');
+                }
+            }
+
+            const isOnlineMode = isOnline;
+            if (isOnlineMode) {
+                this.isOnlineMode = true;
+                this.onlinePlayerId = parseInt(sessionStorage.getItem('online_player_id') || '1');
+                // online_player_id / online_room_id 保留：刷新页面时 setupOnlineBattle 要用它们坐回原座位
+                sessionStorage.removeItem('online_battle_active');
+
+                this.setupOnlineBattle();
+            }
+            
+            // 读取游戏模式（热座/人机/在线/AI对战）
+            const gameMode = sessionStorage.getItem('game_mode');
+            const aiPlayer = sessionStorage.getItem('ai_player');
+            if (gameMode) {
+                console.log(`[Game] 游戏模式: ${gameMode}, AI玩家: ${aiPlayer || '无'}`);
+                this.gameModeType = gameMode;
+                if (gameMode === 'ai_vs_ai') {
+                    this.aiVersusAi = true;
+                    this.aiPlayerId = 0; // 两个都是 AI
+                } else if (aiPlayer) {
+                    this.aiPlayerId = parseInt(aiPlayer);
+                }
+            }
+
+            const gameStartMode = sessionStorage.getItem('game_start_mode');
+            if (gameStartMode === 'deployment') {
+                this.gameMode = 'deployment';
+                this.skipModeSelection = true;
+            }
+            sessionStorage.removeItem('game_start_mode');
+            
+            this.updateLoadingProgress('正在设置事件监听...', 95);
+            this.setupEventListeners();
+            this.setupSaveButton();
+            this.setupSurrenderButton();
+            
+            this.updateLoadingProgress('加载完成!', 100);
+            // 留一帧让“加载完成”画出来即可；原来等 300ms 是白等（线上慢网时更明显）
+            await new Promise(resolve => setTimeout(resolve, 60));
+            
+            this.hideLoadingScreen();
+            
+            if (this.skipModeSelection) {
+                const gameArea = document.getElementById('game-area');
+                if (gameArea) gameArea.style.display = 'flex';
+                const skipRenderGrid = this.pendingMapData !== null || this.loadedFromSave;
+                this.initializeGame(skipRenderGrid);
+            } else {
+                this.showModeSelection();
+            }
+            
+        } catch (error) {
+            console.error('游戏初始化失败:', error);
+            this.updateLoadingProgress('加载失败: ' + error.message, 100);
+        }
+    }
+    
+    /**
+     * 解码存档：兼容紧凑字符串（_v 3.0）、base64、以及已展开的对象
+     * （本地文件导入 / 旧版本导出的 .warpiece.json 可能是展开对象）
+     */
+    _decodeSaveData(raw) {
+        if (!raw) return null;
+        if (typeof raw === 'object') {
+            return (raw.type !== 'map_editor_save' && SaveCodec.validate(raw, 'game_save')) ? raw : null;
+        }
+        let decoded = null;
+        try {
+            const format = SaveCodec.detectFormat(raw);
+            decoded = SaveCodec.decode(raw, format);
+            if (decoded && decoded.type !== 'map_editor_save' && SaveCodec.validate(decoded, 'game_save')) return decoded;
+        } catch (_) { /* 继续尝试按展开格式解析 */ }
+        try {
+            const parsed = JSON.parse(raw);
+            if (parsed && parsed.type !== 'map_editor_save' && SaveCodec.validate(parsed, 'game_save')) return parsed;
+        } catch (_) { /* ignore */ }
+        return null;
+    }
+
+    /** 读档失败：不落到模式选择/半初始化对局；回主菜单显示可读错误 */
+    _failSaveLoad(message) {
+        const msg = String(message || '读取存档失败');
+        this.lastLoadError = msg;
+        try { sessionStorage.removeItem('load_save_data'); } catch (_) { /* ignore */ }
+        try { sessionStorage.setItem('save_load_error', msg); } catch (_) { /* ignore */ }
+        try {
+            if (typeof window !== 'undefined' && window.location && typeof window.location.replace === 'function') {
+                window.location.replace('start.html');
+            }
+        } catch (_) { /* ignore */ }
+    }
+
+    showModeSelection() {
+        const loadingScreen = document.getElementById('loading-screen');
+        const modeScreen = document.getElementById('mode-selection-screen');
+        
+        if (loadingScreen) loadingScreen.style.display = 'none';
+        if (modeScreen) modeScreen.style.display = 'flex';
+        
+        const standardBtn = document.getElementById('standard-mode-btn');
+        const deploymentBtn = document.getElementById('deployment-mode-btn');
+        
+        if (standardBtn) {
+            standardBtn.addEventListener('click', () => {
+                this.gameMode = 'standard';
+                this.startGame();
+            });
+        }
+        
+        if (deploymentBtn) {
+            deploymentBtn.addEventListener('click', () => {
+                this.gameMode = 'deployment';
+                this.startGame();
+            });
+        }
+    }
+    
+    startGame() {
+        const modeScreen = document.getElementById('mode-selection-screen');
+        const gameArea = document.getElementById('game-area');
+        
+        if (modeScreen) modeScreen.style.display = 'none';
+        if (gameArea) gameArea.style.display = 'flex';
+        
+        this.initializeGame(false);
+    }
+    
+    onOperation(callback) {
+        this.operationListeners.push(callback);
+    }
+    
+    offOperation(callback) {
+        this.operationListeners = this.operationListeners.filter(cb => cb !== callback);
+    }
+    
+    emitOperation(operationType, data = {}) {
+        // 攻击/出牌这类「玩家操作」记进快照流水；伤害、死亡等派生事件不单独算一步
+        if (PLAYER_OPERATION_EVENTS.has(operationType)) {
+            this.recordOperation(operationType, this._summarizeEventData(data));
+        }
+        for (const callback of this.operationListeners) {
+            try {
+                callback(operationType, data);
+            } catch (e) {
+                console.error(`操作监听器错误: ${e.message}`);
+            }
+        }
+    }
+    
+    executeOperation(operationType, operation, data = {}) {
+        const result = operation();
+        this.emitOperation(operationType, { ...data, result });
+        return result;
+    }
+    
+    initializeGame(skipRenderGrid = false) {
+        this.gameInitManager.initializeGame(skipRenderGrid);
+        this._gameInitialized = true;
+        // 在线模式：镜头初始对准自己的半场/大营（P2 不再停留在左半边 P1 基地）
+        if (this.isOnlineMode && this.onlinePlayerId && this.mapWindowManager &&
+            typeof this.mapWindowManager.centerOnPlayerBase === 'function') {
+            const centerOwn = () => {
+                try {
+                    if (this._cameraInitialized) return;
+                    if (this.mapWindowManager.centerOnPlayerBase(Number(this.onlinePlayerId) === 2 ? 2 : 1)) {
+                        this._cameraInitialized = true;
+                    }
+                } catch (_) { /* ignore */ }
+            };
+            // 等布局/地图渲染完成一帧后定位；下一次事件循环再兜底一次（尺寸未就绪时）
+            centerOwn(); // 初始化完成即刻对准，避免首帧/慢机仍停在默认左半边
+            setTimeout(centerOwn, 60);
+            setTimeout(() => { if (!this._cameraInitialized) centerOwn(); }, 260);
+        }
+        // 续玩/刷新时权威首帧可能早于棋盘初始化到达：初始化完成后立刻补应用
+        if (this._pendingAuthoritySnapshot) {
+            const pending = this._pendingAuthoritySnapshot;
+            this._pendingAuthoritySnapshot = null;
+            if (this._pendingAuthoritySnapshotTimer) {
+                clearTimeout(this._pendingAuthoritySnapshotTimer);
+                this._pendingAuthoritySnapshotTimer = null;
+            }
+            setTimeout(() => {
+                try { this.applyAuthoritySnapshot(pending); } catch (e) { console.error('[Online] 补应用首帧权威快照失败:', e); }
+            }, 0);
+        }
+    }
+    
+    isPositionInBase(row, col, player) {
+        return this.structureManager.isPositionInBase(row, col, player);
+    }
+    
+    damageBase(player, damage) {
+        this.structureManager.damageBase(player, damage);
+    }
+    
+    renderGrid() {
+        if (this.gridManager) {
+            this.gridManager.renderGrid();
+        }
+    }
+    
+    initializePieces() {
+        // 此方法不再使用，棋子初始化已移至initializeGame方法中
+    }
+    
+    placePiece(row, col, player, type = 'civilian', direction = null) {
+        // 半区规则：准备阶段玩家1在左（col < midCol）、玩家2在右（col >= midCol）
+        // 这适用于人机所有放置路径，AI 和人共用同一道检查
+        if (this.isPreparationPhase) {
+            const midCol = Math.floor(this.gridSizeX / 2);
+            if (player === 1 && col >= midCol) return null;
+            if (player === 2 && col < midCol) return null;
+        }
+        if (this.isOnlineMode && this.isPreparationPhase && !this._onlinePrepReceiving) {
+            if (this.simultaneousPreparation) {
+                // 在线排兵布阵：双方同时放置，只允许操作自己的单位
+                if (player !== this.onlinePlayerId) return null;
+            } else {
+                if (this.preparationPhasePlayer !== this.onlinePlayerId) {
+                    return null;
+                }
+                if (player !== this.onlinePlayerId) {
+                    return null;
+                }
+            }
+        }
+
+        if (this.gameMode !== 'deployment') {
+            const currentUnitCount = this.structureManager.getCurrentUnitCount(player);
+            const unitLimit = this.structureManager.getUnitLimit(player);
+            
+            if (currentUnitCount >= unitLimit) {
+                return null;
+            }
+        }
+
+        // 象兵：P1 默认朝右、P2 默认朝左；放置时就决定两格占位
+        const spawnDirection = direction || (type === 'elephant_warrior' ? (player === 2 ? 'left' : 'right') : null);
+        const occupiedCells = this.getUnitOccupiedCells(type, row, col, spawnDirection);
+        
+        for (const cell of occupiedCells) {
+            if (cell.row < 0 || cell.row >= this.gridSizeY || cell.col < 0 || cell.col >= this.gridSizeX) {
+                return null;
+            }
+            const cellContent = this.grid[cell.row][cell.col];
+            if (cellContent && !cellContent.isDead) {
+                return null;
+            }
+        }
+        
+        const targetBase = this.structureManager.getLocationBase(row, col);
+        if (targetBase && targetBase.player !== player) {
+            if (this.structureManager.hasOpponentUnitsInEnemyBase(player)) {
+                return null;
+            }
+        }
+        
+        const piece = new Unit(player, row, col, type);
+        piece.name = this.nameManager.generateUniqueName();
+        piece.id = `unit_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+        if (spawnDirection) piece.direction = spawnDirection;
+        
+        if (this.gridManager) {
+            const cellData = this.gridManager.getCellData(row, col);
+            piece.updateHeight(cellData);
+        }
+        
+        piece.occupiedCells = occupiedCells;
+        
+        for (const cell of occupiedCells) {
+            this.grid[cell.row][cell.col] = piece;
+        }
+        if (this.unitRegistry) {
+            this.unitRegistry.add(piece);
+        } else {
+            this.pieces.push(piece);
+            if (this.aliveUnits) {
+                this.aliveUnits.add(piece);
+            }
+        }
+        this.playerManager.players[player].units.push(piece);
+        
+        // 服务端权威模式不做渲染；初始化阶段也跳过逐单位迷雾/阵型刷新（由 ServerMatch 统一补一次）
+        if (!this.isServerMode) {
+            this.renderPiece(row, col, player, piece.id);
+        }
+
+        if (this.fogOfWarManager && !this.isPreparationPhase && !this._deferWorldEffects) {
+            this.fogOfWarManager.updateFog();
+        }
+        
+        eventBus.emit('piece:place', {
+            piece,
+            row,
+            col,
+            player,
+            type
+        });
+        
+        if (this.formationManager && !this._deferWorldEffects) {
+            this.formationManager.checkAllFormations(player);
+        }
+        
+        if (!this._deferWorldEffects) {
+            setTimeout(() => {
+                this.formationManager.checkAllHexagramFormations();
+            }, 0);
+        }
+
+        if (this.isOnlineMode && this.isPreparationPhase && !this._onlinePrepReceiving && this.onlineBattle && this.onlineBattle.connected) {
+            const unitData = {
+                row, col, type, player,
+                direction: piece.direction || null
+            };
+            this.onlineBattle.sendPrepPlace(unitData);
+        }
+
+        return piece;
+    }
+    
+    handlePieceClick(piece, row, col) {
+        // 选卡目标态统一交给 CardManager：map 卡可点任意格（含敌我棋子格），unit 卡只认己方合法单位；
+        // 必须先于“不能操作对手单位/非己方回合”拦截（在线权威只发 playCard 意图，由服务端判定）。
+        if (this.cardManager && this.cardManager.usingCard) {
+            if (this.cardManager.usingCard.type === 'map') this.cardManager.handleMapClick(row, col);
+            else this.cardManager.handlePieceClick(piece, row, col);
+            return true;
+        }
+        // 选中满弦床弩后点击敌方单位：棋子 DOM 的 click 被 stopPropagation，到不了 document 上的
+        // 床弩 handleCellClick。这里统一转给床弩尝试发射；未满足条件时返回 false，继续走正常选中。
+        if ((!this.cardManager || !this.cardManager.usingCard) &&
+            (!this.buildingManager || !this.buildingManager.deleteMode) &&
+            this.selectedPiece && this.ballistaManager &&
+            typeof this.ballistaManager.tryHandlePieceClick === 'function') {
+            if (this.ballistaManager.tryHandlePieceClick(piece, row, col)) return true;
+        }
+        if (this.isOnlineMode && piece && piece.player !== this.onlinePlayerId) {
+            this.displayManager.showMessage('无法操作对手的单位');
+            return false;
+        }
+        if (this.isOnlineMode && this.playerManager.currentPlayerId !== this.onlinePlayerId) {
+            this.displayManager.showMessage('现在是对手的回合');
+            return true;
+        }
+        if (this.buildingManager && this.buildingManager.deleteMode) {
+            this.buildingManager.deletePieceAt(row, col);
+            return true;
+        }
+
+        this.selectionManager.selectPiece(row, col, piece.id);
+        return true;
+    }
+    
+
+    
+    removePieceFromLayer(row, col, pieceId = null) {
+        this.displayManager.removePieceFromLayer(row, col, pieceId);
+    }
+    
+    renderPiece(row, col, player, pieceId) {
+        this.displayManager.renderPiece(row, col, player, pieceId);
+    }
+    
+    // _createGhostPieces 已由投影管理器替代
+    // 每份投影的 pieces-layer 在 createProjection 时通过 _syncPiecesToProjection 同步现有棋子
+    // 新棋子通过 renderPiece 中的 addPieceToAllProjections 同步
+    
+    updatePiecePosition(pieceElement, row, col) {
+        this.displayManager.updatePiecePosition(pieceElement, row, col);
+    }
+    
+    getCellElement(row, col) {
+        return this.displayManager.getCellElement(row, col);
+    }
+
+    getPieceElement(row, col) {
+        return this.displayManager.getPieceElement(row, col);
+    }
+    
+    isValidPosition(row, col) {
+        return this.gridManager.isValidPosition(row, col);
+    }
+
+    safeGetGridCell(row, col) {
+        return this.gridManager.safeGetGridCell(row, col);
+    }
+
+    // ─── 滚筒地图工具（新算法） ───
+
+    /** 列归一化: 任意整数 → [0, gridSizeX) */
+    ncol(c) {
+        return this.gridManager.ncol(c);
+    }
+
+    ringDelta(c1, c2) {
+        return this.gridManager.ringDelta(c1, c2);
+    }
+
+    ringDist(r1, c1, r2, c2) {
+        return this.gridManager.ringDist(r1, c1, r2, c2);
+    }
+
+    forEachAlivePiece(callback) {
+        if (this.unitRegistry) {
+            this.unitRegistry.forEach(callback);
+            return;
+        }
+        for (let i = 0, len = this.pieces.length; i < len; i++) {
+            const p = this.pieces[i];
+            if (p && !p.isDead) {
+                callback(p);
+            }
+        }
+    }
+    
+    getUnitOccupiedCells(type, row, col, direction = null) {
+        return this.gridManager.getUnitOccupiedCells(type, row, col, direction);
+    }
+    
+    
+    showUnitInfoOnHover(piece) {
+        this.displayManager.showUnitInfoOnHover(piece);
+    }
+    
+    updateUnitInfo(piece) {
+        this.displayManager.updateUnitInfo(piece);
+    }
+    
+    hideUnitInfo() {
+        this.displayManager.hideUnitInfo();
+    }
+    
+    checkForAttacks() {
+        this.battleManager.checkForAttacks();
+    }
+    
+    animatePieceRemoval(row, col, pieceId = null) {
+        this.battleManager.animatePieceRemoval(row, col, pieceId);
+    }
+    
+    handleUnitDeath(piece) {
+        if (piece.isDead) return;
+        // ★ 委托给 DeadUnitBoard：清 grid + 记录死亡 + 清理集合
+        if (this.deadUnitBoard) {
+            this.deadUnitBoard.recordDeath(piece, undefined, 'attack');
+            // DeadUnitBoard 已清理 grid + unitRegistry + selectedPieces + playerUnits，
+            // 以下代码仅在 DeadUnitBoard 不存在时执行
+        } else {
+            // 降级路径（未初始化 deadUnitBoard 时保留原逻辑）
+            piece.isDead = true;
+            if (this.aliveUnits) this.aliveUnits.delete(piece);
+            if (this.deadUnits) this.deadUnits.add(piece);
+            if (piece.formations) piece.formations.clear();
+            piece.formationStatus = false;
+            
+            // 清理 grid（DeadUnitBoard 已做，降级路径才需要）
+            if (piece.occupiedCells && piece.occupiedCells.length > 0) {
+                for (const cell of piece.occupiedCells) {
+                    if (this.grid[cell.row] && this.grid[cell.row][cell.col] === piece) {
+                        this.grid[cell.row][cell.col] = null;
+                    }
+                }
+            } else {
+                this.grid[piece.row][piece.col] = null;
+            }
+            
+            if (this.unitRegistry) {
+                this.unitRegistry.remove(piece);
+            } else {
+                const pieceIndex = this.pieces.indexOf(piece);
+                if (pieceIndex !== -1) {
+                    this.pieces.splice(pieceIndex, 1);
+                }
+            }
+            
+            const playerUnits = this.playerManager.players[piece.player].units;
+            const unitIndex = playerUnits.indexOf(piece);
+            if (unitIndex !== -1) {
+                playerUnits.splice(unitIndex, 1);
+            }
+        }
+
+        if (this.isOnlineMode && this.onlineSync) {
+            this.onlineSync.broadcast('piece_death', {
+                pieceId: piece.id,
+                row: piece.row,
+                col: piece.col,
+                player: piece.player
+            });
+        }
+        
+        // DeadUnitBoard 已处理 grid/registry/playerUnits 清理，降级路径在 else 分支中处理
+        
+        if (this.fogOfWarManager) {
+            this.fogOfWarManager.updateFog();
+        }
+        
+        if (this.nameManager && piece.name) {
+            this.nameManager.unregisterName(piece.name);
+        }
+        
+        this.deadPieces.push(piece);
+        
+        if (this.formationManager) {
+            this.formationManager.clearAttackBox();
+            this.formationManager.checkAllFormations(piece.player);
+        }
+        
+        const indicators = document.querySelectorAll(
+            '.attack-indicator, .attack-box, .thrower-attack-indicator, ' +
+            '.axe-warrior-attack, .armor-destroyer-attack, .spearman-attack, ' +
+            '.strongman-attack, .archer-attack, .cavalry-attack, .knight-attack'
+        );
+        
+        indicators.forEach(el => {
+            if (el.dataset && (el.dataset.row == piece.row && el.dataset.col == piece.col)) {
+                el.remove();
+            }
+        });
+        
+        this.animatePieceRemoval(piece.row, piece.col, piece.id);
+        
+        if (this.mouseHandler) {
+            // selectedPiece 可能是 {row, col, id} 结构或 piece 对象
+            const selPiece = this.selectedPiece;
+            const isSelected = selPiece && (
+                selPiece.id === piece.id ||
+                (selPiece.id === undefined && selPiece.row === piece.row && selPiece.col === piece.col)
+            );
+            
+            const isInBatchSelected = this.selectedPieces.some(p =>
+                p.id === piece.id ||
+                (p.row === piece.row && p.col === piece.col && piece.id !== undefined)
+            );
+            
+            if (isSelected || isInBatchSelected) {
+                this.selectionManager.clearSelection();
+                return;
+            }
+        }
+        
+        if (this.throwerManager) {
+            this.throwerManager.updateNearestEnemyDisplay();
+        }
+        
+        if (this.fogOfWarManager) {
+            this.fogOfWarManager.updateFog();
+        }
+    }
+    
+    applyDamageToPiece(piece, damage, attackingPlayer = null, attacker = null, isRangedAttack = false, skipArmor = false, skipArmorPenetration = false) {
+        return this.battleManager.applyDamageToPiece(piece, damage, attackingPlayer, attacker, isRangedAttack, skipArmor, skipArmorPenetration);
+    }
+    
+    applyDamageWithShieldProtection(targetPiece, damage, attackingPlayer, attacker, isRangedAttack = false, skipArmor = false, skipArmorPenetration = false, extraArmorPenetration = 0) {
+        return this.battleManager.applyDamageWithShieldProtection(targetPiece, damage, attackingPlayer, attacker, isRangedAttack, skipArmor, skipArmorPenetration, extraArmorPenetration);
+    }
+    
+    checkAndHandleDeath(row, col) {
+        const piece = this.grid[row][col];
+        if (!piece) return false;
+        if (piece.health !== undefined && piece.health <= 0 && !piece.isDead) {
+            this.handleUnitDeath(piece);
+            return true;
+        }
+        return false;
+    }
+    
+    removeDeadUnits() {
+        const deadUnits = [];
+        
+        // 优先用 registry 遍历（高效）
+        if (this.unitRegistry) {
+            this.unitRegistry.forEach(piece => {
+                if (piece.health !== undefined && piece.health <= 0 && !piece.isDead) {
+                    deadUnits.push(piece);
+                }
+            });
+        } else {
+            // fallback：遍历 pieces 数组
+            for (let i = 0, len = this.pieces.length; i < len; i++) {
+                const piece = this.pieces[i];
+                if (piece && piece.health !== undefined && piece.health <= 0 && !piece.isDead) {
+                    deadUnits.push(piece);
+                }
+            }
+        }
+
+        for (let i = 0, len = deadUnits.length; i < len; i++) {
+            this.handleUnitDeath(deadUnits[i]);
+        }
+
+        return deadUnits.length;
+    }
+    
+    getDeadPieces(player = null) {
+        if (!this.deadUnits) {
+            return this.deadPieces || [];
+        }
+        const deadUnitsArray = Array.from(this.deadUnits);
+        if (player === null) {
+            return deadUnitsArray;
+        }
+        return deadUnitsArray.filter(p => p.player === player);
+    }
+    
+    getAlivePieces(player = null) {
+        if (this.unitRegistry) {
+            if (player === null) return this.unitRegistry.getAll();
+            return this.unitRegistry.getByPlayer(player);
+        }
+        // fallback
+        if (!this.aliveUnits) return this.pieces || [];
+        const arr = Array.from(this.aliveUnits);
+        return player === null ? arr : arr.filter(p => p.player === player);
+    }
+    
+    clearDeadPieces() {
+        this.deadPieces = [];
+        if (this.deadUnits) {
+            this.deadUnits.clear();
+        }
+    }
+    
+    damageSelectedUnit(damage) {
+        return this.battleManager.damageSelectedUnit(damage);
+    }
+    
+    willBeAttacked(targetRow, targetCol, player) {
+        return this.battleManager.willBeAttacked(targetRow, targetCol, player);
+    }
+    
+    endTurn() {
+        if (this.isOnlineMode && this.playerManager.currentPlayerId !== this.onlinePlayerId) {
+            return;
+        }
+        // 单机人机：AI 回合期间忽略玩家点滑轨。
+        // 否则玩家在 AI 思考/行动时点一下，会把 currentPlayerId 翻回玩家，
+        // AI 桥随后按“当前玩家”给玩家方单位下令 —— 表现就是「AI 互相打、玩家接不上回合」
+        if (!this.isOnlineMode && this.turnManager && typeof this.turnManager._isAITurn === 'function'
+            && this.turnManager._isAITurn(this.playerManager.currentPlayerId)) {
+            return;
+        }
+        // 服务端权威：回合由服务器结算（本地照常切换，用于即时反馈）
+        if (this.isOnlineMode && this.authorityMode && this.onlineBattle) {
+            this.onlineBattle.sendIntent({ type: 'endTurn' });
+        }
+        if (this.isOnlineMode) {
+            this._waitingForTurnAck = true;
+            this._showSyncOverlay('正在同步回合数据...');
+            if (this._turnAckTimeout) clearTimeout(this._turnAckTimeout);
+            this._turnAckTimeout = setTimeout(() => {
+                if (this._waitingForTurnAck) {
+                    this._showSyncOverlay('同步中，请稍候...');
+                }
+            }, 3000);
+            this._turnAckTimeout2 = setTimeout(() => {
+                if (this._waitingForTurnAck) {
+                    this._showSyncOverlay('对手未响应，仍在等待...');
+                }
+            }, 8000);
+            // 30 秒超时保护：断连时自动隐藏覆盖层并继续
+            this._turnAckTimeout3 = setTimeout(() => {
+                if (this._waitingForTurnAck) {
+                    console.warn('[Online] 回合同步超时（30s），继续游戏');
+                    this._hideSyncOverlay();
+                    this.displayManager.showMessage('同步超时，继续游戏中...');
+                }
+            }, 30000);
+        }
+        this.turnManager.endTurn();
+    }
+
+    _showSyncOverlay(text) {
+        this.displayManager.showSyncOverlay(text);
+    }
+
+    _hideSyncOverlay() {
+        this.displayManager.hideSyncOverlay();
+    }
+    
+    getAttackRecordKey(attackingPlayer, attackBoxKey, targetRow, targetCol, unitType = null) {
+        return this.turnManager.getAttackRecordKey(attackingPlayer, attackBoxKey, targetRow, targetCol, unitType);
+    }
+    
+    hasAttacked(attackingPlayer, attackBoxKey, targetRow, targetCol) {
+        return this.turnManager.hasAttacked(attackingPlayer, attackBoxKey, targetRow, targetCol);
+    }
+    
+    recordAttack(attackingPlayer, attackBoxKey, targetRow, targetCol) {
+        this.turnManager.recordAttack(attackingPlayer, attackBoxKey, targetRow, targetCol);
+    }
+    
+    processStunnedStatus() {
+        this.turnManager.processStunnedStatus();
+    }
+    
+    detectFormationStatusAtTurnStart() {
+        this.formationTurnManager.detectFormationStatusAtTurnStart();
+    }
+
+    detectFormationStatusForActionPoints() {
+        this.formationTurnManager.detectFormationStatusForActionPoints();
+    }
+
+
+    updateAttackBoxVisibility() {
+        this.displayManager.updateAttackBoxVisibility();
+    }
+    
+    updateGameInfo() {
+        this.displayManager.updateGameInfo();
+        if (this.shieldBearerManager) {
+            this.shieldBearerManager.updateAllShieldBearersProtectionRange();
+        }
+    }
+    
+    updateCardPoolDebugInfo() {
+        this.displayManager.updateCardPoolDebugInfo();
+    }
+    
+    checkGameEnd() {
+        // 在线权威模式：胜负只能由服务端判定；客户端拿到的快照是按迷雾裁剪的，
+        // 直接按“看不到对手单位”判负/判胜会误发 game_over（服务端会当成投降）。
+        if (this.isOnlineMode && this.authorityMode) return false;
+        return this.battleManager.checkGameEnd();
+    }
+
+    checkDeploymentGameEnd() {
+        return this.battleManager.checkDeploymentGameEnd();
+    }
+
+    checkEnemyInBase(player) {
+        return this.battleManager.checkEnemyInBase(player);
+    }
+    
+    /** 刷新页面后重新拉取联机地图（sessionStorage 里的地图数据已被消费） */
+    async restoreOnlineMap() {
+        const mapName = sessionStorage.getItem('online_map_name');
+        if (!mapName) return;
+        try {
+            const res = await fetch('/api/maps/' + encodeURIComponent(mapName));
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            const text = await res.text();
+            sessionStorage.setItem('load_map_data', text);
+            sessionStorage.setItem('load_map_mode', sessionStorage.getItem('online_map_mode') || 'standard');
+            console.log('[Online] 已按名字重新取得地图:', mapName);
+        } catch (err) {
+            console.error('[Online] 重新拉取联机地图失败:', err.message);
+        }
+    }
+
+    setupOnlineBattle() {
+        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const wsUrl = `${protocol}//${window.location.host}`;
+        const reconnectRoomId = sessionStorage.getItem('online_room_id') || '';
+
+        this.onlineBattle = new OnlineBattle();
+        this.onlineSync = new OnlineSyncManager(this);
+
+        let reconnected = false;
+        let reconnectAttempts = 0;
+        let reconnectTimer = null;
+        let reconnectWsTimer = null;
+        this._onlineLeaving = false;
+
+        const currentAccount = () => {
+            try {
+                const A = (typeof window !== 'undefined' && window.AccountSession) || (typeof AccountSession !== 'undefined' ? AccountSession : null);
+                return A && typeof A.current === 'function' ? A.current() : null;
+            } catch (_) { return null; }
+        };
+        const rememberResume = (data) => {
+            try {
+                const acct = currentAccount();
+                if (!acct || !acct.id || !data || !data.resumeId || !data.sealedCheckpoint) return false;
+                this._currentResume = {
+                    resumeId: data.resumeId,
+                    playerId: Number(data.playerId) || this.onlinePlayerId || 1,
+                    accountId: String(acct.id)
+                };
+                if (!window.OnlineResumeStore || typeof window.OnlineResumeStore.save !== 'function') return false;
+                window.OnlineResumeStore.save(acct.id, {
+                    resumeId: data.resumeId,
+                    roomId: data.roomId || null,
+                    originRoomId: data.originRoomId || data.roomId || null,
+                    playerId: this._currentResume.playerId,
+                    resumeToken: data.resumeToken,
+                    sealedCheckpoint: data.sealedCheckpoint,
+                    checkpointHash: data.checkpointHash || null,
+                    stateHash: data.stateHash || null,
+                    seq: data.seq,
+                    round: data.round,
+                    currentPlayerId: data.currentPlayerId,
+                    phase: data.phase,
+                    mapName: data.mapName,
+                    mode: data.mode,
+                    opponentName: data.opponentName || null,
+                    expiresAt: data.expiresAt,
+                    issuedAt: data.issuedAt,
+                    reason: data.reason || 'checkpoint',
+                    state: 'active',
+                    savedAt: Date.now()
+                });
+                return true;
+            } catch (_) { return false; }
+        };
+        const markResumeDisconnected = () => {
+            try {
+                const acct = currentAccount();
+                const cur = this._currentResume;
+                if (acct && acct.id && cur && window.OnlineResumeStore) {
+                    window.OnlineResumeStore.markDisconnected(acct.id, cur.resumeId, cur.playerId);
+                }
+            } catch (_) { /* ignore */ }
+        };
+        const removeResumeRecord = () => {
+            try {
+                const acct = currentAccount();
+                const cur = this._currentResume;
+                if (acct && acct.id && cur && window.OnlineResumeStore) {
+                    window.OnlineResumeStore.remove(acct.id, cur.resumeId, cur.playerId);
+                }
+            } catch (_) { /* ignore */ }
+        };
+        const scheduleAutoReconnect = () => {
+            if (this._onlineLeaving || reconnectWsTimer) return;
+            if (!this.gameActive && !this.isPreparationPhase) return;
+            reconnectWsTimer = setTimeout(() => {
+                reconnectWsTimer = null;
+                if (this._onlineLeaving || !this.onlineBattle || this.onlineBattle.connected) return;
+                try {
+                    console.warn('[Online] 连接中断，尝试自动重连…');
+                    this.onlineBattle.connect(wsUrl);
+                } catch (err) {
+                    scheduleAutoReconnect();
+                }
+            }, 1500);
+        };
+        try {
+            window.addEventListener('pagehide', () => { markResumeDisconnected(); });
+            document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') markResumeDisconnected(); });
+        } catch (_) { /* ignore */ }
+
+        // 大厅跳进对局页会换一条 WebSocket：连着就立刻坐回原座位，失败就退避重试
+        const tryReconnect = () => {
+            if (reconnected || !reconnectRoomId) return;
+            if (!this.onlineBattle || !this.onlineBattle.connected) return;
+            if (reconnectAttempts >= 8) {
+                this.displayManager.showMessage('无法回到原房间；进度已保存在本机，请到在线大厅点「继续上局」');
+                this._onlineLeaving = true;
+                try {
+                    sessionStorage.removeItem('online_room_id');
+                    sessionStorage.removeItem('online_battle_active');
+                } catch (_) { /* ignore */ }
+                setTimeout(() => { try { window.location.href = 'start.html'; } catch (_) { /* ignore */ } }, 2200);
+                return;
+            }
+            reconnectAttempts++;
+            this.onlineBattle._send({
+                type: 'reconnect',
+                roomId: reconnectRoomId,
+                playerId: this.onlinePlayerId
+            });
+            if (reconnectTimer) clearTimeout(reconnectTimer);
+            reconnectTimer = setTimeout(tryReconnect, 1200);
+        };
+
+        this.onlineBattle.on('onConnectionChange', (connected) => {
+            if (connected) {
+                if (reconnectWsTimer) { clearTimeout(reconnectWsTimer); reconnectWsTimer = null; }
+                tryReconnect();
+            } else {
+                // 连接断开后允许下一次“自动重连成功”重新走 reconnect 握手
+                reconnected = false;
+                markResumeDisconnected();
+                if (this.gameActive) {
+                    this.displayManager.showMessage('与服务器的连接已断开，正在尝试重连；当前进度已保存在本机');
+                }
+                scheduleAutoReconnect();
+            }
+        });
+
+        this.onlineBattle.on('onReconnectOk', (data) => {
+            reconnected = true;
+            reconnectAttempts = 0;
+            this._onlineLeaving = false;
+            try {
+                const acct = currentAccount();
+                const cur = this._currentResume;
+                if (acct && cur && window.OnlineResumeStore) window.OnlineResumeStore.markActive(acct.id, cur.resumeId, cur.playerId);
+            } catch (_) { /* ignore */ }
+            if (reconnectTimer) {
+                clearTimeout(reconnectTimer);
+                reconnectTimer = null;
+            }
+        });
+
+        this.onlineBattle.on('onOpponentReconnected', () => {
+            this.displayManager.showMessage('对手已重新连接');
+        });
+
+        this.onlineBattle.on('onRoomClosed', (d) => {
+            const reason = d && d.reason;
+            this._onlineLeaving = true;
+            if (reconnectWsTimer) { clearTimeout(reconnectWsTimer); reconnectWsTimer = null; }
+            if (reason === 'resumed') {
+                // 这一局已被双方在大厅用新房间续上，旧标签页回大厅
+                try { window.location.href = 'start.html'; } catch (_) { /* ignore */ }
+                return;
+            }
+            if (reason === 'host_left') {
+                removeResumeRecord();
+                this.displayManager.showMessage('房主已离开，房间已解散');
+            } else if (reason === 'reconnect_timeout') {
+                markResumeDisconnected();
+                this.displayManager.showMessage('房间已关闭；本机已保存进度，双方可在在线大厅点「继续上局」');
+            } else {
+                this.displayManager.showMessage('房间已关闭');
+            }
+            setTimeout(() => { try { window.location.href = 'start.html'; } catch (_) { /* ignore */ } }, 2000);
+        });
+
+        this.onlineBattle.on('onOpponentLeft', () => {
+            this._onlineLeaving = true;
+            removeResumeRecord();
+            this.displayManager.showMessage('对手已退出对局');
+            setTimeout(() => { try { window.location.href = 'start.html'; } catch (_) { /* ignore */ } }, 1500);
+        });
+
+        this.onlineBattle.on('onError', (err) => {
+            const msg = (err && err.message) || '未知错误';
+            console.warn('[Online] 服务器提示: ' + msg);
+        });
+
+        this.onlineBattle.on('onGameStateUpdate', (stateData, fromPlayer) => {
+            this.applyOnlineGameState(stateData);
+        });
+
+        this.onlineBattle.on('onOpponentOp', (op, opData, fromPlayer) => {
+            this.onlineSync.receive(op, opData);
+        });
+
+        this.onlineBattle.on('onPrepPlace', (unitData, fromPlayer) => {
+            if (!this.isPreparationPhase) return;
+            this._onlinePrepReceiving = true;
+            this.placePiece(unitData.row, unitData.col, unitData.player, unitData.type);
+            if (unitData.direction) {
+                const piece = this.grid[unitData.row][unitData.col];
+                if (piece) {
+                    piece.direction = unitData.direction;
+                }
+            }
+            if (this.reloadAllPieces) {
+                this.reloadAllPieces();
+            }
+            this._onlinePrepReceiving = false;
+        });
+
+        this.onlineBattle.on('onPrepSkip', (stateData, fromPlayer) => {
+            this.handleOnlinePrepSkip(stateData, fromPlayer);
+        });
+
+        this.onlineBattle.on('onGameOver', (data) => {
+            this.handleRemoteGameOver(data.winner);
+        });
+
+        this.onlineBattle.on('onTurnAck', () => {
+            this._hideSyncOverlay();
+        });
+
+        this.onlineBattle.on('onOpponentDisconnected', () => {
+            markResumeDisconnected();
+            this.displayManager.showMessage('对手已断开连接，对局已暂停并保存进度；可等待对手重连，或回大厅双方选择「继续上局」');
+        });
+
+        /* ── 服务端权威通道 ── */
+        this.onlineBattle.on('onAuthorityReady', (payload) => {
+            this.authorityMode = true;
+            this.displayManager.showMessage('已连接权威服务器，规则判定以服务器为准');
+        });
+
+        this.onlineBattle.on('onAuthoritySnapshot', (payload) => {
+            // 能收到权威快照就说明这局由服务端判定（重连后也走这条路）
+            this.authorityMode = true;
+            this.applyAuthoritySnapshot(payload);
+        });
+
+        this.onlineBattle.on('onAuthorityEvents', (events) => {
+            this.onlineSync.receiveBatch(events);
+        });
+
+        this.onlineBattle.on('onIntentAck', (payload) => {
+            if (payload && payload.intentType === 'endTurn') {
+                this._waitingForTurnAck = false;
+                this._hideSyncOverlay();
+            }
+            if (payload && payload.intentType === 'playCard') {
+                const msg = payload.accepted && payload.accepted.message;
+                if (msg) this.displayManager.showMessage(msg);
+            }
+            if (payload && payload.intentType === 'drawCard') {
+                const a = payload.accepted || {};
+                if (a.message) this.displayManager.showMessage(a.message);
+            }
+            if (payload && payload.intentType === 'discardCard') {
+                const a = payload.accepted || {};
+                this.displayManager.showMessage('已弃掉：' + (a.cardName || '一张卡牌'));
+            }
+        });
+
+        /* ── 断线续玩检查点 ── */
+        this.onlineBattle.on('onResumeCheckpoint', (data) => {
+            if (data) rememberResume(data);
+        });
+
+        this.onlineBattle.on('onIntentRejected', (payload) => {
+            const message = (payload && payload.error) || '服务器判定该操作不合法';
+            let intentType = null;
+            let lastIntent = null;
+            try {
+                const last = this.onlineBattle.recentIntents && this.onlineBattle.recentIntents.length
+                    ? this.onlineBattle.recentIntents[this.onlineBattle.recentIntents.length - 1].intent : null;
+                lastIntent = last || null;
+                intentType = last && last.type ? last.type : null;
+                this.recordFailedOperation('SERVER_REJECTED', {
+                    code: payload && payload.code,
+                    error: message,
+                    intentType,
+                    intent: lastIntent
+                });
+            } catch (_) { /* ignore */ }
+            // 静默拒绝：服务端判定不合法只写入控制台日志 / 快照的
+            // onlineBattle.recentFailures + game.failedOperations(SERVER_REJECTED)，
+            // 用权威快照回滚本地预测即可；不再弹可见提示条干扰操作。
+            try {
+                console.warn(`[Authority] 服务器静默拒绝 intent=${intentType || '?'} code=${(payload && payload.code) || '?'}: ${message}`);
+            } catch (_) { /* ignore */ }
+            if (payload && payload.snapshot) {
+                this.applyAuthoritySnapshot({ snapshot: payload.snapshot });
+            } else {
+                // 没有随拒绝下发快照（极旧服务端/连接错误）时，也保持本地与上次权威状态一致
+                if (this.lastAuthoritySnapshot && this.lastAuthoritySnapshot.save) {
+                    try { this.applyAuthoritySnapshot({ snapshot: { save: this.lastAuthoritySnapshot.save, meta: this.lastAuthoritySnapshot.meta } }); } catch (_) { /* ignore */ }
+                }
+            }
+        });
+
+        this.onlineBattle.connect(wsUrl);
+
+        this.updateOnlinePlayerLabels();
+    }
+
+    /** 应用服务端权威快照（开局/回合边界/重连/被拒回滚都走这里） */
+    applyAuthoritySnapshot(payload) {
+        const snapshot = payload && payload.snapshot;
+        if (!snapshot || !snapshot.save) return;
+        // 续玩/刷新进入新局页时，权威首帧可能早于 initializeGame 到达：先排队，等棋盘就绪再应用
+        const ready = this._gameInitialized === true && Array.isArray(this.grid) && this.grid.length > 0 && !!this.turnManager;
+        if (!ready) {
+            this._pendingAuthoritySnapshot = payload;
+            const tries = this._pendingAuthoritySnapshotTries || 0;
+            if (tries < 80) {
+                this._pendingAuthoritySnapshotTries = tries + 1;
+                if (this._pendingAuthoritySnapshotTimer) clearTimeout(this._pendingAuthoritySnapshotTimer);
+                this._pendingAuthoritySnapshotTimer = setTimeout(() => {
+                    this._pendingAuthoritySnapshotTimer = null;
+                    const pending = this._pendingAuthoritySnapshot;
+                    this._pendingAuthoritySnapshot = null;
+                    if (pending) this.applyAuthoritySnapshot(pending);
+                }, 250);
+            }
+            return;
+        }
+        this._pendingAuthoritySnapshotTries = 0;
+        // 快照会重建单位/清空选择：先记住选择，移动/同步后同一回合内恢复，
+        // 否则多选移动一次后选中状态就被服务端快照清掉了。
+        const prevPlayer = this.playerManager ? this.playerManager.currentPlayerId : null;
+        const prevSelectedIds = (this.selectedPieces || []).map(p => p && p.id).filter(Boolean);
+        const prevSingleId = this.selectedPiece && this.selectedPiece.id;
+        try {
+            this.saveManager.applySaveData(snapshot.save);
+            this.reloadAllPieces();
+            // 快照会重建手牌/清空选卡：清掉可能残留的选卡提示/预览/选中态
+            try {
+                if (this.cardManager) {
+                    if (typeof this.cardManager.resetAfterSnapshot === 'function') this.cardManager.resetAfterSnapshot();
+                    else if (typeof this.cardManager.cancelSelection === 'function') this.cardManager.cancelSelection();
+                }
+                document.querySelectorAll('.card.selected').forEach(el => el.classList.remove('selected'));
+            } catch (_) { /* ignore */ }
+            // 滚动联通：中途通过卡牌/快照开启滚筒地图时，补建主投影并刷新
+            try {
+                if (this.scrollingMap && this.projectionManager) {
+                    if (!this.projectionManager.projections || !this.projectionManager.projections.has(0)) {
+                        this.projectionManager.createPrimaryProjection();
+                    }
+                    this.projectionManager.updateProjections();
+                }
+            } catch (err) { console.warn('[Online] 恢复滚动地图投影失败:', err.message); }
+            // 首帧权威快照/续玩慢机补偿：实时对局尚未完成初始镜头定位时补对准己方半场
+            if (!this._cameraInitialized && this.isOnlineMode && this.onlinePlayerId && this.mapWindowManager &&
+                typeof this.mapWindowManager.centerOnPlayerBase === 'function') {
+                try {
+                    if (this.mapWindowManager.centerOnPlayerBase(Number(this.onlinePlayerId) === 2 ? 2 : 1)) {
+                        this._cameraInitialized = true;
+                    }
+                } catch (_) { /* ignore */ }
+            }
+            this.updateOnlinePlayerLabels();
+            if (this.playerManager) this.playerManager.updatePlayerUI();
+            if (this.displayManager) {
+                this.displayManager.updateGameInfo();
+                this.displayManager.updatePersistentDisplay && this.displayManager.updatePersistentDisplay();
+            }
+            if (this.fogOfWarManager) this.fogOfWarManager.updateFog();
+            this._restoreSelectionAfterSnapshot(prevPlayer, prevSelectedIds, prevSingleId);
+            this._waitingForTurnAck = false;
+            this._hideSyncOverlay();
+            this.authorityMeta = snapshot.meta || null;
+            // 供 BUG 速记附带「服务端权威状态」：和客户端本地状态一起交，联机不同步问题能直接对比
+            this.lastAuthoritySnapshot = {
+                at: new Date().toISOString(),
+                reason: (payload && payload.reason) || null,
+                meta: snapshot.meta || null,
+                save: snapshot.save
+            };
+        } catch (err) {
+            console.error('[Online] 应用权威快照失败:', err);
+        }
+    }
+
+    /** 权威快照应用后恢复同一回合内的选择（尤其是多选移动后的继续移动） */
+    _restoreSelectionAfterSnapshot(prevPlayer, selectedIds, singleId) {
+        try {
+            if (!this.playerManager || this.playerManager.currentPlayerId !== prevPlayer) return;
+            const findPiece = (id) => {
+                if (!id) return null;
+                if (this.unitRegistry && this.unitRegistry.getById) {
+                    const p = this.unitRegistry.getById(id);
+                    if (p && !p.isDead) return p;
+                }
+                for (let r = 0; r < this.gridSizeY; r++) {
+                    for (let c = 0; c < this.gridSizeX; c++) {
+                        const p = this.grid[r][c];
+                        if (p && p.id === id && !p.isDead) return p;
+                    }
+                }
+                return null;
+            };
+            if (selectedIds && selectedIds.length > 1) {
+                const pieces = selectedIds.map(findPiece).filter(Boolean);
+                if (pieces.length > 1) {
+                    this.selectedPieces = pieces;
+                    this.selectedPiece = null;
+                    if (this.selectionManager && typeof this.selectionManager.showAttackIndicatorsForMultiple === 'function') {
+                        this.selectionManager.showAttackIndicatorsForMultiple(pieces);
+                    }
+                }
+            } else if (singleId) {
+                const piece = findPiece(singleId);
+                if (piece && this.selectionManager) {
+                    this.selectionManager.selectPiece(piece.row, piece.col, piece.id);
+                }
+            }
+        } catch (_) { /* 选择恢复失败不影响对局 */ }
+    }
+
+    /** 服务端下发的一条规则事件（对手侧渲染入口） */
+    handleAuthorityEvent(op, data) {
+        switch (op) {
+            case 'move_piece':
+            case 'attack':
+            case 'piece_death':
+            case 'draw_card':
+            case 'upgrade_base':
+                this.onlineSync.receive(op, data);
+                return;
+
+            case 'prep_place': {
+                this._onlinePrepReceiving = true;
+                try {
+                    this.placePiece(data.row, data.col, data.player, data.type);
+                    if (data.direction) {
+                        const piece = this.grid[data.row] && this.grid[data.row][data.col];
+                        if (piece) piece.direction = data.direction;
+                    }
+                    if (this.reloadAllPieces) this.reloadAllPieces();
+                } finally {
+                    this._onlinePrepReceiving = false;
+                }
+                return;
+            }
+
+            case 'play_card': {
+                const cardName = (data && data.cardName) || '一张卡';
+                if (data && data.player === this.onlinePlayerId && data.message) {
+                    // 极少数情况下自己的事件回流；正常发起方走 intent_ack
+                    if (this.displayManager) this.displayManager.showMessage(data.message);
+                } else if (this.displayManager) {
+                    const detail = data && data.message ? ' — ' + data.message : '';
+                    this.displayManager.showMessage('对手使用了卡牌：' + cardName + detail);
+                }
+                return;
+            }
+
+            case 'discard_card': {
+                const cardName = (data && data.cardName) || '一张卡牌';
+                if (this.displayManager) this.displayManager.showMessage('对手弃掉了：' + cardName);
+                return;
+            }
+
+            case 'recruit': {
+                // 对手招募的援兵：本地补一个同名单位（随后还有整状态快照对齐）
+                this._onlinePrepReceiving = true;
+                try {
+                    this.placePiece(data.row, data.col, data.player, 'civilian');
+                } finally {
+                    this._onlinePrepReceiving = false;
+                }
+                return;
+            }
+
+            case 'game_over':
+                this.handleRemoteGameOver(data && data.winner);
+                return;
+
+            default:
+                // prep_skip / turn_end / attack_summary 由随后的权威快照体现
+                return;
+        }
+    }
+
+    handleOnlinePrepSkip(stateData, fromPlayer) {
+        this._onlinePrepReceiving = true;
+        this.saveManager.applySaveData(stateData);
+        this.reloadAllPieces();
+
+        if (this.isPreparationPhase) {
+            if (fromPlayer === 1) {
+                this.player1PreparationComplete = true;
+                this.preparationPhasePlayer = 2;
+                this.playerManager.currentPlayerId = 2;
+                this.playerManager.updatePlayerUI();
+                if (this.gameInitManager) {
+                    this.gameInitManager.showPreparationPhaseUI(2);
+                }
+                if (this.buildingManager) {
+                    this.buildingManager.exitBuildingMode();
+                    this.buildingManager.selectedDeploymentIndex = 0;
+                    this.buildingManager.updateDeploymentSelection();
+                    this.buildingManager.updateDeploymentPanel();
+                }
+            } else {
+                this.player2PreparationComplete = true;
+                if (this.gameInitManager) {
+                    this.gameInitManager.endPreparationPhase();
+                }
+                this.displayManager.showMessage('准备阶段结束，战斗开始！');
+            }
+        }
+
+        this._onlinePrepReceiving = false;
+    }
+
+    updateOnlinePlayerLabels() {
+        const p1Label = document.querySelector('.player-info.player1 .player-label');
+        const p2Label = document.querySelector('.player-info.player2 .player-label');
+
+        if (this.onlinePlayerId === 1) {
+            if (p1Label) p1Label.textContent = '玩家1 (我方)';
+            if (p2Label) p2Label.textContent = '玩家2 (对手)';
+        } else {
+            if (p1Label) p1Label.textContent = '玩家1 (对手)';
+            if (p2Label) p2Label.textContent = '玩家2 (我方)';
+        }
+
+        const centerControls = document.querySelector('.center-controls');
+        if (centerControls) {
+            let badge = document.getElementById('online-badge');
+            if (!badge) {
+                badge = document.createElement('div');
+                badge.id = 'online-badge';
+                badge.className = 'online-badge';
+                centerControls.insertBefore(badge, centerControls.firstChild);
+            }
+            badge.textContent = '在线对战';
+        }
+    }
+
+    applyOnlineGameState(stateData) {
+        if (!stateData) return;
+        // 重连时服务端可能在本局初始化完成前就推状态：先存着，等棋盘就绪再应用
+        const ready = Array.isArray(this.grid) && this.grid.length > 0 && this.turnManager;
+        if (!ready) {
+            this._pendingOnlineState = stateData;
+            const tries = this._pendingOnlineStateTries || 0;
+            if (tries < 20) {
+                this._pendingOnlineStateTries = tries + 1;
+                if (this._pendingOnlineStateTimer) clearTimeout(this._pendingOnlineStateTimer);
+                this._pendingOnlineStateTimer = setTimeout(() => {
+                    this._pendingOnlineStateTimer = null;
+                    const pending = this._pendingOnlineState;
+                    this._pendingOnlineState = null;
+                    if (pending) this.applyOnlineGameState(pending);
+                }, 500);
+            }
+            return;
+        }
+        this._pendingOnlineStateTries = 0;
+        try {
+            this.saveManager.applySaveData(stateData);
+
+            this.reloadAllPieces();
+
+            this.updateOnlinePlayerLabels();
+
+            if (this.playerManager) {
+                this.playerManager.updatePlayerUI();
+            }
+            if (this.displayManager) {
+                this.displayManager.updateGameInfo();
+            }
+            if (this.fogOfWarManager) {
+                this.fogOfWarManager.updateFog();
+            }
+            if (this.displayManager) {
+                this.displayManager.showMessage('收到对手的回合数据');
+            }
+
+            if (this.onlineBattle && this.onlineBattle.connected) {
+                this.onlineBattle.sendTurnAck();
+            }
+        } catch (e) {
+            console.error('应用对手状态失败:', e);
+        }
+    }
+
+    reloadAllPieces() {
+        this.displayManager.reloadAllPieces();
+    }
+
+    handleRemoteGameOver(winner) {
+        this._onlineLeaving = true;
+        try {
+            const acct = (typeof window !== 'undefined' && window.AccountSession) || (typeof AccountSession !== 'undefined' ? AccountSession : null);
+            const cur = this._currentResume;
+            if (acct && cur && window.OnlineResumeStore) {
+                const a = acct.current ? acct.current() : null;
+                if (a && a.id) window.OnlineResumeStore.remove(a.id, cur.resumeId, cur.playerId);
+            }
+        } catch (_) { /* ignore */ }
+        this.gameActive = false;
+        const isMe = winner === this.onlinePlayerId;
+        const text = isMe ? '你赢了！' : '你输了...';
+        this.displayManager.showVictoryScreen(text);
+        if (this._victoryReturnTimer) clearTimeout(this._victoryReturnTimer);
+        this._victoryReturnTimer = setTimeout(() => {
+            this._victoryReturnTimer = null;
+            window.location.href = 'start.html';
+        }, 5000);
+    }
+
+    endGame(winner) {
+        // 在线权威模式：本地不结算胜负，也不向服务端发 game_over（服务端会把它当投降）。
+        if (this.isOnlineMode && this.authorityMode) {
+            console.warn('[Online] 忽略客户端本地 endGame，等待服务端判定:', winner);
+            return;
+        }
+        if (this._endGameReturnTimer) {
+            clearTimeout(this._endGameReturnTimer);
+            this._endGameReturnTimer = null;
+        }
+        this.gameActive = false;
+        const rounds = this.turnManager ? this.turnManager.roundNumber : 1;
+
+        // 保存录像
+        this._saveReplay(winner, rounds);
+
+        if (this.isOnlineMode && this.onlineBattle && this.onlineBattle.connected) {
+            this.onlineBattle.declareGameOver(winner);
+            const isMe = winner === this.onlinePlayerId;
+            const text = isMe ? '你赢了！' : '你输了...';
+            this.displayManager.showVictoryScreen(text);
+            if (this._victoryReturnTimer) clearTimeout(this._victoryReturnTimer);
+            this._victoryReturnTimer = setTimeout(() => {
+                this._victoryReturnTimer = null;
+                window.location.href = 'start.html';
+            }, 5000);
+        } else {
+            // 热座 / 人机 / 单机：显示胜利遮罩并 5 秒后自动回主菜单（此前只弹居中文字，永不返回）
+            const text = winner === 1 ? '玩家1获胜！' : (winner === 2 ? '玩家2获胜！' : '平局！');
+            if (this.displayManager && typeof this.displayManager.showVictoryScreen === 'function') {
+                this.displayManager.showVictoryScreen(text);
+            } else if (this.displayManager && typeof this.displayManager.showMessage === 'function') {
+                this.displayManager.showMessage(text);
+            }
+            this._endGameReturnTimer = setTimeout(() => {
+                this._endGameReturnTimer = null;
+                try {
+                    // 权威引擎沙箱无真实页面导航；真实浏览器才跳回主菜单
+                    if (typeof window === 'undefined' || !window.location) return;
+                    if (window.navigator && window.navigator.userAgent === 'warpiece-authoritative') return;
+                    window.location.href = 'start.html';
+                } catch (_) { /* ignore */ }
+            }, 5000);
+            // Node 测试环境：unref 定时器，避免仅因等待自动返回而挂住进程
+            if (this._endGameReturnTimer && typeof this._endGameReturnTimer.unref === 'function') {
+                this._endGameReturnTimer.unref();
+            }
+        }
+    }
+
+    /* ─── 录像录制 ─── */
+    _initReplay() {
+        this._replayActions = [];
+        this._replayStep = 0;
+        this._replayPid = 0;
+        // 收集初始单位
+        this._replayInitialUnits = [];
+        for (let r = 0; r < this.gridSizeY; r++) {
+            for (let c = 0; c < this.gridSizeX; c++) {
+                const p = this.grid[r][c];
+                if (p && !p.isDead) {
+                    this._replayInitialUnits.push({
+                        uid: p.id || p.uid,
+                        type: p.type,
+                        player: p.player,
+                        row: r, col: c,
+                    });
+                }
+            }
+        }
+    }
+
+    _recordAction(actionType, unitId, targetRow, targetCol, deployType) {
+        if (!this._replayActions) this._initReplay();
+        const phase = this.isPreparationPhase ? 'preparation' : 'battle';
+        this._replayActions.push({
+            step: this._replayStep++,
+            player: this.playerManager.currentPlayerId || 1,
+            phase: phase,
+            action_type: actionType,
+            deploy_type: deployType || '',
+            unit_id: unitId || '',
+            target_row: targetRow || -1,
+            target_col: targetCol || -1,
+        });
+        // 同步进 BUG 快照的操作流水（再点同格不会被上面的去重误伤：类型/坐标一致但时间差通常 >400ms）
+        this.recordOperation(actionType, {
+            unitId: unitId || null,
+            row: (targetRow !== undefined && targetRow !== null) ? targetRow : null,
+            col: (targetCol !== undefined && targetCol !== null) ? targetCol : null,
+            deployType: deployType || null
+        });
+    }
+
+    _saveReplay(winner, rounds) {
+        if (!this._replayActions || this._replayActions.length === 0) return;
+        const replayData = {
+            type: 'replay',
+            version: '3.0',
+            timestamp: new Date().toISOString(),
+            seed: Date.now(),
+            grid_data: null,
+            initial_units: this._replayInitialUnits || [],
+            actions: this._replayActions,
+            total_steps: this._replayStep,
+            result: { winner, rounds, total_steps: this._replayStep },
+        };
+        // POST to server
+        fetch('/api/replay', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(replayData),
+        }).then(r => r.json()).then(res => {
+            console.log(`[Replay] 已保存: ${res.filename}`);
+        }).catch(err => {
+            console.error('[Replay] 保存失败:', err);
+        });
+    }
+
+    /* ─── Python AI 桥接 ─── */
+    async _requestAIAction(stateData) {
+        try {
+            const res = await fetch('/api/ai_action', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(stateData),
+                timeout: 35000,
+            });
+            if (!res.ok) return null;
+            return await res.json();
+        } catch {
+            return null;
+        }
+    }
+
+    async _collectAIBridgeState(playerId) {
+        // 显式传 pid：AI 回合里必须按「排队的 AI 玩家」取状态，
+        // 不能读实时的 currentPlayerId（中途被玩家操作改掉时会把玩家方单位喂给 AI）
+        const pid = (playerId === 1 || playerId === 2) ? playerId : this.playerManager.currentPlayerId;
+        const enemyPid = pid === 1 ? 2 : 1;
+        const units = [];
+        for (let r = 0; r < this.gridSizeY; r++) {
+            for (let c = 0; c < this.gridSizeX; c++) {
+                const p = this.grid[r][c];
+                if (p && !p.isDead) {
+                    const armorVal = p.armor ? p.armor.value : 0;
+                    const armorDur = p.armor ? p.armor.durability : 0;
+                    units.push({
+                        uid: p.id || p.uid,
+                        type: p.type,
+                        player: p.player,
+                        row: r, col: c,
+                        hp: p.health || 10,
+                        max_hp: p.maxHealth || p.getMaxHealth() || 10,
+                        damage: p.attackPower || 6,
+                        speed: p.moveSpeed || p.speed || 2,
+                        attack_range: p.attackRange || p.attack_range || 1,
+                        armor_value: armorVal,
+                        armor_durability: armorDur,
+                        moves_this_turn: p.movesThisTurn || 0,
+                        has_attacked: p.hasAttacked || false,
+                        direction: p.direction || (p.player === 1 ? 'right' : 'left'),
+                    });
+                }
+            }
+        }
+        return {
+            player_id: pid,
+            round: this.turnManager ? this.turnManager.roundNumber : 1,
+            grid_width: this.gridSizeX,
+            grid_height: this.gridSizeY,
+            action_points_p1: this.playerManager.getActionPoints(1),
+            action_points_p2: this.playerManager.getActionPoints(2),
+            units,
+        };
+    }
+    
+    // 处理招募援兵按钮点击
+    
+    setupEventListeners() {
+        if (window.KeyboardHandler) {
+            if (this.keyboardHandler) {
+                this.keyboardHandler.destroy();
+            }
+            this.keyboardHandler = new KeyboardHandler(this);
+        }
+        
+        if (window.MouseHandler) {
+            if (this.mouseHandler) {
+                this.mouseHandler.destroy();
+            }
+            this.mouseHandler = new MouseHandler(this);
+            // selectionManager 已由 ManagerLoader.loadAllManagers 创建，无需重复创建
+        }
+    }
+    
+    setupSaveButton() {
+        const saveButton = document.getElementById('save-game-button');
+        if (saveButton) {
+            if (this.isOnlineMode) {
+                saveButton.style.display = 'none';
+                return;
+            }
+            saveButton.addEventListener('click', () => {
+                this.showSaveModal();
+            });
+        }
+    }
+
+    /**
+     * 当前是否处于 AI 控制的回合/布阵阶段。
+     * 这类时点棋盘状态是 AI 的中间态，手动存档读回无法保证可续跑，统一禁止保存；
+     * 旧版本遗留的这类存档由 GameInitManager.resumeAITurnIfNeeded() 兜底恢复。
+     */
+    isAIControlledTurn() {
+        if (this.isOnlineMode) return true;
+        if (this.aiVersusAi) return true;
+        if (this.gameModeType !== 'ai' && !this.aiPlayerId) return false;
+        if (this.isPreparationPhase) {
+            return !!(this.gameInitManager && typeof this.gameInitManager._isAIDeploymentTurn === 'function'
+                && this.gameInitManager._isAIDeploymentTurn());
+        }
+        return !!(this.turnManager && typeof this.turnManager._isAITurn === 'function'
+            && this.turnManager._isAITurn(this.playerManager.currentPlayerId));
+    }
+    
+    setupSurrenderButton() {
+        const btn = document.getElementById('surrender-button');
+        if (!btn) return;
+        // 默认投降功能
+        btn.textContent = '投降';
+        btn.title = '投降';
+        btn.onclick = () => this.showSurrenderConfirm();
+    }
+
+    /** AI 回合时将投降按钮切换为加速按钮 */
+    setupAIAccelerateButton() {
+        this.displayManager.setupAIAccelerateButton();
+    }
+
+    restoreSurrenderButton() {
+        this.displayManager.restoreSurrenderButton();
+    }
+    
+    showSurrenderConfirm() {
+        this.displayManager.showSurrenderConfirm();
+    }
+    
+    showSaveModal() {
+        if (this.isAIControlledTurn && this.isAIControlledTurn()) {
+            if (this.displayManager && this.displayManager.showMessage) {
+                this.displayManager.showMessage('AI 回合进行中，请等你的回合再存档');
+            }
+            return;
+        }
+        this.displayManager.showSaveModal();
+    }
+    
+    // setupPieceEventListeners 已弃用 — renderPiece 已通过 addEventListener 绑定事件
+    
+    cancelSelection() {
+        this.cardManager.cancelSelection();
+    }
+    
+    updateHealthBar(pieceElement, piece) {
+        this.healthBarController.updateUnitHealthBar(pieceElement, piece);
+    }
+    
+
+}
+
+window.WarPieceGame = WarPieceGame;

@@ -1,0 +1,1223 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/png" href="../images/ui/emblem.jpg">
+    <title>阵型攻击范围标注器 · 列王征阵</title>
+<style>
+    :root {
+        --bg: #0d1420;
+        --panel: #141d2c;
+        --panel-2: #1b2536;
+        --line: #2b3a52;
+        --text: #dbe4f0;
+        --muted: #8a9ab0;
+        --accent: #4f9dff;
+        --accent-2: #2f6fd0;
+        --unit: #6fb3ff;
+        --attack: #ff6b6b;
+        --dir: #ffd166;
+        --sel: #7ee787;
+        --grid-line: #26334a;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font: 14px/1.5 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+    }
+    header {
+        display: flex; align-items: center; gap: 16px;
+        padding: 12px 18px;
+        border-bottom: 1px solid var(--line);
+        background: var(--panel);
+    }
+    header h1 { font-size: 16px; margin: 0; font-weight: 600; letter-spacing: .5px; white-space: nowrap; }
+    header .hint { color: var(--muted); font-size: 12px; }
+    header .btn { white-space: nowrap; }
+    header .spacer { flex: 1; }
+    .btn {
+        background: var(--panel-2); color: var(--text);
+        border: 1px solid var(--line); border-radius: 6px;
+        padding: 6px 12px; cursor: pointer; font-size: 13px;
+        transition: background .15s, border-color .15s;
+    }
+    .btn:hover { background: #243149; border-color: #3b5174; }
+    .btn.primary { background: var(--accent-2); border-color: var(--accent); }
+    .btn.primary:hover { background: #3a7fe0; }
+    .btn.danger { border-color: #7a2f2f; }
+    .btn.danger:hover { background: #40212a; }
+    .btn:disabled { opacity: .45; cursor: not-allowed; }
+
+    main {
+        display: grid;
+        grid-template-columns: minmax(420px, 1fr) 380px;
+        gap: 16px;
+        padding: 16px;
+        align-items: start;
+    }
+    main > * { min-width: 0; }
+    .card {
+        min-width: 0;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 14px;
+    }
+    .card h2 {
+        font-size: 13px; text-transform: uppercase; letter-spacing: 1px;
+        color: var(--muted); margin: 0 0 10px; font-weight: 600;
+    }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+    .tool {
+        display: inline-flex; align-items: center; gap: 6px;
+        padding: 6px 11px; border-radius: 6px; cursor: pointer;
+        background: var(--panel-2); border: 1px solid var(--line); font-size: 13px;
+    }
+    .tool:hover { border-color: #3b5174; }
+    .tool.active { border-color: var(--accent); background: #1d3355; box-shadow: 0 0 0 1px var(--accent) inset; }
+    .tool .glyph { font-size: 15px; }
+    .sep { width: 1px; height: 22px; background: var(--line); margin: 0 4px; }
+
+    #grid {
+        display: grid;
+        gap: 2px;
+        background: var(--line);
+        padding: 2px;
+        border-radius: 8px;
+        width: max-content;
+        user-select: none;
+        touch-action: none;
+    }
+    .cell {
+        width: 34px; height: 34px;
+        background: #101a29;
+        border-radius: 4px;
+        display: flex; align-items: center; justify-content: center;
+        font-size: 17px; line-height: 1;
+        cursor: crosshair;
+        position: relative;
+        color: var(--muted);
+    }
+    .cell:hover { background: #17243a; }
+    .cell.unit { background: #12304f; color: var(--unit); font-weight: 700; }
+    .cell.attack { background: #3a1a22; color: var(--attack); font-weight: 700; }
+    .cell.eye { background: #2a2417; color: var(--dir); font-weight: 700; }
+    .cell.link-pending { outline: 2px solid var(--dir); outline-offset: -2px; }
+    .cell.link-end { box-shadow: inset 0 0 0 2px var(--dir); }
+    .cell .coord { display: none; }
+    .cell.dot::after {
+        content: ''; width: 4px; height: 4px; border-radius: 50%;
+        background: #22314a;
+    }
+    .grid-wrap { display: flex; gap: 14px; align-items: flex-start; }
+    .grid-stage { position: relative; width: max-content; }
+    #link-layer { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
+    #link-layer line { stroke: #ffd166; stroke-width: 2; stroke-dasharray: 5 3; opacity: .9; }
+    #link-layer circle.dot-end { fill: #ffd166; }
+    #link-layer circle.pending { fill: none; stroke: #7ee787; stroke-width: 2; }
+    .legend { font-size: 12px; color: var(--muted); display: grid; gap: 6px; }
+    .legend b { color: var(--text); font-weight: 600; }
+
+    .form-list { display: flex; flex-direction: column; gap: 6px; max-height: 230px; overflow: auto; }
+    .form-item {
+        display: flex; align-items: center; gap: 8px;
+        padding: 8px 10px; border-radius: 6px;
+        background: var(--panel-2); border: 1px solid var(--line); cursor: pointer;
+    }
+    .form-item:hover { border-color: #3b5174; }
+    .form-item.active { border-color: var(--accent); background: #1d3355; }
+    .form-item .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .form-item .meta { color: var(--muted); font-size: 12px; }
+    .form-item .del {
+        color: var(--muted); border: none; background: none; cursor: pointer; font-size: 14px;
+    }
+    .form-item .del:hover { color: var(--attack); }
+
+    .field { display: grid; gap: 6px; margin-bottom: 12px; }
+    .field label { font-size: 12px; color: var(--muted); }
+    input[type="text"], textarea, select, input[type="number"] {
+        width: 100%; background: #0f1826; color: var(--text);
+        border: 1px solid var(--line); border-radius: 6px;
+        padding: 7px 9px; font: inherit; font-size: 13px;
+    }
+    textarea { resize: vertical; min-height: 62px; }
+    input:focus, textarea:focus, select:focus { outline: none; border-color: var(--accent); }
+
+    #json-preview {
+        max-width: 100%;
+        background: #0b1220; border: 1px solid var(--line); border-radius: 8px;
+        padding: 10px; max-height: 260px; overflow: auto;
+        font: 12px/1.45 Consolas, "Cascadia Mono", monospace;
+        color: #9fb3cc; white-space: pre;
+    }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .status { font-size: 12px; color: var(--muted); min-height: 18px; }
+    .status.ok { color: var(--sel); }
+    .status.warn { color: var(--dir); }
+    .status.err { color: var(--attack); }
+    kbd {
+        background: #1b2536; border: 1px solid var(--line); border-bottom-width: 2px;
+        border-radius: 4px; padding: 0 5px; font-size: 11px; color: var(--text);
+    }
+    .modal-mask {
+        position: fixed; inset: 0; background: rgba(0, 0, 0, .55);
+        display: flex; align-items: center; justify-content: center; z-index: 50;
+    }
+    .modal-mask[hidden] { display: none; }
+    .modal {
+        width: min(720px, 92vw); max-height: 80vh; overflow: auto;
+        background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+        padding: 16px; box-shadow: 0 18px 60px rgba(0, 0, 0, .5);
+    }
+    .modal-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+    .modal-head .spacer { flex: 1; }
+    .server-list { display: grid; gap: 8px; }
+    .server-item {
+        display: flex; align-items: center; gap: 10px;
+        background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px;
+        padding: 9px 11px;
+    }
+    .server-item .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .server-item .meta { color: var(--muted); font-size: 12px; }
+    .server-item .actions { display: flex; gap: 6px; }
+    @media (max-width: 1280px) {
+        header .hint { display: none; }
+    }
+    @media (max-width: 980px) {
+        main { grid-template-columns: 1fr; }
+    }
+</style>
+    <script src="../utils/ui_theme.js"></script>
+</head>
+<body>
+<header>
+    <h1>阵型攻击范围标注器</h1>
+    <span class="hint">用 ⚪ 标单位、* 标攻击范围、@ 标阵眼；方向是阵型的整体属性（右侧选择，不画在图上）</span>
+    <span class="spacer"></span>
+    <input type="text" id="doc-name" placeholder="文档名（存服务端用）" title="服务端存档的名称" style="width:190px;background:#0b1220;border:1px solid var(--line);border-radius:6px;color:var(--text);padding:6px 8px;font-size:13px">
+    <button class="btn" id="btn-save-server" title="保存到服务端 data/formation-ranges/">保存到服务端</button>
+    <button class="btn" id="btn-open-server" title="打开服务端存档列表">服务端存档</button>
+    <span class="sep" style="height:20px"></span>
+    <button class="btn" id="btn-example" title="载入从游戏引擎生成的示例（examples/formation-ranges-engine.json）">载入引擎示例</button>
+    <button class="btn" id="btn-import">导入 JSON</button>
+    <button class="btn" id="btn-copy">复制 JSON</button>
+    <button class="btn primary" id="btn-export">导出 JSON</button>
+    <input type="file" id="file-import" accept=".json,application/json" hidden>
+</header>
+
+<main>
+    <section class="card">
+        <h2>网格</h2>
+        <div class="toolbar">
+            <div class="tool active" data-brush="unit"><span class="glyph">⚪</span>单位</div>
+            <div class="tool" data-brush="attack"><span class="glyph">*</span>攻击范围</div>
+            <div class="tool" data-brush="eye"><span class="glyph">@</span>阵眼</div>
+            <div class="tool" data-brush="link"><span class="glyph">🔗</span>连接</div>
+            <div class="tool" data-brush="erase"><span class="glyph">⌫</span>擦除</div>
+            <div class="sep"></div>
+            <button class="btn" id="btn-new">新建阵型</button>
+            <div class="sep"></div>
+            <label style="font-size:12px;color:var(--muted)">网格
+                <input type="number" id="grid-w" min="2" max="24" value="8" style="width:56px">
+                ×
+                <input type="number" id="grid-h" min="2" max="24" value="8" style="width:56px">
+            </label>
+        </div>
+
+        <div class="grid-wrap">
+            <div class="grid-stage">
+                <div id="grid"></div>
+                <svg id="link-layer" xmlns="http://www.w3.org/2000/svg"></svg>
+            </div>
+            <div class="legend">
+                <div><b>⚪ 单位</b>：该格站着单位</div>
+                <div><b>* 攻击范围</b>：该格能被攻击到</div>
+                <div><b>@ 阵眼</b>：阵型几何中心/缺口格，不放单位（楔形阵的阵眼）</div>
+                <div><b>🔗 连接</b>：先后点两格连一条线（单位 → 它带来的攻击范围），再点一次同一对格子断开</div>
+                <div><b>方向</b>：右侧下拉选择，是阵型的整体属性，<b>不画在网格上</b></div>
+                <div>坐标 row↓ / col→，左上角 (0,0)</div>
+                <div>快捷键：<kbd>1</kbd>单位 <kbd>2</kbd>范围 <kbd>3</kbd>阵眼 <kbd>4</kbd>连接 <kbd>5</kbd>擦除 <kbd>Esc</kbd>取消连接起点</div>
+            </div>
+        </div>
+        <div class="status" id="status" style="margin-top:10px"></div>
+    </section>
+
+    <aside style="display:grid;gap:16px">
+        <section class="card">
+            <h2>阵型列表</h2>
+            <div class="form-list" id="form-list"></div>
+        </section>
+
+        <section class="card" id="panel-props">
+            <h2>当前阵型</h2>
+            <div class="field">
+                <label>名称</label>
+                <input type="text" id="f-name" placeholder="例如：长矛兵楔形阵（向右，阵眼在左）">
+            </div>
+            <div class="field">
+                <label>方向（阵型的整体属性，不画在网格上）</label>
+                <div class="row">
+                    <select id="f-direction" style="flex:1;min-width:0">
+                        <option value="">（未指定方向）</option>
+                    </select>
+                </div>
+            </div>
+            <div class="field">
+                <label>适用阵型（来自游戏数据）</label>
+                <div class="row">
+                    <select id="f-formation" style="flex:1;min-width:0"></select>
+                    <button class="btn" id="btn-clear-formation" title="清除适用阵型选择">清除</button>
+                </div>
+            </div>
+            <div class="field">
+                <label>适用单位</label>
+                <select id="f-type"></select>
+            </div>
+            <div class="field">
+                <label>说明</label>
+                <textarea id="f-desc" placeholder="这个阵型怎么站位、攻击范围怎么算、有什么前提条件……"></textarea>
+            </div>
+            <div class="row">
+                <button class="btn" id="btn-clear-links">清空本阵型连接</button>
+                <button class="btn danger" id="btn-delete">删除该阵型</button>
+            </div>
+        </section>
+
+        <section class="card">
+            <h2>JSON 预览</h2>
+            <div id="json-preview"></div>
+            <div class="status" id="json-status" style="margin-top:8px"></div>
+        </section>
+    </aside>
+</main>
+
+<div class="modal-mask" id="server-modal" hidden>
+    <div class="modal">
+        <div class="modal-head">
+            <b>服务端存档</b>
+            <span class="meta" style="color:var(--muted);font-size:12px">data/formation-ranges/</span>
+            <span class="spacer"></span>
+            <button class="btn" id="btn-close-server">关闭</button>
+        </div>
+        <div id="server-list" class="server-list"><div class="meta">加载中…</div></div>
+        <div class="status" id="server-status" style="margin-top:10px"></div>
+    </div>
+</div>
+
+<script src="formation_model.js"></script>
+<script>
+(() => {
+    'use strict';
+    const F = window.FormationModel;
+    const STORAGE_KEY = 'warpiece.formationRanges.autosave.v1';
+
+    /* 单位类型（尝试从 data/units.json 补中文名，失败就用内置表） */
+    const UNIT_TYPES = [
+        { id: 'civilian', label: '民夫' },
+        { id: 'strong_civilian', label: '壮民夫' },
+        { id: 'swift_civilian', label: '快民夫' },
+        { id: 'thrower_civilian', label: '投掷民夫' },
+        { id: 'axe_warrior', label: '战斧兵' },
+        { id: 'armor_destroyer', label: '破甲锥手' },
+        { id: 'sword_warrior', label: '剑士' },
+        { id: 'spearman', label: '长矛兵' },
+        { id: 'strongman', label: '壮汉' },
+        { id: 'shield_bearer', label: '盾兵' },
+        { id: 'archer', label: '弓箭手' },
+        { id: 'crossbowman', label: '弩手' },
+        { id: 'cavalry', label: '轻骑兵' },
+        { id: 'knight', label: '骑士' },
+        { id: 'knight_apprentice', label: '骑士学徒' },
+        { id: 'mage', label: '法师' },
+        { id: 'healer', label: '治疗师' },
+        { id: 'ballista', label: '床弩' },
+        { id: 'elephant_warrior', label: '象兵' }
+    ];
+
+    /* ───────── 状态 ───────── */
+    let doc = F.createDoc(8, 8);
+    let selectedId = null;
+    let brush = 'unit';
+    let drag = { active: false, mode: null, start: null, last: null };
+    let pendingLinkStart = null;   // 连接笔刷：点下的第一个格子
+    let statusTimer = null;
+    let serverDocId = '';          // 服务端存档 id（保存过一次后复用，便于覆盖保存）
+
+    /* ───────── DOM ───────── */
+    const $ = id => document.getElementById(id);
+    const gridEl = $('grid');
+    const linkLayer = $('link-layer');
+    const listEl = $('form-list');
+    const nameEl = $('f-name');
+    const typeEl = $('f-type');
+    const formationEl = $('f-formation');
+    const directionEl = $('f-direction');
+    const descEl = $('f-desc');
+    const previewEl = $('json-preview');
+    const statusEl = $('status');
+    const jsonStatusEl = $('json-status');
+    const docNameEl = $('doc-name');
+
+    function selected() {
+        return selectedId ? F.getFormation(doc, selectedId) : null;
+    }
+
+    function setStatus(text, kind) {
+        statusEl.textContent = text || '';
+        statusEl.className = 'status' + (kind ? ' ' + kind : '');
+        if (statusTimer) clearTimeout(statusTimer);
+        if (text) statusTimer = setTimeout(() => { statusEl.textContent = ''; }, 4000);
+    }
+
+    function keyOf(row, col) { return row + ',' + col; }
+
+    /** 当前可用的单位列表：优先用文档里的 catalog，其次内置表 */
+    function unitOptions() {
+        const catalog = F.normalizeCatalog(doc.catalog);
+        if (catalog && catalog.units.length) return catalog.units;
+        return UNIT_TYPES;
+    }
+
+    /** 当前可用的阵型列表：优先用文档里的 catalog */
+    function formationOptions() {
+        const catalog = F.normalizeCatalog(doc.catalog);
+        return catalog ? catalog.formations : [];
+    }
+
+    /** 文档名：服务端存档名，也是导出文件名的一部分 */
+    function docName() {
+        const v = (docNameEl.value || '').trim();
+        if (v) return v;
+        return doc.formations.length === 1 ? doc.formations[0].name : '阵型标注 ' + new Date().toISOString().slice(0, 16).replace('T', ' ');
+    }
+
+    /* ───────── 初始化下拉框 ───────── */
+    function initUnitSelect() {
+        const current = typeEl.value;
+        typeEl.innerHTML = '';
+        const empty = document.createElement('option');
+        empty.value = '';
+        empty.textContent = '（未指定）';
+        typeEl.appendChild(empty);
+        for (const unit of unitOptions()) {
+            const opt = document.createElement('option');
+            opt.value = unit.id;
+            opt.textContent = unit.label + '（' + unit.id + '）';
+            typeEl.appendChild(opt);
+        }
+        typeEl.value = current || '';
+    }
+
+    /** 方向下拉框：方向是阵型的整体属性（不画在网格上） */
+    function initDirectionSelect() {
+        const current = directionEl.value;
+        directionEl.innerHTML = '';
+        const empty = document.createElement('option');
+        empty.value = '';
+        empty.textContent = '（未指定方向）';
+        directionEl.appendChild(empty);
+        for (const key of F.DIRECTION_KEYS) {
+            const dir = F.DIRECTIONS[key];
+            const opt = document.createElement('option');
+            opt.value = key;
+            opt.textContent = dir.glyph + ' ' + dir.label + '（' + dir.degrees + '°）';
+            directionEl.appendChild(opt);
+        }
+        directionEl.value = current || '';
+    }
+
+    /** 适用阵型下拉框：分组按「单位类型」，label 直接来自游戏数据 */
+    function initFormationSelect() {
+        const current = formationEl.value;
+        formationEl.innerHTML = '';
+        const empty = document.createElement('option');
+        empty.value = '';
+        empty.textContent = formationOptions().length ? '（未指定阵型）' : '（没有阵型目录，可导入含 catalog 的 JSON 或载入引擎示例）';
+        formationEl.appendChild(empty);
+
+        const groups = new Map();
+        for (const item of formationOptions()) {
+            const key = (item.unitTypes && item.unitTypes.length) ? item.unitTypes.join('/') : '其他';
+            if (!groups.has(key)) groups.set(key, []);
+            groups.get(key).push(item);
+        }
+        for (const [key, items] of groups) {
+            const group = document.createElement('optgroup');
+            group.label = key;
+            for (const item of items) {
+                const opt = document.createElement('option');
+                opt.value = item.id;
+                opt.textContent = item.label + (item.unitTypes && item.unitTypes.length ? '' : '');
+                group.appendChild(opt);
+            }
+            formationEl.appendChild(group);
+        }
+        formationEl.value = current || '';
+    }
+
+    function initDocName() {
+        docNameEl.value = localStorage.getItem('warpiece.formationRanges.docName') || '';
+        docNameEl.addEventListener('input', () => {
+            try { localStorage.setItem('warpiece.formationRanges.docName', docNameEl.value); } catch (_) { /* ignore */ }
+        });
+    }
+
+    /* ───────── 渲染 ───────── */
+    function renderToolbar() {
+        document.querySelectorAll('.tool').forEach(el => {
+            el.classList.toggle('active', el.dataset.brush === brush);
+        });
+    }
+
+    /* ───────── 渲染 ─────────
+     * 网格 DOM 只在「换阵型 / 改尺寸 / 导入 / 载入示例」时重建；
+     * 画一个格子只更新那一格。原因是重建会把指针下面的节点换掉，
+     * 浏览器会再补一个 pointerover，导致同一格被画两次（点一下等于没点）。
+     */
+    let cellEls = new Map();
+
+    function buildGrid() {
+        gridEl.style.gridTemplateColumns = `repeat(${doc.grid.width}, 34px)`;
+        gridEl.innerHTML = '';
+        cellEls = new Map();
+
+        for (let row = 0; row < doc.grid.height; row++) {
+            for (let col = 0; col < doc.grid.width; col++) {
+                const cell = document.createElement('div');
+                cell.className = 'cell';
+                cell.dataset.row = row;
+                cell.dataset.col = col;
+                gridEl.appendChild(cell);
+                cellEls.set(keyOf(row, col), cell);
+                updateCell(row, col);
+            }
+        }
+        renderLinks();
+    }
+
+    /** 只刷新一格 */
+    function updateCell(row, col) {
+        const cell = cellEls.get(keyOf(row, col));
+        if (!cell) return;
+        const f = selected();
+        const state = f ? F.cellState(f, row, col) : null;
+
+        cell.className = 'cell';
+        cell.textContent = '';
+
+        if (state === 'unit') { cell.classList.add('unit'); cell.textContent = '⚪'; }
+        else if (state === 'attack') { cell.classList.add('attack'); cell.textContent = '*'; }
+        else if (state === 'eye') { cell.classList.add('eye'); cell.textContent = '@'; }
+        else { cell.classList.add('dot'); }
+
+        if (pendingLinkStart && pendingLinkStart.row === row && pendingLinkStart.col === col) {
+            cell.classList.add('link-pending');
+        }
+        const f2 = selected();
+        if (f2 && (f2.links || []).some(l =>
+            (l.from.row === row && l.from.col === col) || (l.to.row === row && l.to.col === col))) {
+            cell.classList.add('link-end');
+        }
+    }
+
+    /** 在网格上画连接线（虚线），以及「等待第二个点」的起点圈 */
+    function renderLinks() {
+        if (!linkLayer) return;
+        linkLayer.innerHTML = '';
+        const width = gridEl.offsetWidth;
+        const height = gridEl.offsetHeight;
+        linkLayer.setAttribute('width', width);
+        linkLayer.setAttribute('height', height);
+        linkLayer.setAttribute('viewBox', '0 0 ' + width + ' ' + height);
+
+        const f = selected();
+        if (!f) return;
+        const gRect = gridEl.getBoundingClientRect();
+        const centerOf = (cell) => {
+            const el = cellEls.get(cell.row + ',' + cell.col);
+            if (!el) return null;
+            const r = el.getBoundingClientRect();
+            return { x: r.left - gRect.left + r.width / 2, y: r.top - gRect.top + r.height / 2 };
+        };
+
+        for (const link of f.links || []) {
+            const a = centerOf(link.from);
+            const b = centerOf(link.to);
+            if (!a || !b) continue;
+
+            // 线两端各缩进半个格子，避免压住格子里的 ⚪ / *
+            const dx = b.x - a.x;
+            const dy = b.y - a.y;
+            const len = Math.hypot(dx, dy) || 1;
+            const inset = Math.min(15, len / 3);
+            const ux = dx / len;
+            const uy = dy / len;
+            const a2 = { x: a.x + ux * inset, y: a.y + uy * inset };
+            const b2 = { x: b.x - ux * inset, y: b.y - uy * inset };
+
+            const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+            line.setAttribute('x1', a2.x);
+            line.setAttribute('y1', a2.y);
+            line.setAttribute('x2', b2.x);
+            line.setAttribute('y2', b2.y);
+            linkLayer.appendChild(line);
+            for (const p of [a2, b2]) {
+                const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+                dot.setAttribute('class', 'dot-end');
+                dot.setAttribute('cx', p.x);
+                dot.setAttribute('cy', p.y);
+                dot.setAttribute('r', 2.5);
+                linkLayer.appendChild(dot);
+            }
+        }
+
+        if (pendingLinkStart) {
+            const p = centerOf(pendingLinkStart);
+            if (p) {
+                const ring = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+                ring.setAttribute('class', 'pending');
+                ring.setAttribute('cx', p.x);
+                ring.setAttribute('cy', p.y);
+                ring.setAttribute('r', 12);
+                linkLayer.appendChild(ring);
+            }
+        }
+    }
+
+    /** 批量刷新若干格（传 'all' 才会重建 DOM） */
+    function refreshCells(cells) {
+        if (cells === 'all') { buildGrid(); return; }
+        if (!Array.isArray(cells)) return;
+        for (const c of cells) updateCell(c.row, c.col);
+    }
+
+    function renderList() {
+        listEl.innerHTML = '';
+        if (!doc.formations.length) {
+            const empty = document.createElement('div');
+            empty.className = 'meta';
+            empty.style.padding = '6px 2px';
+            empty.textContent = '还没有阵型，点「新建阵型」开始';
+            listEl.appendChild(empty);
+            return;
+        }
+        for (const f of doc.formations) {
+            const item = document.createElement('div');
+            item.className = 'form-item' + (f.id === selectedId ? ' active' : '');
+            item.dataset.id = f.id;
+            item.title = f.name + (f.formationLabel ? '（' + f.formationLabel + '）' : '');
+
+            const name = document.createElement('span');
+            name.className = 'name';
+            name.textContent = f.name || '未命名阵型';
+
+            const meta = document.createElement('span');
+            meta.className = 'meta';
+            const dir = F.DIRECTIONS[f.direction];
+            meta.textContent = (f.unitCells.length) + '单位 / ' + (f.attackCells.length) + '范围'
+                + ((f.eyeCells || []).length ? ' / ' + f.eyeCells.length + '阵眼' : '')
+                + (dir ? ' · ' + dir.label : '');
+
+            const del = document.createElement('button');
+            del.className = 'del';
+            del.textContent = '✕';
+            del.title = '删除这个阵型';
+            del.addEventListener('click', (e) => {
+                e.stopPropagation();
+                deleteFormation(f.id);
+            });
+
+            item.appendChild(name);
+            item.appendChild(meta);
+            item.appendChild(del);
+            item.addEventListener('click', () => {
+                selectedId = f.id;
+                pendingLinkStart = null;
+                renderAll();
+            });
+            listEl.appendChild(item);
+        }
+    }
+
+    function renderProps() {
+        const f = selected();
+        const disabled = !f;
+        nameEl.disabled = disabled;
+        typeEl.disabled = disabled;
+        formationEl.disabled = disabled;
+        directionEl.disabled = disabled;
+        descEl.disabled = disabled;
+        $('btn-delete').disabled = disabled;
+        const clearLinks = $('btn-clear-links');
+        if (clearLinks) clearLinks.disabled = disabled;
+
+        nameEl.value = f ? f.name : '';
+        typeEl.value = f ? (f.unitType || '') : '';
+        formationEl.value = f ? (f.formationType || '') : '';
+        directionEl.value = f ? (f.direction || '') : '';
+        descEl.value = f ? (f.description || '') : '';
+    }
+
+    function renderPreview() {
+        const errors = F.validate(doc);
+        const json = F.serialize(doc);
+        previewEl.textContent = JSON.stringify(json, null, 2);
+        if (errors.length) {
+            jsonStatusEl.className = 'status err';
+            jsonStatusEl.textContent = '还有问题：' + errors.join('；');
+        } else {
+            jsonStatusEl.className = 'status ok';
+            jsonStatusEl.textContent = '校验通过：' + doc.formations.length + ' 个阵型，可导出';
+        }
+        return { json, errors };
+    }
+
+    function renderAll() {
+        renderToolbar();
+        buildGrid();
+        renderList();
+        renderProps();
+        renderPreview();
+    }
+
+    /* ───────── 持久化 ───────── */
+    /**
+     * @param {string|null} message 状态栏提示
+     * @param {'all'|Array<{row:number,col:number}>|undefined} cells 需要刷新的格子；'all' 重建网格
+     */
+    function commit(message, cells) {
+        if (message) setStatus(message, 'ok');
+        try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(F.serialize(doc)));
+        } catch (_) { /* 隐私模式下忽略 */ }
+        renderToolbar();
+        renderList();
+        renderProps();
+        renderPreview();
+        refreshCells(cells === undefined ? [] : cells);
+        renderLinks();
+    }
+
+    function loadFromStorage() {
+        try {
+            const raw = localStorage.getItem(STORAGE_KEY);
+            if (!raw) return false;
+            doc = F.deserialize(raw);
+            selectedId = doc.formations.length ? doc.formations[0].id : null;
+            return true;
+        } catch (_) {
+            return false;
+        }
+    }
+
+    /* ───────── 交互 ───────── */
+    function setBrush(next) {
+        brush = next;
+        renderToolbar();
+    }
+
+    function ensureFormation() {
+        let f = selected();
+        if (!f) {
+            f = F.addFormation(doc, { name: '阵型 ' + (doc.formations.length + 1) });
+            selectedId = f.id;
+        }
+        return f;
+    }
+
+    function paintCell(row, col) {
+        const f = ensureFormation();
+        const kind = brush === 'unit' ? F.CELL_UNIT
+            : brush === 'attack' ? F.CELL_ATTACK
+                : brush === 'eye' ? F.CELL_EYE
+                    : null;
+        const wasMarked = !!F.cellState(f, row, col);
+        F.toggleCell(f, kind, row, col);
+        const nowMarked = !!F.cellState(f, row, col);
+        let pruned = 0;
+        if (wasMarked && !nowMarked) pruned = F.pruneLinks(f);
+        commit(pruned ? ('已擦除该格，并清掉 ' + pruned + ' 条相关连线') : null, [{ row, col }]);
+    }
+
+    gridEl.addEventListener('pointerdown', (e) => {
+        const cell = e.target.closest('.cell');
+        if (!cell) return;
+        const row = +cell.dataset.row;
+        const col = +cell.dataset.col;
+        const k = keyOf(row, col);
+
+        drag.active = true;
+        drag.start = { row, col };
+        drag.last = k;
+        drag.visited = new Set([k]);
+
+        if (brush === 'link') {
+            if (e.button !== 0) { pendingLinkStart = null; renderLinks(); return; }
+            const f = ensureFormation();
+            if (!pendingLinkStart) {
+                pendingLinkStart = { row, col };
+                updateCell(row, col);
+                renderLinks();
+                setStatus('已选中起点 (' + row + ',' + col + ')，再点一格连过去（同一对格子再点一次=断开）', 'ok');
+                return;
+            }
+            if (pendingLinkStart.row === row && pendingLinkStart.col === col) {
+                pendingLinkStart = null;
+                updateCell(row, col);
+                renderLinks();
+                setStatus('已取消起点', 'warn');
+                return;
+            }
+            const prev = pendingLinkStart;
+            const result = F.toggleLink(f, prev, { row, col });
+            pendingLinkStart = null;
+            commit(result === 'added' ? ('已连接 (' + prev.row + ',' + prev.col + ') → (' + row + ',' + col + ')')
+                : (result === 'removed' ? '已断开这条连接' : '这两个格子不能连（同一格或已经有线）'),
+                [{ row, col }, { row: prev.row, col: prev.col }]);
+            return;
+        }
+
+        paintCell(row, col);
+        e.preventDefault();
+    });
+
+    gridEl.addEventListener('pointerover', (e) => {
+        if (!drag.active) return;
+        const cell = e.target.closest('.cell');
+        if (!cell) return;
+        const row = +cell.dataset.row;
+        const col = +cell.dataset.col;
+        const k = keyOf(row, col);
+        // 同一格不重复处理：否则一次点击会被 pointerdown + pointerover 各画一次（等于没画）
+        if (k === drag.last) return;
+        drag.last = k;
+
+        if (brush === 'link') return;      // 连接笔刷不拖拽：一次点击定一个端点
+
+        if (drag.visited.has(k)) return;   // 一次拖动里每格只作用一次
+        drag.visited.add(k);
+        paintCell(row, col);
+    });
+
+    window.addEventListener('pointerup', () => {
+        if (!drag.active) return;
+        drag.active = false;
+        drag.visited = null;
+        drag.last = null;
+        renderToolbar();
+    });
+
+    window.addEventListener('pointercancel', () => {
+        drag.active = false;
+        drag.visited = null;
+        drag.last = null;
+    });
+
+    document.querySelectorAll('.tool').forEach(el => {
+        el.addEventListener('click', () => setBrush(el.dataset.brush));
+    });
+
+    $('btn-new').addEventListener('click', () => {
+        const f = F.addFormation(doc, { name: '阵型 ' + (doc.formations.length + 1) });
+        selectedId = f.id;
+        commit('已新建「' + f.name + '」', 'all');
+        nameEl.focus();
+        nameEl.select();
+    });
+
+    $('btn-clear-formation').addEventListener('click', () => {
+        const f = selected();
+        if (!f) return;
+        F.setFormationType(f, '', '');
+        commit('已清除适用阵型');
+    });
+
+    $('btn-clear-links').addEventListener('click', () => {
+        const f = selected();
+        if (!f) return;
+        const n = (f.links || []).length;
+        f.links = [];
+        commit(n ? ('已清空 ' + n + ' 条连接') : '本来就没有连接', 'all');
+    });
+
+    $('btn-delete').addEventListener('click', () => {
+        if (selectedId) deleteFormation(selectedId);
+    });
+
+    function deleteFormation(id) {
+        const f = F.getFormation(doc, id);
+        if (!f) return;
+        if (!confirm('删除阵型「' + (f.name || '未命名') + '」？')) return;
+        F.removeFormation(doc, id);
+        if (selectedId === id) selectedId = doc.formations.length ? doc.formations[0].id : null;
+        commit('已删除', 'all');
+    }
+
+    nameEl.addEventListener('input', () => {
+        const f = selected();
+        if (!f) return;
+        f.name = nameEl.value;
+        renderList();
+        renderPreview();
+        scheduleSave();
+    });
+
+    typeEl.addEventListener('change', () => {
+        const f = selected();
+        if (!f) return;
+        f.unitType = typeEl.value;
+        renderList();
+        renderPreview();
+        scheduleSave();
+    });
+
+    formationEl.addEventListener('change', () => {
+        const f = selected();
+        if (!f) return;
+        const opt = formationEl.options[formationEl.selectedIndex];
+        F.setFormationType(f, formationEl.value, formationEl.value ? (opt ? opt.textContent : '') : '');
+        renderList();
+        renderPreview();
+        scheduleSave();
+        setStatus(f.formationType ? ('适用阵型：' + f.formationLabel) : '已清除适用阵型', 'ok');
+    });
+
+    directionEl.addEventListener('change', () => {
+        const f = selected();
+        if (!f) return;
+        F.setDirection(f, directionEl.value);
+        renderList();
+        renderPreview();
+        scheduleSave();
+        const dir = F.DIRECTIONS[f.direction];
+        setStatus(dir ? ('方向：' + dir.label + '（' + dir.degrees + '°，整体属性，不画在图上）') : '已清除方向', 'ok');
+    });
+
+    descEl.addEventListener('input', () => {
+        const f = selected();
+        if (!f) return;
+        f.description = descEl.value;
+        renderPreview();
+        scheduleSave();
+    });
+
+    let saveTimer = null;
+    function scheduleSave() {
+        if (saveTimer) clearTimeout(saveTimer);
+        saveTimer = setTimeout(() => {
+            try { localStorage.setItem(STORAGE_KEY, JSON.stringify(F.serialize(doc))); } catch (_) {}
+        }, 400);
+    }
+
+    /* ───────── 服务端存档（/api/formation-ranges） ───────── */
+    const API = '/api/formation-ranges';
+
+    async function apiJson(url, options) {
+        const res = await fetch(url, Object.assign({ headers: { 'Content-Type': 'application/json' } }, options || {}));
+        const text = await res.text();
+        let data = null;
+        try { data = text ? JSON.parse(text) : null; } catch (_) { /* ignore */ }
+        if (!res.ok || !data || data.ok === false) {
+            throw new Error((data && (data.error || data.message)) || ('HTTP ' + res.status));
+        }
+        return data;
+    }
+
+    $('btn-save-server').addEventListener('click', async () => {
+        const name = docName();
+        try {
+            const data = await apiJson(API, {
+                method: 'POST',
+                body: JSON.stringify({ id: serverDocId || undefined, name, doc: F.serialize(doc) })
+            });
+            serverDocId = data.id;
+            setStatus('已保存到服务端：' + name, 'ok');
+        } catch (err) {
+            setStatus('保存失败：' + err.message + '（file:// 打开时不可用，请先起 server.js）', 'err');
+        }
+    });
+
+    function renderServerList(items) {
+        const box = $('server-list');
+        box.innerHTML = '';
+        if (!items.length) {
+            const empty = document.createElement('div');
+            empty.className = 'meta';
+            empty.textContent = '还没有服务端存档';
+            box.appendChild(empty);
+            return;
+        }
+        for (const item of items) {
+            const row = document.createElement('div');
+            row.className = 'server-item';
+
+            const name = document.createElement('span');
+            name.className = 'name';
+            name.textContent = item.name || item.id;
+
+            const meta = document.createElement('span');
+            meta.className = 'meta';
+            meta.textContent = (item.formations || 0) + ' 阵型 / ' + (item.unitCells || 0) + ' 单位格 / '
+                + (item.attackCells || 0) + ' 范围格'
+                + (item.updatedAt ? ' · ' + new Date(item.updatedAt).toLocaleString() : '');
+
+            const actions = document.createElement('span');
+            actions.className = 'actions';
+            const loadBtn = document.createElement('button');
+            loadBtn.className = 'btn';
+            loadBtn.textContent = '载入';
+            loadBtn.addEventListener('click', () => loadServerDoc(item.id));
+            const delBtn = document.createElement('button');
+            delBtn.className = 'btn danger';
+            delBtn.textContent = '删除';
+            delBtn.addEventListener('click', () => deleteServerDoc(item));
+            actions.appendChild(loadBtn);
+            actions.appendChild(delBtn);
+
+            row.appendChild(name);
+            row.appendChild(meta);
+            row.appendChild(actions);
+            box.appendChild(row);
+        }
+    }
+
+    async function refreshServerList() {
+        const box = $('server-list');
+        try {
+            const data = await apiJson(API);
+            renderServerList(data.items || []);
+            $('server-status').textContent = '';
+        } catch (err) {
+            box.innerHTML = '';
+            const msg = document.createElement('div');
+            msg.className = 'status err';
+            msg.textContent = '读取失败：' + err.message + '（file:// 打开时不可用，请先起 server.js）';
+            box.appendChild(msg);
+        }
+    }
+
+    async function loadServerDoc(id) {
+        try {
+            const data = await apiJson(API + '/' + encodeURIComponent(id));
+            doc = F.deserialize(data.doc);
+            serverDocId = data.id;
+            docNameEl.value = data.name || '';
+            selectedId = doc.formations.length ? doc.formations[0].id : null;
+            $('grid-w').value = doc.grid.width;
+            $('grid-h').value = doc.grid.height;
+            initUnitSelect();
+            initFormationSelect();
+            initDirectionSelect();
+            commit('已载入服务端存档：' + (data.name || id), 'all');
+            $('server-modal').hidden = true;
+        } catch (err) {
+            $('server-status').textContent = '载入失败：' + err.message;
+        }
+    }
+
+    async function deleteServerDoc(item) {
+        if (!confirm('删除服务端存档「' + (item.name || item.id) + '」？')) return;
+        try {
+            await apiJson(API + '/' + encodeURIComponent(item.id), { method: 'DELETE' });
+            if (serverDocId === item.id) serverDocId = '';
+            await refreshServerList();
+        } catch (err) {
+            $('server-status').textContent = '删除失败：' + err.message;
+        }
+    }
+
+    $('btn-open-server').addEventListener('click', () => {
+        $('server-modal').hidden = false;
+        refreshServerList();
+    });
+    $('btn-close-server').addEventListener('click', () => { $('server-modal').hidden = true; });
+    $('server-modal').addEventListener('click', (e) => {
+        if (e.target === $('server-modal')) $('server-modal').hidden = true;
+    });
+
+    /* ───────── 导入 / 导出 ───────── */
+    $('btn-import').addEventListener('click', () => $('file-import').click());
+    $('file-import').addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+            try {
+                const next = F.deserialize(String(reader.result));
+                doc = next;
+                selectedId = doc.formations.length ? doc.formations[0].id : null;
+                serverDocId = '';
+                $('grid-w').value = doc.grid.width;
+                $('grid-h').value = doc.grid.height;
+                initUnitSelect();
+                initFormationSelect();
+                initDirectionSelect();
+                commit('已导入 ' + doc.formations.length + ' 个阵型', 'all');
+            } catch (err) {
+                setStatus('导入失败：' + err.message, 'err');
+            }
+            e.target.value = '';
+        };
+        reader.readAsText(file);
+    });
+
+    function buildJsonText() {
+        return JSON.stringify(F.serialize(doc), null, 2);
+    }
+
+    $('btn-copy').addEventListener('click', async () => {
+        const text = buildJsonText();
+        try {
+            await navigator.clipboard.writeText(text);
+            setStatus('JSON 已复制到剪贴板', 'ok');
+        } catch (_) {
+            // 剪贴板权限不可用：退化成选中预览文本
+            const range = document.createRange();
+            range.selectNodeContents(previewEl);
+            const sel = window.getSelection();
+            sel.removeAllRanges();
+            sel.addRange(range);
+            setStatus('已选中预览文本，按 Ctrl+C 复制', 'warn');
+        }
+    });
+
+    $('btn-export').addEventListener('click', () => {
+        const errors = F.validate(doc);
+        if (errors.length && !confirm('还有 ' + errors.length + ' 个问题（' + errors[0] + '），仍然导出？')) return;
+        const text = buildJsonText();
+        const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 16);
+        const blob = new Blob([text], { type: 'application/json;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'formation-ranges-' + stamp + '.json';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        setStatus('已导出 ' + a.download, 'ok');
+    });
+
+    /* ───────── 网格尺寸 ───────── */
+    function applyGridSize() {
+        const w = Math.max(2, Math.min(24, Number($('grid-w').value) || 8));
+        const h = Math.max(2, Math.min(24, Number($('grid-h').value) || 8));
+        $('grid-w').value = w;
+        $('grid-h').value = h;
+        doc.grid.width = w;
+        doc.grid.height = h;
+
+        // 越界的格子裁掉
+        let dropped = 0;
+        for (const f of doc.formations) {
+            const keep = c => c.row >= 0 && c.row < h && c.col >= 0 && c.col < w;
+            const beforeCount = f.unitCells.length + f.attackCells.length + (f.eyeCells || []).length;
+            f.unitCells = f.unitCells.filter(keep);
+            f.attackCells = f.attackCells.filter(keep);
+            f.eyeCells = (f.eyeCells || []).filter(keep);
+            dropped += beforeCount - (f.unitCells.length + f.attackCells.length + f.eyeCells.length);
+        }
+        commit(dropped ? ('网格改为 ' + w + '×' + h + '，裁掉 ' + dropped + ' 个越界格') : ('网格改为 ' + w + '×' + h), 'all');
+    }
+
+    $('grid-w').addEventListener('change', applyGridSize);
+    $('grid-h').addEventListener('change', applyGridSize);
+
+    /* ───────── 示例（优先载入 tools/gen_formation_examples.js 从引擎生成的示例） ───────── */
+    async function loadEngineExample() {
+        const res = await fetch('examples/formation-ranges-engine.json', { cache: 'no-store' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return F.deserialize(await res.text());
+    }
+
+    $('btn-example').addEventListener('click', async () => {
+        if (!confirm('载入引擎示例会替换当前内容，继续？')) return;
+        try {
+            doc = await loadEngineExample();
+        } catch (err) {
+            // 直接双击 file:// 打开时 fetch 会被浏览器的同源策略拦掉，退化成内置兜底示例
+            doc = F.createDoc(8, 8, {
+                units: UNIT_TYPES,
+                formations: [{ id: 'spearman_wedge@0', label: '长矛兵楔形阵·向左（内置兜底）', unitTypes: ['spearman'] }]
+            });
+            const f = F.addFormation(doc, {
+                name: '长矛兵楔形阵·向左（内置兜底示例）',
+                unitType: 'spearman',
+                formationType: 'spearman_wedge@0',
+                formationLabel: '长矛兵楔形阵·向左（内置兜底）',
+                direction: 'left',
+                description: '引擎示例文件读取失败（' + err.message + '）。这是内置兜底示意：用 http 打开页面（起 server.js 后访问）会载入完整引擎示例。'
+            });
+            F.setCells(f, F.CELL_UNIT, [{ row: 3, col: 2 }, { row: 3, col: 4 }, { row: 2, col: 3 }]);
+            F.setCells(f, F.CELL_ATTACK, [{ row: 3, col: 1 }, { row: 2, col: 1 }, { row: 1, col: 1 }]);
+            F.setCells(f, F.CELL_EYE, [{ row: 3, col: 3 }]);
+        }
+        selectedId = doc.formations.length ? doc.formations[0].id : null;
+        serverDocId = '';
+        $('grid-w').value = doc.grid.width;
+        $('grid-h').value = doc.grid.height;
+        initUnitSelect();
+        initFormationSelect();
+        initDirectionSelect();
+        commit('已载入 ' + doc.formations.length + ' 个示例阵型', 'all');
+    });
+
+    /* ───────── 快捷键 ───────── */
+    window.addEventListener('keydown', (e) => {
+        if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+        const map = { '1': 'unit', '2': 'attack', '3': 'eye', '4': 'link', '5': 'erase' };
+        if (map[e.key]) { setBrush(map[e.key]); return; }
+        if (e.key === 'Escape') {
+            if (pendingLinkStart) {
+                const prev = pendingLinkStart;
+                pendingLinkStart = null;
+                updateCell(prev.row, prev.col);
+                renderLinks();
+            }
+        }
+    });
+
+    /* ───────── 启动 ───────── */
+    initDocName();
+    initUnitSelect();
+    initFormationSelect();
+    initDirectionSelect();
+
+
+    if (!loadFromStorage()) {
+        const first = F.addFormation(doc, { name: '阵型 1' });
+        selectedId = first.id;
+    } else if (!selectedId && doc.formations.length) {
+        selectedId = doc.formations[0].id;
+    }
+
+    $('grid-w').value = doc.grid.width;
+    $('grid-h').value = doc.grid.height;
+    renderAll();
+    setStatus('就绪：点格子开始标注；右侧选「适用阵型 / 适用单位」，或先「载入引擎示例」看看', 'ok');
+
+    /* 文档里没有 catalog 时，尝试读同目录的 formation-catalog.json（起 server.js 后可用；file:// 下忽略） */
+    (async () => {
+        if (F.normalizeCatalog(doc.catalog)) return;
+        try {
+            const res = await fetch('formation-catalog.json', { cache: 'no-store' });
+            if (!res.ok) return;
+            const catalog = F.normalizeCatalog(await res.json());
+            if (!catalog) return;
+            doc.catalog = catalog;
+            initUnitSelect();
+            initFormationSelect();
+            initDirectionSelect();
+            commit(null);
+        } catch (_) { /* file:// 下忽略 */ }
+    })();
+})();
+</script>
+<!-- BUG 速记（右下角 🐞 / Ctrl+Shift+B），记录存服务端 /api/bugs -->
+<script src="../ui/bug_notebook.js"></script>
+</body>
+</html>

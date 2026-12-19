@@ -1,0 +1,71 @@
+{
+  "_comment": "游戏全局配置。编辑后重启服务器生效。",
+  "game": {
+    "actionPointLimit": 10
+  },
+  "grid": {
+    "cellSize": 30,
+    "gap": 2,
+    "width": 50,
+    "height": 30
+  },
+  "base": {
+    "centerRow": 15,
+    "player1BaseCol": 5,
+    "player2BaseCol": 45,
+    "size": 5,
+    "damage": 1,
+    "health": 128,
+    "maxLevel": 2,
+    "unitLimit": 32,
+    "armorValue": 3,
+    "armorDurability": 3
+  },
+  "battle": {
+    "shieldDamage": 4,
+    "axeExtraDamage": 4
+  },
+  "formation": {
+    "hexagramDamage": 8,
+    "armorDestroyerDamage": 24,
+    "throwerAttackPower": 6
+  },
+  "animation": {
+    "delayMs": 100,
+    "deathDelay": 500
+  },
+  "initial": {
+    "player1StartRow": 10,
+    "player1StartCol": 20,
+    "player2StartRow": 10,
+    "player2StartCol": 30,
+    "initialUnitsCount": 3
+  },
+  "training": {
+    "strongmanReq": 4,
+    "knightReq": 6,
+    "cavalryReq": 5,
+    "swiftCivilianStrong": 2,
+    "swiftCivilianKnight": 5,
+    "throwerCivilian": 2,
+    "swiftCivilianStrongLv2": 3,
+    "knightApprenticeReq": 2,
+    "civilianReq": 3,
+    "axeWarriorReq": 2,
+    "swiftCivilianArcher": 2,
+    "throwerCivilianRange": 2,
+    "spearmanReq": 2
+  },
+  "player": {
+    "initialGold": 32,
+    "initialActionPoints": 8,
+    "maxTrainingCamps": 5
+  },
+  "building": {
+    "campfire": { "price": 6, "visionRange": 7, "health": 12, "size": 1 },
+    "upgradeCostDay1": 128,
+    "upgradeCostAfterDay1": 256,
+    "elephantLimit": 2,
+    "recruitActionPoints": 3
+  }
+}

@@ -1,0 +1,896 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>二次曲面弹球 · 32×32</title>
+<style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+        overflow: hidden;
+        background: #07080f;
+        font-family: 'Courier New', Courier, monospace;
+        color: #c8d2e8;
+        image-rendering: pixelated;
+    }
+    canvas { display: block; }
+
+    #overlay {
+        position: fixed; inset: 0; z-index: 20;
+        display: flex; align-items: center; justify-content: center;
+        background: radial-gradient(ellipse at center, rgba(14,16,28,.82) 0%, rgba(5,6,12,.96) 100%);
+        cursor: pointer;
+        user-select: none;
+    }
+    #overlay .box {
+        text-align: center;
+        border: 3px solid #3a4a6a;
+        background: #10131f;
+        padding: 42px 60px;
+        box-shadow: 8px 8px 0 rgba(0,0,0,.6);
+    }
+    #overlay h1 { font-size: 25px; letter-spacing: 6px; color: #7fb0ff; margin-bottom: 14px; }
+    #overlay p  { font-size: 14px; line-height: 2.1; color: #9fb0cc; }
+    #overlay .blink { color: #ffd27f; animation: blink 1.1s steps(2) infinite; font-size: 15px; }
+    @keyframes blink { 50% { opacity: .25; } }
+
+    /* ── 控制面板 ── */
+    #panel {
+        position: fixed; top: 14px; left: 14px; z-index: 15;
+        display: flex; gap: 8px; align-items: center;
+        background: rgba(16,19,31,.88);
+        border: 2px solid #3a4a6a;
+        padding: 8px 10px;
+        box-shadow: 4px 4px 0 rgba(0,0,0,.5);
+    }
+    #panel button, #panel select {
+        background: #141a2c; color: #c8d2e8;
+        border: 1px solid #3a4a6a;
+        padding: 5px 10px;
+        font-family: inherit; font-size: 13px;
+        cursor: pointer;
+    }
+    #panel button:hover, #panel select:hover { border-color: #7fb0ff; color: #7fb0ff; }
+    #panel select option { background: #141a2c; }
+
+    /* 平面内外速度差 / 高度 滑杆 */
+    #lblPlaneWrap, #lblFloatH {
+        display: inline-flex; align-items: center; gap: 6px;
+        font-size: 12px; color: #9fb0cc;
+        padding: 3px 6px;
+        border-left: 1px solid #2a3550;
+        user-select: none;
+    }
+    #sldPlane, #sldFloatH {
+        width: 110px; accent-color: #7fb0ff; cursor: pointer;
+    }
+    #sldPlaneVal, #sldFloatHVal {
+        color: #7fb0ff; min-width: 34px; text-align: right;
+    }
+
+    #info {
+        position: fixed; left: 14px; bottom: 12px; z-index: 5;
+        font-size: 12px; color: #6f7d99; line-height: 1.8;
+        text-shadow: 0 1px 2px #000;
+        pointer-events: none;
+    }
+    #info b { color: #7fb0ff; }
+</style>
+</head>
+<body>
+
+<div id="overlay">
+    <div class="box">
+        <h1>二次曲面 · 弹球</h1>
+        <p>蓝色小球（方形 / 圆形 / 三角形 / 六边形）悬浮于银色曲面之上</p>
+        <p>🔴 红球与蓝球弹性碰撞 · 可开关 · 面板可切换乐器音色</p>
+        <p>点击后下落 · 理想弹性 · 永不停止</p>
+        <p>左键拖动视角 · 滚轮缩放 · 顶部面板可暂停 / 切换曲面与形状 / 重新下落</p>
+        <p class="blink">▸ 点击任意处开始 ◂</p>
+    </div>
+</div>
+
+<div id="panel">
+    <button id="btnPause">⏸ 暂停</button>
+    <select id="selSurface">
+        <option value="paraboloid" selected>抛物面</option>
+        <option value="paraboloidSteep">陡峭抛物面</option>
+        <option value="paraboloidShallow">平缓抛物面</option>
+        <option value="sphere">球面（圆面）</option>
+        <option value="spheroid">扁球面</option>
+        <option value="hyperboloid">双曲面</option>
+        <option value="hyperboloidDeep">深双曲面</option>
+        <option value="cone">圆锥面</option>
+        <option value="plane">平面</option>
+        <option value="saddle">马鞍面</option>
+    </select>
+    <select id="selPattern">
+        <option value="square" selected>方形</option>
+        <option value="circle">圆形</option>
+        <option value="triangle">三角形</option>
+        <option value="hexagon">六边形</option>
+    </select>
+    <button id="btnRed" title="红球：与蓝球弹性碰撞，开启后犁过球阵">🔴 红球：开</button>
+    <button id="btnReset">↻ 重新下落</button>
+    <select id="selInst" title="乐器音色">
+        <option value="marimba" selected>马林巴</option>
+        <option value="piano">钢琴</option>
+        <option value="musicbox">八音盒</option>
+        <option value="bell">玻璃钟</option>
+        <option value="woodblock">木鱼</option>
+        <option value="tuningfork">音叉</option>
+    </select>
+    <label id="lblPlaneWrap" title="平面：最外与最内球自由落体末端速度差（负值 = 越靠中心加速度越大）">内外速差
+        <input type="range" id="sldPlane" min="-100" max="100" value="2" step="1">
+        <span id="sldPlaneVal">2%</span>
+    </label>
+    <label id="lblPlaneH" title="小球初始悬浮高度（曲面最高点以上，松开滑杆后重新下落，所有面通用）">悬浮高度
+        <input type="range" id="sldFloatH" min="1" max="10" value="2.5" step="0.5">
+        <span id="sldFloatHVal">2.5</span>
+    </label>
+</div>
+
+<div id="info">
+    表面 <b id="cSurf">抛物面</b> &nbsp;|&nbsp; 小球 <b id="cBall">1024</b>
+    &nbsp;|&nbsp; 碰撞 <b id="cHit">0</b> &nbsp;|&nbsp; 音高 F3 → F6
+</div>
+
+<!-- 本地 three.js / OrbitControls；缺失时回退 CDN -->
+<script src="three.min.js"></script>
+<script>
+if (!window.THREE) {
+    var s = document.createElement('script');
+    s.src = 'https://unpkg.com/three@0.128.0/build/three.min.js';
+    document.head.appendChild(s);
+}
+</script>
+<script src="OrbitControls.js"></script>
+<script>
+if (window.THREE && !THREE.OrbitControls) {
+    var s2 = document.createElement('script');
+    s2.src = 'https://unpkg.com/three@0.128.0/examples/js/controls/OrbitControls.js';
+    document.head.appendChild(s2);
+}
+</script>
+
+<script>
+(function () {
+    'use strict';
+
+    // ────────────────────────── 参数 ──────────────────────────
+    var N = 32;                       // 方形网格边长
+    var COUNT = 1024;                 // 当前球数（随阵列形状变化，见 PATTERNS）
+    var EDGE = 8.5;                   // 曲面可视半径（圆柱边界）
+    var SPAN = 11.8;                  // 方形阵列跨度（四角 r≈8.4 < EDGE）
+    var BALL_R = 0.16;                // 小球半径
+    var FLOAT_H = 0;                  // 实际悬浮绝对高度（按曲面计算，见 computeFloatH）
+    var G = 14.0;                     // 重力加速度
+    var DT = 1 / 120;                 // 物理固定步长
+
+    // ────────────────── 初始阵列形状（gen 填充 x/z，全部同高度） ──────────────────
+    var PATTERNS = {
+        square: {                      // 32×32 = 1024
+            name: '方形',
+            count: function () { return N * N; },
+            gen: function (xs, zs, count) {
+                var step = SPAN / (N - 1), half = SPAN / 2, idx = 0;
+                for (var r = 0; r < N; r++) {
+                    for (var c = 0; c < N; c++) {
+                        xs[idx] = -half + c * step;
+                        zs[idx] = -half + r * step;
+                        idx++;
+                    }
+                }
+            }
+        },
+        circle: {                      // 黄金角螺旋，均匀圆盘
+            name: '圆形',
+            count: function () { return 1024; },
+            gen: function (xs, zs, count) {
+                var R = 8.3, golden = 2.399963229728653;
+                for (var k = 0; k < count; k++) {
+                    var rr = R * Math.sqrt(k / count);
+                    var a = k * golden;
+                    xs[k] = rr * Math.cos(a);
+                    zs[k] = rr * Math.sin(a);
+                }
+            }
+        },
+        triangle: {                    // 等边三角形点阵（尖朝上）
+            name: '三角形',
+            count: function () { return 18 * 18; },           // 18 行 = 324 球
+            gen: function (xs, zs, count) {
+                var rows = 18;
+                // 间距：顶点外接半径 = (rows-1)·s·√(1+3/4) ≈ 8.3
+                var s = 8.3 / ((rows - 1) * Math.sqrt(1 + 3 / 4));
+                var idx = 0;
+                for (var i = 0; i < rows; i++) {
+                    var yOff = ((rows - 1) / 2 - i) * (s * Math.sqrt(3) / 2);   // 尖朝上
+                    for (var j = -i; j <= i; j++) {
+                        xs[idx] = j * s;
+                        zs[idx] = yOff;
+                        idx++;
+                    }
+                }
+            }
+        },
+        hexagon: {                     // 六边形蜂窝点阵（轴向半径 21）
+            name: '六边形',
+            count: function () { return 3 * 21 * 21 + 3 * 21 + 1; },  // 1387 球
+            gen: function (xs, zs, count) {
+                var s = 0.38, R = 21, idx = 0;
+                for (var q = -R; q <= R; q++) {
+                    for (var r = -R; r <= R; r++) {
+                        if (Math.abs(q + r) > R) continue;
+                        xs[idx] = s * (q + r * 0.5);
+                        zs[idx] = s * (r * Math.sqrt(3) / 2);
+                        idx++;
+                    }
+                }
+            }
+        }
+    };
+    var PATTERN = PATTERNS.square;
+
+    var f_min = 174.61;               // F3（中心）——低音区上移，避免闷
+    var OCTAVES = 3;                  // 中心→边缘跨 3 个八度
+    var BUCKETS = 32;                 // 音高聚合桶数（相似音高只发一次音）
+    var FLUSH_MS = 0.08;              // 声音聚合窗口（秒）
+
+    // 平面参数：最外/最内自由落体速度差（小数，1%→0.01，100%→1.0）
+    var planeVelDiff = 0.02;
+    var PLANE_K = 0;                  // 由 planeVelDiff 推导：g(r)=G·(1+PLANE_K·r²)
+    function updatePlaneGravity() {
+        // 末端速度 v=√(2gh) ⇒ v外/v内 = √(1+PLANE_K·EDGE²) = 1+planeVelDiff
+        PLANE_K = ((1 + planeVelDiff) * (1 + planeVelDiff) - 1) / (EDGE * EDGE);
+    }
+    var floatGap = 2.5;               // 悬浮高度（曲面最高点以上的间隙，滑杆可调，适用于所有面）
+
+    // ────────────────── 二次曲面系列（f(x,z)，径向面内部算 r=√(x²+z²)） ──────────────────
+    // radial=true 的面是封闭碗形：按能量包络动态确定半径（墙永不触达）
+    // radial=false 的面（平面/马鞍面）是开放面：固定半径 + 墙兜底
+    var SURFACES = {
+        paraboloid: {                              // 椭圆抛物面 y = A·r²
+            name: '抛物面',
+            radial: true, domain: 20,
+            f: function (x, z) { var r = Math.hypot(x, z); return 0.05 * r * r; }
+        },
+        paraboloidSteep: {                         // 陡峭抛物面
+            name: '陡峭抛物面',
+            radial: true, domain: 20,
+            f: function (x, z) { var r = Math.hypot(x, z); return 0.09 * r * r; }
+        },
+        paraboloidShallow: {                       // 平缓抛物面
+            name: '平缓抛物面',
+            radial: true, domain: 20,
+            f: function (x, z) { var r = Math.hypot(x, z); return 0.03 * r * r; }
+        },
+        sphere: {                                  // 圆面的一部分：下半球面碗
+            name: '球面',
+            radial: true, domain: 12,
+            f: function (x, z) { var r = Math.hypot(x, z); var R = 12; return R - Math.sqrt(R * R - r * r); }
+        },
+        spheroid: {                                // 扁球面（浅碗，R=20）
+            name: '扁球面',
+            radial: true, domain: 20,
+            f: function (x, z) { var r = Math.hypot(x, z); var R = 20; return R - Math.sqrt(R * R - r * r); }
+        },
+        hyperboloid: {                             // 双曲面（开口朝上的双叶上半叶）
+            name: '双曲面',
+            radial: true, domain: 20,
+            f: function (x, z) { var r = Math.hypot(x, z); var a = 2.5, b = 6; return a * Math.sqrt(1 + (r * r) / (b * b)); }
+        },
+        hyperboloidDeep: {                         // 深双曲面（更高的碗壁）
+            name: '深双曲面',
+            radial: true, domain: 20,
+            f: function (x, z) { var r = Math.hypot(x, z); var a = 4, b = 7; return a * Math.sqrt(1 + (r * r) / (b * b)); }
+        },
+        cone: {                                    // 圆锥面（V 形碗）
+            name: '圆锥面',
+            radial: true, domain: 20,
+            f: function (x, z) { var r = Math.hypot(x, z); return 0.42 * r; }
+        },
+        plane: {                                   // 平面 + 随距离微增的重力
+            name: '平面',
+            radial: false, reach: function () { return 9.5; },
+            f: function (x, z) { return 0; },
+            grav: function (r) { return G * (1 + PLANE_K * r * r); }  // 内外速差可调（滑杆）
+        },
+        saddle: {                                  // 双曲抛物面（马鞍面）y = C(x²−z²)
+            name: '马鞍面',
+            radial: false, reach: function () { return 11; },
+            f: function (x, z) { return 0.04 * (x * x - z * z); }
+        }
+    };
+    var SURFACE = SURFACES.paraboloid;
+    updatePlaneGravity();             // 按默认 2% 初始化
+
+    // 当前曲面的重力：默认恒定为 G；平面等可覆写为随 r 变化
+    function gravAt(r) {
+        return SURFACE.grav ? SURFACE.grav(r) : G;
+    }
+
+    // f 的数值梯度（马鞍面等非径向曲面也安全）
+    function gradF(x, z) {
+        var e = 1e-3;
+        var dfx = (SURFACE.f(x + e, z) - SURFACE.f(x - e, z)) / (2 * e);
+        var dfz = (SURFACE.f(x, z + e) - SURFACE.f(x, z - e)) / (2 * e);
+        return { dfx: dfx, dfz: dfz };
+    }
+
+    // ★ 动态表面半径：小球能量包络（球无法到达 f > E/g 的区域）
+    // 零初速同高度下落 ⇒ 每球 E = g·FLOAT_H 且全程守恒，故包络恒定
+    var SURF_R = 8.5;                // 当前表面半径（网格与墙都按它）
+    function computeReach(floatH) {
+        if (!SURFACE.radial) return SURFACE.reach();
+        var target = floatH;         // E/g
+        var domHi = SURFACE.domain || 20;
+        var hi = Math.min(domHi - 0.01, 20), lo = 0;
+        if (SURFACE.f(hi, 0) >= target) {          // 包络在域内：解 f(r)=E/g
+            for (var k = 0; k < 40; k++) {
+                var mid = (lo + hi) / 2;
+                if (SURFACE.f(mid, 0) < target) lo = mid; else hi = mid;
+            }
+        } else {
+            lo = hi;                 // 能量超出曲面域：取域边界，墙兜底
+        }
+        return Math.min(lo + 1.0, domHi - 0.5);    // 包络 + 1 余量
+    }
+
+    // ────────────────────────── 场景 ──────────────────────────
+    var renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setClearColor(0x07080f);
+    document.body.appendChild(renderer.domElement);
+
+    var scene = new THREE.Scene();
+    var camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+
+    // ★ 视角控制：拖动旋转 / 滚轮缩放 / 右键平移
+    var controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.rotateSpeed = 0.8;
+    controls.target.set(0, 1.5, 0);
+    controls.minDistance = 8;
+    controls.maxDistance = 200;
+    camera.position.set(22, 17, 30);
+    controls.update();
+
+    // 光照
+    scene.add(new THREE.AmbientLight(0x55608a, 0.75));
+    var dirLight = new THREE.DirectionalLight(0xffffff, 1.1);
+    dirLight.position.set(24, 38, 16);
+    scene.add(dirLight);
+    var fillLight = new THREE.DirectionalLight(0x8fb0ff, 0.35);
+    fillLight.position.set(-20, 8, -18);
+    scene.add(fillLight);
+
+    // ────────────────── 银色曲面网格（按当前 SURFACE 动态重建） ──────────────────
+    var parMat = new THREE.MeshStandardMaterial({
+        color: 0xc6ccd8,                  // 银色
+        metalness: 0.92,
+        roughness: 0.22,
+        side: THREE.DoubleSide
+    });
+    var paraboloid = null;
+
+    function rebuildSurface() {
+        if (paraboloid) {
+            scene.remove(paraboloid);
+            paraboloid.geometry.dispose();
+            paraboloid = null;
+        }
+        // ★ 动态尺寸：半径 = 小球能量包络（墙永不触达，见 computeReach）
+        FLOAT_H = computeFloatH();
+        SURF_R = computeReach(FLOAT_H);
+        var SEG = Math.min(192, Math.max(96, Math.round(SURF_R * 11)));   // 细分随尺寸
+        var parGeo = new THREE.PlaneGeometry(SURF_R * 2, SURF_R * 2, SEG, SEG);
+        // ★ PlaneGeometry 默认在 XY 平面（z=0），先旋转到 XZ 平面再位移
+        parGeo.rotateX(-Math.PI / 2);
+        var posAttr = parGeo.attributes.position;
+        for (var i = 0; i < posAttr.count; i++) {
+            var vx = posAttr.getX(i);
+            var vz = posAttr.getZ(i);
+            posAttr.setY(i, SURFACE.f(vx, vz));
+        }
+        parGeo.computeVertexNormals();
+        paraboloid = new THREE.Mesh(parGeo, parMat);
+        scene.add(paraboloid);
+
+        grid.scale.set(SURF_R / EDGE, 1, SURF_R / EDGE);   // 网格线跟随尺寸
+    }
+
+    // 悬浮高度计算：曲面最高点 + 间隙（滑杆可调，所有面通用）
+    function computeFloatH() {
+        return SURFACE.f(EDGE, 0) + floatGap;
+    }
+
+    // 银色网格线（增强曲率可视性）
+    var grid = new THREE.GridHelper(EDGE * 2, 32, 0x8b93a5, 0x39415a);
+    grid.position.y = 0.02;   // 略高于面，避免与平面 z-fighting
+    scene.add(grid);
+
+    // ────────────────── 蓝色小球（InstancedMesh，单次绘制） ──────────────────
+    var ballGeo = new THREE.SphereGeometry(BALL_R, 12, 10);
+    var ballMat = new THREE.MeshStandardMaterial({
+        color: 0x2f6fe4,
+        roughness: 0.28,
+        metalness: 0.15,
+        emissive: 0x0d2f66,
+        emissiveIntensity: 0.35
+    });
+    var ballsMesh = null;
+    function rebuildBallsMesh() {
+        if (ballsMesh) { scene.remove(ballsMesh); ballsMesh = null; }   // 几何体共享，不 dispose
+        ballsMesh = new THREE.InstancedMesh(ballGeo, ballMat, COUNT);
+        ballsMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        scene.add(ballsMesh);
+    }
+    rebuildBallsMesh();
+
+    // 物理状态（不使用球-球碰撞，直接数组存储）
+    var px = new Float32Array(COUNT), py = new Float32Array(COUNT), pz = new Float32Array(COUNT);
+    var vx = new Float32Array(COUNT), vy = new Float32Array(COUNT), vz = new Float32Array(COUNT);
+
+    // ────────────────── 红球（可与蓝球碰撞，可开关） ──────────────────
+    var RED_R = 0.4;                  // 红球半径（更大更醒目，碰撞截面 ~6×）
+    var redOn = true;
+    var rx = 0, ry = 0, rz = 0, rvx = 0, rvy = 0, rvz = 0;
+    var redMat = new THREE.MeshStandardMaterial({
+        color: 0xff3333,
+        roughness: 0.3,
+        metalness: 0.1,
+        emissive: 0xff2222,
+        emissiveIntensity: 1.4
+    });
+    var redMesh = new THREE.Mesh(ballGeo, redMat);
+    redMesh.scale.setScalar(RED_R / BALL_R);
+    redMesh.visible = redOn;
+    scene.add(redMesh);
+    var redLight = new THREE.PointLight(0xff4040, 0.9, 7, 1.6);
+    redLight.visible = redOn;
+    scene.add(redLight);
+    // 红球初始：直接嵌入蓝球阵平面，横向初速犁过球阵（重力同步不会错过目标）
+    function resetRedBall() {
+        rx = 0; ry = FLOAT_H; rz = 0;
+        rvx = 5; rvy = 0; rvz = 0;
+    }
+    resetRedBall();
+
+    function resetBalls() {
+        PATTERN.gen(px, pz, COUNT);        // ★ 按当前形状填充 x/z
+        for (var i = 0; i < COUNT; i++) {
+            py[i] = FLOAT_H;               // ★ 同一绝对高度
+            vx[i] = 0;
+            vy[i] = 0;
+            vz[i] = 0;
+        }
+        resetRedBall();                    // 红球随重置回到中心重新犁场
+        hitCount = 0;
+        bucketCounts.clear();
+    }
+
+    // ────────────────── 乐器音色（谐波叠加预设，可在面板切换） ──────────────────
+    // partials: [倍频, 相对音量, 衰减秒, 起音秒]
+    var INSTRUMENTS = {
+        marimba:    { name: '马林巴', wave: 'sine',
+            partials: [[1, 1.0, 0.20, 0.005], [2, 0.30, 0.10, 0.004], [3, 0.12, 0.06, 0.003]] },
+        piano:      { name: '钢琴', wave: 'sine',
+            partials: [[1, 1.0, 0.35, 0.002], [2, 0.35, 0.18, 0.002], [3, 0.15, 0.10, 0.002], [4, 0.06, 0.06, 0.002]] },
+        musicbox:   { name: '八音盒', wave: 'sine',
+            partials: [[1, 1.0, 0.40, 0.003], [2, 0.08, 0.20, 0.003], [4, 0.15, 0.15, 0.002]] },
+        bell:       { name: '玻璃钟', wave: 'sine',
+            partials: [[1, 1.0, 0.50, 0.002], [2.76, 0.35, 0.25, 0.002], [5.4, 0.12, 0.10, 0.001]] },
+        woodblock:  { name: '木鱼', wave: 'triangle',
+            partials: [[1, 0.70, 0.05, 0.002], [2.7, 0.40, 0.03, 0.002], [5.4, 0.20, 0.02, 0.001]] },
+        tuningfork: { name: '音叉', wave: 'sine',
+            partials: [[1, 1.0, 0.80, 0.002], [2, 0.02, 0.80, 0.002]] }
+    };
+    var INST = INSTRUMENTS.marimba;
+
+    var audioCtx = null;
+    var activeVoices = 0;
+    var bucketCounts = new Map();         // 音高桶 → 碰撞次数
+    var lastFlushAt = 0;
+
+    // 按当前乐器预设叠加谐波：起音 + 指数衰减，无尾音拖泥带水
+    function playPluck(freq, vol) {
+        if (!audioCtx || audioCtx.state !== 'running') return;
+        if (activeVoices >= 36) return;   // 硬上限
+        var t = audioCtx.currentTime;
+        var maxDur = 0;
+        for (var p = 0; p < INST.partials.length; p++) {
+            var pr = INST.partials[p];
+            var osc = audioCtx.createOscillator();
+            osc.type = INST.wave;
+            osc.frequency.value = freq * pr[0];
+            var g = audioCtx.createGain();
+            g.gain.setValueAtTime(0, t);
+            g.gain.linearRampToValueAtTime(vol * pr[1], t + pr[3]);
+            g.gain.exponentialRampToValueAtTime(0.0001, t + pr[2]);
+            osc.connect(g).connect(audioCtx.destination);
+            osc.start(t);
+            osc.stop(t + pr[2] + 0.02);
+            if (pr[2] > maxDur) maxDur = pr[2];
+        }
+        activeVoices++;
+        setTimeout(function () { activeVoices = Math.max(0, activeVoices - 1); }, maxDur * 1000 + 40);
+    }
+
+    // 红蓝碰撞声：速度越大音越高，清脆短促（区分于乐器音）
+    function playClack(speed) {
+        if (!audioCtx || audioCtx.state !== 'running') return;
+        var t = audioCtx.currentTime;
+        var osc = audioCtx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.value = 500 + Math.min(1200, speed * 90);
+        var g = audioCtx.createGain();
+        var vol = Math.min(0.22, 0.08 + speed * 0.012);
+        g.gain.setValueAtTime(0, t);
+        g.gain.linearRampToValueAtTime(vol, t + 0.002);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+        osc.connect(g).connect(audioCtx.destination);
+        osc.start(t);
+        osc.stop(t + 0.06);
+    }
+
+    function pitchFor(d) {
+        var t = Math.max(0, Math.min(1, d / SURF_R));   // 按动态表面半径映射
+        // ★ 中心区音高上升更快（t^0.75），低音不堆积：中心碰撞散开，避免闷
+        t = Math.pow(t, 0.75);
+        return f_min * Math.pow(2, OCTAVES * t);
+    }
+
+    // 每次碰撞登记：按音高聚合到 32 个桶（loud=true 时计 2 次，红球撞面更响）
+    function noteCollision(freq, loud) {
+        var idx = Math.max(0, Math.min(BUCKETS - 1,
+            Math.floor(BUCKETS * Math.log2(freq / f_min) / OCTAVES)));
+        bucketCounts.set(idx, (bucketCounts.get(idx) || 0) + (loud ? 2 : 1));
+    }
+
+    // 每 FLUSH_MS 窗口只发一次音：同/近音高合并，响度随碰撞次数增加
+    function flushBuckets() {
+        if (!audioCtx || bucketCounts.size === 0) return;
+        var now = audioCtx.currentTime;
+        if (now - lastFlushAt < FLUSH_MS) return;
+        lastFlushAt = now;
+        for (var entry of bucketCounts) {
+            var idx = entry[0], count = entry[1];
+            var freq = f_min * Math.pow(2, OCTAVES * idx / BUCKETS);
+            playPluck(freq, Math.min(0.45, 0.05 + count * 0.04));
+        }
+        bucketCounts.clear();
+    }
+
+    var hitCount = 0;
+
+    // ────────────────── 物理步进（精确弹道 + 二分求根 + 弹性反射） ──────────────────
+    // 运动段用抛物线解析式 y(t)=y0+vy·t−½g·t² 推进（能量逐点精确守恒），
+    // 只在碰撞时刻结算重力并反射 → 无 O(dt) 能量振荡，弹跳高度永不漂移。
+
+    function findSurfaceHit(posX, posY, posZ, velX, velY, velZ, tMax, g, rad) {
+        if (rad === undefined) rad = BALL_R;
+        // 找 t∈(0,tMax] 使抛物线轨迹触及 y = f(x(t), z(t)) + rad
+        var g0 = posY - rad - SURFACE.f(posX, posZ);
+        if (g0 <= 0) return { hit: true, t: 0 };
+        var endX = posX + velX * tMax, endZ = posZ + velZ * tMax;
+        var endY = posY + velY * tMax - 0.5 * g * tMax * tMax;
+        var g1 = endY - rad - SURFACE.f(endX, endZ);
+        if (g1 >= 0) return { hit: false, t: -1 };
+        var lo = 0, hi = tMax;
+        for (var k = 0; k < 26; k++) {
+            var mid = (lo + hi) / 2;
+            var ym = posY + velY * mid - 0.5 * g * mid * mid;
+            var gm = ym - rad - SURFACE.f(posX + velX * mid, posZ + velZ * mid);
+            if (gm > 0) lo = mid; else hi = mid;
+        }
+        return { hit: true, t: (lo + hi) / 2 };
+    }
+
+    function findWallHit(posX, posZ, velX, velZ, tMax) {
+        var a = velX * velX + velZ * velZ;
+        if (a === 0) return -1;
+        var b = 2 * (posX * velX + posZ * velZ);
+        var c = posX * posX + posZ * posZ - SURF_R * SURF_R;   // ★ 动态半径
+        var disc = b * b - 4 * a * c;
+        if (disc < 0) return -1;
+        var sq = Math.sqrt(disc);
+        var q = -0.5 * (b + (b >= 0 ? sq : -sq));
+        var t1 = q / a, t2 = c / q;
+        var t = -1;
+        if (t1 > 1e-9 && t1 <= tMax) t = t1;
+        if (t2 > 1e-9 && t2 <= tMax && (t < 0 || t2 < t)) t = t2;
+        return t;
+    }
+
+    // ★ 单球精确弹道推进（蓝/红球共用）：重力在碰撞时刻结算，能量逐点守恒
+    function advance(posX, posY, posZ, velX, velY, velZ, dt, rad) {
+        if (rad === undefined) rad = BALL_R;
+        var tLeft = dt, bounced = false, impSpeed = 0;
+
+        // 穿透保护（数值误差）：推出 + 反射竖直分量
+        var penY = rad + SURFACE.f(posX, posZ);
+        if (posY < penY) {
+            posY = penY;
+            if (velY < 0) velY = -velY;
+            bounced = true;
+            impSpeed = velY;
+        }
+
+        // 墙穿透保护（guard 用尽盲推进 / 数值误差兜底）：拉回墙内 + 反射径向分量
+        var rwS = Math.sqrt(posX * posX + posZ * posZ);
+        if (rwS > SURF_R) {
+            var uxS = posX / rwS, uzS = posZ / rwS;
+            posX = uxS * SURF_R;
+            posZ = uzS * SURF_R;
+            var vrS = velX * uxS + velZ * uzS;
+            if (vrS > 0) { velX -= 2 * vrS * uxS; velZ -= 2 * vrS * uzS; }
+        }
+
+        // 依次找最早碰撞（曲面 / 圆柱壁），反射后继续推进剩余时间
+        var guard = 0;
+        while (tLeft > 1e-6 && guard++ < 6) {
+            var g = gravAt(Math.hypot(posX, posZ));   // 本段重力（平面随 r 变化）
+            var resP = findSurfaceHit(posX, posY, posZ, velX, velY, velZ, tLeft, g, rad);
+            var tW = findWallHit(posX, posZ, velX, velZ, tLeft);
+
+            var tHit = resP.hit ? resP.t : -1, kind = 0;   // 0=曲面 1=墙
+            if (tW >= 0 && (tHit < 0 || tW < tHit)) { tHit = tW; kind = 1; }
+            if (tHit < 0) {
+                // 无碰撞：整段抛物线推进并结算重力
+                posX += velX * tLeft;
+                posY += velY * tLeft - 0.5 * g * tLeft * tLeft;
+                posZ += velZ * tLeft;
+                velY -= g * tLeft;
+                tLeft = 0;
+                break;
+            }
+
+            // 推进到碰撞点（竖直方向抛物线，水平方向匀速）
+            posX += velX * tHit;
+            posY += velY * tHit - 0.5 * g * tHit * tHit;
+            posZ += velZ * tHit;
+            velY -= g * tHit;                  // 结算到碰撞时刻的真实速度
+
+            if (kind === 0) {
+                // 曲面法线 n = (−∂f/∂x, 1, −∂f/∂z)（数值梯度，径向/马鞍面通用）
+                var gr = gradF(posX, posZ);
+                var nx = -gr.dfx, nz = -gr.dfz;
+                var ny = 1;
+                var nl = Math.sqrt(nx * nx + ny * ny + nz * nz);
+                nx /= nl; ny /= nl; nz /= nl;
+                var dot = velX * nx + velY * ny + velZ * nz;
+                if (dot < 0) {
+                    velX -= 2 * dot * nx;
+                    velY -= 2 * dot * ny;
+                    velZ -= 2 * dot * nz;
+                    bounced = true;
+                    impSpeed = -dot;
+                }
+            } else {
+                // 圆柱壁反射（径向分量取反）
+                var rw = Math.sqrt(posX * posX + posZ * posZ);
+                if (rw > 0) {
+                    var ux = posX / rw, uz = posZ / rw;
+                    var vr = velX * ux + velZ * uz;
+                    if (vr > 0) { velX -= 2 * vr * ux; velZ -= 2 * vr * uz; }
+                }
+            }
+            tLeft -= tHit;
+        }
+
+        // 保护：guard 用尽后仍有剩余时间则继续推进（抛物线）
+        if (tLeft > 0) {
+            var g2 = gravAt(Math.hypot(posX, posZ));
+            posX += velX * tLeft;
+            posY += velY * tLeft - 0.5 * g2 * tLeft * tLeft;
+            posZ += velZ * tLeft;
+            velY -= g2 * tLeft;
+        }
+
+        return { x: posX, y: posY, z: posZ, vx: velX, vy: velY, vz: velZ, bounced: bounced, impSpeed: impSpeed };
+    }
+
+    function step(dt) {
+        // 蓝球
+        for (var i = 0; i < COUNT; i++) {
+            var r = advance(px[i], py[i], pz[i], vx[i], vy[i], vz[i], dt);
+            px[i] = r.x; py[i] = r.y; pz[i] = r.z;
+            vx[i] = r.vx; vy[i] = r.vy; vz[i] = r.vz;
+            if (r.bounced) {
+                hitCount++;
+                var dist = Math.sqrt(r.x * r.x + r.z * r.z);
+                noteCollision(pitchFor(dist));       // 登记音高（聚合播放）
+            }
+        }
+
+        // 红球（可开关）：同款弹道 + 与蓝球等质量弹性碰撞
+        if (redOn) {
+            var rr = advance(rx, ry, rz, rvx, rvy, rvz, dt, RED_R);
+            rx = rr.x; ry = rr.y; rz = rr.z;
+            rvx = rr.vx; rvy = rr.vy; rvz = rr.vz;
+            if (rr.bounced) {
+                hitCount++;
+                noteCollision(pitchFor(Math.sqrt(rx * rx + rz * rz)), true);   // 红球撞面：更响
+            }
+
+            // 红蓝碰撞：距离重叠 → 等质量弹性（交换法向分量）+ 位置分离
+            var RR = BALL_R + RED_R;
+            for (var j = 0; j < COUNT; j++) {
+                var dx = px[j] - rx, dy = py[j] - ry, dz = pz[j] - rz;
+                var d2 = dx * dx + dy * dy + dz * dz;
+                if (d2 >= RR * RR || d2 === 0) continue;
+                var d = Math.sqrt(d2);
+                var nx2 = dx / d, ny2 = dy / d, nz2 = dz / d;
+                var overlap = (RR - d) / 2;
+                px[j] += nx2 * overlap; py[j] += ny2 * overlap; pz[j] += nz2 * overlap;
+                rx -= nx2 * overlap; ry -= ny2 * overlap; rz -= nz2 * overlap;
+                var vr = rvx * nx2 + rvy * ny2 + rvz * nz2;      // 红球法向分量
+                var vb = vx[j] * nx2 + vy[j] * ny2 + vz[j] * nz2;
+                rvx += (vb - vr) * nx2; rvy += (vb - vr) * ny2; rvz += (vb - vr) * nz2;
+                vx[j] += (vr - vb) * nx2; vy[j] += (vr - vb) * ny2; vz[j] += (vr - vb) * nz2;
+                var imp = Math.abs(vr - vb);
+                if (imp > 0.5) playClack(imp);                   // 碰撞声（速度定音高）
+            }
+        }
+    }
+
+    // ────────────────── 渲染实例矩阵 ──────────────────
+    var m4 = new THREE.Matrix4();
+    function updateInstances() {
+        for (var i = 0; i < COUNT; i++) {
+            m4.makeTranslation(px[i], py[i], pz[i]);
+            ballsMesh.setMatrixAt(i, m4);
+        }
+        ballsMesh.instanceMatrix.needsUpdate = true;
+        redMesh.position.set(rx, ry, rz);
+        redLight.position.set(rx, ry, rz);
+    }
+
+    // ────────────────── 自动缩放（确保所有球可见） ──────────────────
+    function autoZoom() {
+        var maxR = 6.0;
+        for (var i = 0; i < COUNT; i++) {
+            var r = Math.sqrt(px[i] * px[i] + pz[i] * pz[i]) * 1.35;
+            if (r > maxR) maxR = r;
+            var top = py[i] + 2.0;
+            if (top > maxR) maxR = top;
+        }
+        var need = Math.max(22, maxR * 1.15);
+        var cur = camera.position.distanceTo(controls.target);
+        if (cur < need) {
+            var dir = new THREE.Vector3()
+                .subVectors(camera.position, controls.target).normalize();
+            camera.position.copy(controls.target).addScaledVector(dir, need);
+        }
+    }
+
+    // ────────────────── 主循环 ──────────────────
+    var running = false;
+    var acc = 0, lastT = 0;
+
+    function frame(now) {
+        requestAnimationFrame(frame);
+        var t = now / 1000;
+        acc += Math.min(t - (lastT || t), 0.1);
+        lastT = t;
+
+        if (running) {
+            var steps = 0;
+            while (acc >= DT && steps < 8) { step(DT); acc -= DT; steps++; }
+            flushBuckets();
+            if (hitCount % 40 < 2) {
+                document.getElementById('cHit').textContent = hitCount;
+            }
+        } else {
+            acc = 0;                    // 暂停时丢弃累积时间，恢复时不跳变
+        }
+
+        updateInstances();
+        autoZoom();
+        controls.update();
+        renderer.render(scene, camera);
+    }
+
+    // ────────────────── 界面控制 ──────────────────
+    var btnPause = document.getElementById('btnPause');
+    var selSurface = document.getElementById('selSurface');
+    var selPattern = document.getElementById('selPattern');
+    var btnReset = document.getElementById('btnReset');
+    var btnRed = document.getElementById('btnRed');
+    var selInst = document.getElementById('selInst');
+    var sldPlane = document.getElementById('sldPlane');
+    var sldPlaneVal = document.getElementById('sldPlaneVal');
+    var sldFloatH = document.getElementById('sldFloatH');
+    var sldFloatHVal = document.getElementById('sldFloatHVal');
+
+    btnPause.addEventListener('click', function () {
+        running = !running;
+        if (!running) flushBuckets();          // 暂停时把未发出的声音清完
+        btnPause.textContent = running ? '⏸ 暂停' : '▶ 继续';
+    });
+
+    // 红球开关：开启时从中心重新出发
+    btnRed.addEventListener('click', function () {
+        redOn = !redOn;
+        redMesh.visible = redOn;
+        redLight.visible = redOn;
+        if (redOn) resetRedBall();
+        btnRed.textContent = redOn ? '🔴 红球：开' : '🔴 红球：关';
+    });
+
+    // 乐器音色切换：立即作用于后续所有碰撞音
+    selInst.addEventListener('change', function () {
+        INST = INSTRUMENTS[selInst.value] || INSTRUMENTS.marimba;
+    });
+
+    // 平面内外速差滑杆：实时生效（已下落的球立即感受新重力），无需重新开始
+    sldPlane.addEventListener('input', function () {
+        planeVelDiff = parseInt(sldPlane.value, 10) / 100;
+        updatePlaneGravity();
+        sldPlaneVal.textContent = sldPlane.value + '%';
+    });
+
+    // 悬浮高度滑杆：所有曲面通用；拖动实时显示，松开后按新高度重建（动态尺寸）并重新下落
+    sldFloatH.addEventListener('input', function () {
+        sldFloatHVal.textContent = sldFloatH.value;
+    });
+    sldFloatH.addEventListener('change', function () {
+        floatGap = parseFloat(sldFloatH.value);
+        rebuildSurface();            // 高度变了 → 能量包络变 → 表面尺寸动态更新
+        resetBalls();
+    });
+
+    selSurface.addEventListener('change', function () {
+        SURFACE = SURFACES[selSurface.value] || SURFACES.paraboloid;
+        rebuildSurface();
+        resetBalls();
+        document.getElementById('cSurf').textContent = SURFACE.name;
+    });
+
+    // 阵列形状切换：重建球数与数组，重新下落
+    selPattern.addEventListener('change', function () {
+        PATTERN = PATTERNS[selPattern.value] || PATTERNS.square;
+        COUNT = PATTERN.count();
+        px = new Float32Array(COUNT); py = new Float32Array(COUNT); pz = new Float32Array(COUNT);
+        vx = new Float32Array(COUNT); vy = new Float32Array(COUNT); vz = new Float32Array(COUNT);
+        rebuildBallsMesh();
+        resetBalls();
+        document.getElementById('cBall').textContent = COUNT;
+    });
+
+    btnReset.addEventListener('click', function () {
+        resetBalls();
+    });
+
+    // ────────────────── 启动 ──────────────────
+    document.getElementById('overlay').addEventListener('click', function () {
+        if (!audioCtx) {
+            try {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            } catch (e) { audioCtx = null; }
+        }
+        if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+        document.getElementById('overlay').style.display = 'none';
+        running = true;
+        lastT = 0;
+        requestAnimationFrame(frame);
+    });
+
+    window.addEventListener('resize', function () {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // ── 初始构建 + 预热渲染 ──
+    rebuildSurface();
+    resetBalls();
+    updateInstances();
+    renderer.render(scene, camera);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,387 @@
+/**
+ * 地图投影管理器 — 动态管理网格 + 棋子投影
+ *
+ * 思路：
+ * - game.grid / game.cellData = 绝对母本（不直接渲染为 DOM）
+ * - 每个投影 = <div class="map-projection">，内含网格 + 棋子层
+ * - 视口显示哪些投影 → 创建哪些，移除远端投影
+ * - 棋子操作自动同步到所有存在的投影
+ */
+class MapProjectionManager {
+    constructor(game) {
+        this.game = game;
+        this.mapContainer = document.getElementById('map-container');
+        this.cellSize = GAME_CONFIG.GRID.CELL_SIZE || 30;
+        this.gap = GAME_CONFIG.GRID.GAP || 1;
+        this.cellTotal = this.cellSize + this.gap;
+        this.BUFFER = 2;
+        /** Map<copyIndex, { root, gridEl, piecesEl }> */
+        this.projections = new Map();
+        // 在 map-container 中创建或查找共享迷雾层
+        this.fogCanvas = domCache.get('fog-layer');
+        // 显式设置 map-container 的尺寸，覆盖 CSS width:fit-content 的约束
+        // （fit-content 会被 .game-container 的 padding+max-width 限制到 ~780px）
+        this._updateContainerSize();
+    }
+
+    /** 显式设置 #map-container 的尺寸（覆盖 CSS fit-content 的约束） */
+    _updateContainerSize() {
+        this.mapContainer.style.width = this.gridW + 'px';
+        this.mapContainer.style.height = this.gridH + 'px';
+    }
+
+    /** 每份投影的像素宽度（动态反映 game.gridSizeX，地图加载后尺寸变化时自动适配） */
+    get gridW() {
+        return this.game.gridSizeX * this.cellTotal;
+    }
+    /** 每份投影的像素高度 */
+    get gridH() {
+        return this.game.gridSizeY * this.cellTotal;
+    }
+
+    /** 根据当前 transform 更新投影（核心方法 — requestAnimationFrame 节流） */
+    updateProjections() {
+        // 同一帧内多次调用只执行最后一次，避免缩放时抖动
+        if (this._rafId) cancelAnimationFrame(this._rafId);
+        this._rafId = requestAnimationFrame(() => {
+            this._rafId = null;
+            this._syncProjections();
+        });
+    }
+
+    /** 实际同步投影（由 updateProjections 通过 rAF 节流后调用） */
+    _syncProjections() {
+        if (!this.mapContainer || !this.game.mapWindowManager) return;
+        const mwm = this.game.mapWindowManager;
+        const x = mwm.mapTransform.x;
+        const scale = mwm.mapTransform.scale;
+        const viewW = document.querySelector('.game-container')?.clientWidth || 800;
+
+        const visibleLeft = (-x) / scale;
+        const visibleRight = (-x + viewW) / scale;
+
+        const minCopy = Math.floor(visibleLeft / this.gridW) - this.BUFFER;
+        const maxCopy = Math.floor(visibleRight / this.gridW) + this.BUFFER;
+
+        // 投影范围没变 → 跳过 DOM 操作
+        if (this._lastMin === minCopy && this._lastMax === maxCopy) return;
+        this._lastMin = minCopy;
+        this._lastMax = maxCopy;
+
+        // 创建缺失的投影
+        for (let c = minCopy; c <= maxCopy; c++) {
+            if (!this.projections.has(c)) this._createProjection(c);
+        }
+        // 销毁远端投影
+        for (const [c] of this.projections) {
+            if (c < minCopy || c > maxCopy) this._destroyProjection(c);
+        }
+        // 确保容器尺寸匹配当前 grid 尺寸（地图加载后可能已改变）
+        this._updateContainerSize();
+        // 更新迷雾 canvas 尺寸
+        this._updateFogSize();
+    }
+
+    /** 创建单个投影（网格 + 棋子层） */
+    _createProjection(copyIndex) {
+        const isPrimary = (copyIndex === 0);
+        const root = document.createElement('div');
+        root.className = 'map-projection' + (isPrimary ? ' primary-projection' : '');
+        root.dataset.copy = '' + copyIndex;
+        // 投影 0 是主交互区，需要 pointer-events
+        const pe = isPrimary ? 'auto' : 'none';
+        root.style.cssText = 'position:absolute;left:' + (copyIndex * this.gridW) + 'px;top:0;width:' + this.gridW + 'px;height:' + this.gridH + 'px;overflow:hidden;pointer-events:' + pe;
+
+        // 网格
+        const gridEl = document.createElement('div');
+        gridEl.className = 'grid projection-grid' + (isPrimary ? ' primary-grid' : '');
+        if (isPrimary) gridEl.id = 'game-grid';
+        gridEl.style.cssText = 'display:grid;grid-template-columns:repeat(' + this.game.gridSizeX + ',' + this.cellSize + 'px);grid-template-rows:repeat(' + this.game.gridSizeY + ',' + this.cellSize + 'px);gap:' + this.gap + 'px;pointer-events:auto;width:100%';
+        this._renderCellsInto(gridEl);
+        root.appendChild(gridEl);
+
+        // 棋子层
+        const piecesEl = document.createElement('div');
+        piecesEl.className = 'pieces-layer' + (isPrimary ? '' : ' projection-pieces');
+        piecesEl.dataset.copy = '' + copyIndex;
+        // 投影 0 的棋子需要接收点击
+        piecesEl.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;' + (isPrimary ? '' : 'pointer-events:none;') + 'overflow:visible';
+        root.appendChild(piecesEl);
+
+        this.mapContainer.appendChild(root);
+        this.projections.set(copyIndex, { root, gridEl, piecesEl });
+
+        if (isPrimary) {
+            // 投影 0 取代锚点 — 把原 #pieces-layer 中的棋子搬过来
+            const oldAnchor = document.getElementById('pieces-layer');
+            if (oldAnchor) {
+                const existing = oldAnchor.querySelectorAll('.piece');
+                for (let i = 0; i < existing.length; i++) {
+                    piecesEl.appendChild(existing[i]); // move node
+                }
+                // 把 'pieces-layer' 这个 ID 移到投影 0 的 DOM 上
+                oldAnchor.id = '';
+                // 保留旧锚点作为 fallback 容器但使其不可见
+                oldAnchor.style.display = 'none';
+            }
+            piecesEl.id = 'pieces-layer';
+            // 重定向 domCache 的 'pieces-layer' → 投影 0 的 piecesEl
+            domCache.set('pieces-layer', piecesEl);
+            // 隐藏原始锚点网格（移除 ID 避免冲突）
+            const ag = document.getElementById('game-grid');
+            if (ag && ag.id === 'game-grid') {
+                // 注意：此时 ID 已被移到投影 0 的 gridEl 上，旧网格无 ID
+                ag.removeAttribute('id');
+                ag.style.display = 'none';
+            }
+        } else {
+            // 非主投影：从现有 pieces-layer 同步复制棋子
+            this._syncPiecesToProjection(piecesEl, copyIndex);
+        }
+    }
+
+    /** 将投影 0 中的棋子克隆到指定投影 */
+    _syncPiecesToProjection(piecesEl, copyIndex) {
+        if (copyIndex === 0) return; // 自身无需同步
+        // 源改为投影 0 的 pieces-layer（原 #pieces-layer 已被隐藏）
+        const proj0 = this.projections.get(0);
+        const sourceLayer = proj0 ? proj0.piecesEl : document.getElementById('pieces-layer');
+        if (!sourceLayer) return;
+        const anchors = sourceLayer.querySelectorAll('.piece');
+        const pieceSize = 26;
+        const G = this.game;
+        for (let i = 0; i < anchors.length; i++) {
+            const src = anchors[i];
+            const ghost = src.cloneNode(true);
+            ghost.dataset.pieceId = ghost.dataset.pieceId + '_p' + copyIndex;
+            // 投影内的 pieces-layer 与投影同原点，棋子只需本列位置
+            const col = parseInt(src.dataset.col);
+            ghost.style.left = (col * this.cellTotal + (this.cellSize - pieceSize) / 2 + 2) + 'px';
+            // cloneNode 不复制 addEventListener，手动补齐交互
+            ghost.addEventListener('mouseenter', () => {
+                const r = parseInt(ghost.dataset.row);
+                const c = parseInt(ghost.dataset.col);
+                const p = G.grid[r]?.[c];
+                if (p && !p.isDead) G.showUnitInfoOnHover(p);
+            });
+            ghost.addEventListener('mouseleave', () => G.hideUnitInfo());
+            piecesEl.appendChild(ghost);
+        }
+    }
+
+    _destroyProjection(copyIndex) {
+        const p = this.projections.get(copyIndex);
+        if (p && p.root && p.root.parentNode) p.root.remove();
+        this.projections.delete(copyIndex);
+    }
+
+    /** 填充单元格（委托给 gridManager 的 _createCellElement 以确保风格一致） */
+    _renderCellsInto(gridEl) {
+        const gm = this.game.gridManager;
+        if (!gm || !gm.CELL_TYPES) return;
+        const colorCache = gm._buildColorCache();
+        const R = this.game.gridSizeY, C = this.game.gridSizeX;
+        const cellTypes = gm.CELL_TYPES;
+        const frag = document.createDocumentFragment();
+        for (let r = 0; r < R; r++) {
+            for (let c = 0; c < C; c++) {
+                const cd = this.game.cellData?.[r]?.[c];
+                let terrain = 'plains', height = 0;
+                if (cd) {
+                    terrain = cd.terrainType || 'plains';
+                    height = cd.height || 0;
+                }
+                // 从 CELL_TYPES 查找标准颜色（与 gridManager 的 renderGrid 一致）
+                let color = '#1F5A2E';
+                for (let i = 0; i < cellTypes.length; i++) {
+                    if (cellTypes[i].terrain === terrain && cellTypes[i].height === height) {
+                        color = cellTypes[i].color;
+                        break;
+                    }
+                }
+                const cell = gm._createCellElement(r, c, terrain, height, color, colorCache);
+                frag.appendChild(cell);
+            }
+        }
+        gridEl.appendChild(frag);
+    }
+
+    /** 调整 fog canvas 位置和尺寸以覆盖所有投影 */
+    _updateFogSize() {
+        if (!this.fogCanvas || this._lastMin === undefined) return;
+        const fow = this.game.fogOfWarManager;
+        if (!fow) return;
+
+        const totalCopies = this._lastMax - this._lastMin + 1;
+        const leftEdge = this._lastMin * this.gridW;
+        const newW = this.gridW * totalCopies;
+        const newH = this.gridH;
+
+        // 更新 fog canvas
+        this.fogCanvas.style.left = leftEdge + 'px';
+        this.fogCanvas.style.width = newW + 'px';
+        this.fogCanvas.style.height = newH + 'px';
+        if (this.fogCanvas.width !== newW || this.fogCanvas.height !== newH) {
+            this.fogCanvas.width = newW;
+            this.fogCanvas.height = newH;
+        }
+        fow._canvasWidth = newW;
+        fow._canvasHeight = newH;
+
+        // 重绘迷雾（canvas.width resize 已清空像素缓冲）
+        if (this.game.gameActive) {
+            fow.renderFog();
+        }
+    }
+
+    /* ---------- 棋子操作（同步到所有投影） ---------- */
+
+    /** 在所有投影的棋子层中创建棋子元素 */
+    addPieceToAllProjections(row, col, player, pieceId, createFn) {
+        for (const [, p] of this.projections) {
+            // createFn(piecesEl, copyIndex) → 创建并追加元素
+            createFn(p.piecesEl, Number(p.root.dataset.copy));
+        }
+    }
+
+    /** 从所有投影的棋子层中移除匹配 ID 的棋子（含 _p 后缀副本） */
+    removePieceById(pieceId) {
+        for (const [, p] of this.projections) {
+            const els = p.piecesEl.querySelectorAll('[data-piece-id^="' + pieceId + '_p"]');
+            for (let i = 0; i < els.length; i++) els[i].remove();
+        }
+    }
+
+    /** 从所有投影的棋子层中移除匹配坐标的棋子 */
+    removePieceAt(row, col) {
+        for (const [, p] of this.projections) {
+            const els = p.piecesEl.querySelectorAll('.piece[data-row="' + row + '"][data-col="' + col + '"]');
+            for (let i = 0; i < els.length; i++) els[i].remove();
+        }
+    }
+
+    /** 获取所有投影中匹配坐标的棋子元素 */
+    getAllPieceElements(row, col) {
+        const out = [];
+        for (const [, p] of this.projections) {
+            const els = p.piecesEl.querySelectorAll('.piece[data-row="' + row + '"][data-col="' + col + '"]');
+            for (let i = 0; i < els.length; i++) out.push(els[i]);
+        }
+        return out;
+    }
+
+    /** 获取所有投影中匹配 ID 的棋子元素 */
+    getPieceElementsById(pieceId) {
+        const out = [];
+        for (const [, p] of this.projections) {
+            const el = p.piecesEl.querySelector('[data-piece-id="' + pieceId + '"]');
+            if (el) out.push(el);
+        }
+        return out;
+    }
+
+    /** 获取指定 copyIndex 的投影记录，不存在返回 undefined */
+    getProjection(copyIndex) {
+        return this.projections.get(copyIndex);
+    }
+
+    /** 遍历所有投影: fn(root, copyIndex) */
+    forEachProjection(fn) {
+        for (const [copyIndex, p] of this.projections) {
+            fn(p.root, Number(copyIndex));
+        }
+    }
+
+    /* ---------- 攻击指示器同步（克隆 DOM 元素到各投影的格子） ---------- */
+
+    /** 将攻击指示器统一为标准 attack-indicator 画法，同步到所有投影 */
+    syncAttackIndicators() {
+        const selectors = '.attack-indicator,.attack-box,.archer-attack-indicator,.spear-attack,' +
+            '.sword-attack,.cavalry-attack-indicator,.crossbowman-attack-indicator,' +
+            '.mage-attack-indicator,.healer-attack-indicator,.knight-attack-indicator,' +
+            '.elephant-ranged-attack-indicator,.elephant-melee-attack-indicator,' +
+            '.strongman-attack-indicator,.thrower-attack-indicator';
+        const els = document.querySelectorAll(selectors);
+        if (els.length === 0) return;
+
+        for (let i = 0; i < els.length; i++) {
+            const el = els[i];
+            const cell = el.closest('.cell');
+            let row, col;
+            if (cell) {
+                row = parseInt(cell.dataset.row);
+                col = parseInt(cell.dataset.col);
+            } else if (el.dataset.row !== undefined && el.dataset.col !== undefined) {
+                row = parseInt(el.dataset.row);
+                col = parseInt(el.dataset.col);
+            } else {
+                continue;
+            }
+
+            // 收集颜色信息（用于统一画法）
+            const cs = getComputedStyle(el);
+            const bgColor = cs.backgroundColor || 'rgba(255,0,0,0.15)';
+            const borderColor = cs.borderTopColor || 'rgba(255,0,0,0.8)';
+            const isRedBox = el.classList.contains('attack-box')
+                || el.classList.contains('thrower-attack-indicator')
+                || el.classList.contains('spear-attack');
+
+            for (const [copyIdx, p] of this.projections) {
+                const projCell = p.gridEl.querySelector(`.cell[data-row="${row}"][data-col="${col}"]`);
+                if (!projCell) continue;
+
+                if (isRedBox) {
+                    // 红色攻击框（attack-box、thrower、spearman）→
+                    // 不用原始 DOM（3px border + 60×60 畸变），
+                    // 全部改用标准 attack-indicator 画法，只继承颜色
+                    if (copyIdx === 0) {
+                        // 替换投影 0 中的原始指示器
+                        el.remove();
+                    }
+                    const fresh = document.createElement('div');
+                    fresh.className = 'attack-indicator';
+                    fresh.style.cssText = 'position:absolute;left:-1px;top:-1px;width:calc(100% + 2px);height:calc(100% + 2px);pointer-events:none;z-index:5';
+                    fresh.style.backgroundColor = bgColor;
+                    fresh.style.borderColor = borderColor;
+                    fresh.style.borderWidth = '2px';
+                    fresh.style.borderStyle = 'solid';
+                    projCell.appendChild(fresh);
+                } else {
+                    // 标准指示器（已在 .cell 内，样式适配）→ 直接克隆
+                    if (copyIdx === 0) continue;
+                    const dupe = el.cloneNode(true);
+                    projCell.appendChild(dupe);
+                }
+            }
+        }
+    }
+
+    /** 从所有投影的细胞中移除攻击指示器 */
+    removeProjectionIndicators() {
+        const selectors = '.attack-indicator,.attack-box,.archer-attack-indicator,.spear-attack,' +
+            '.sword-attack,.cavalry-attack-indicator,.crossbowman-attack-indicator,' +
+            '.mage-attack-indicator,.healer-attack-indicator,.knight-attack-indicator,' +
+            '.elephant-ranged-attack-indicator,.elephant-melee-attack-indicator,' +
+            '.strongman-attack-indicator,.thrower-attack-indicator';
+        for (const [, p] of this.projections) {
+            const els = p.gridEl.querySelectorAll(selectors);
+            for (let i = 0; i < els.length; i++) els[i].remove();
+        }
+    }
+
+    /** 创建投影 0（主交互区），取代隐藏的原始锚点。应在游戏初始化最后调用。 */
+    createPrimaryProjection() {
+        if (this.projections.has(0)) return; // 已创建
+        const anchorGrid = document.getElementById('game-grid');
+        if (!anchorGrid) return;
+        this._createProjection(0);
+    }
+
+    /** 清除所有投影 */
+    clearAll() {
+        for (const [c] of this.projections) this._destroyProjection(c);
+        this.projections.clear();
+    }
+}
+
+window.MapProjectionManager = MapProjectionManager;

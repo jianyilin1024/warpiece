@@ -1,0 +1,514 @@
+/* 动画效果 */
+
+/* 伤害动画 */
+@keyframes damageFlash {
+    0% {
+        opacity: 0;
+        transform: scale(0.3);
+        background: radial-gradient(circle, rgba(255, 50, 50, 1) 0%, rgba(255, 100, 100, 0.8) 30%, rgba(255, 0, 0, 0) 70%);
+        box-shadow: 0 0 0 rgba(255, 0, 0, 0);
+    }
+    20% {
+        opacity: 1;
+        transform: scale(0.8);
+        box-shadow: 0 0 20px rgba(255, 0, 0, 0.8), 0 0 40px rgba(255, 100, 0, 0.5);
+    }
+    40% {
+        opacity: 0.9;
+        transform: scale(1.2);
+        box-shadow: 0 0 30px rgba(255, 50, 0, 0.6), 0 0 60px rgba(255, 0, 0, 0.3);
+    }
+    100% {
+        opacity: 0;
+        transform: scale(2);
+        box-shadow: 0 0 50px rgba(255, 0, 0, 0);
+    }
+}
+
+@keyframes tempDamageFlash {
+    0% {
+        opacity: 0;
+        transform: scale(0.3);
+        background: radial-gradient(circle, rgba(0, 220, 255, 1) 0%, rgba(100, 240, 255, 0.8) 30%, rgba(0, 200, 255, 0) 70%);
+        box-shadow: 0 0 0 rgba(0, 200, 255, 0);
+    }
+    20% {
+        opacity: 1;
+        transform: scale(0.8);
+        box-shadow: 0 0 20px rgba(0, 200, 255, 0.8), 0 0 40px rgba(100, 230, 255, 0.5);
+    }
+    40% {
+        opacity: 0.9;
+        transform: scale(1.2);
+        box-shadow: 0 0 30px rgba(0, 200, 255, 0.6), 0 0 60px rgba(0, 150, 255, 0.3);
+    }
+    100% {
+        opacity: 0;
+        transform: scale(2);
+        box-shadow: 0 0 50px rgba(0, 200, 255, 0);
+    }
+}
+
+@keyframes shake {
+    0%, 100% {
+        transform: translateX(0) translateY(0);
+    }
+    10% {
+        transform: translateX(-6px) translateY(-2px);
+    }
+    20% {
+        transform: translateX(6px) translateY(2px);
+    }
+    30% {
+        transform: translateX(-4px) translateY(-1px);
+    }
+    40% {
+        transform: translateX(4px) translateY(1px);
+    }
+    50% {
+        transform: translateX(-3px) translateY(0);
+    }
+    60% {
+        transform: translateX(3px) translateY(0);
+    }
+    70% {
+        transform: translateX(-2px) translateY(0);
+    }
+    80% {
+        transform: translateX(2px) translateY(0);
+    }
+    90% {
+        transform: translateX(-1px) translateY(0);
+    }
+}
+
+@keyframes impactWave {
+    0% {
+        opacity: 1;
+        transform: scale(0.5);
+        border-width: 4px;
+    }
+    50% {
+        opacity: 0.6;
+        transform: scale(1.5);
+        border-width: 2px;
+    }
+    100% {
+        opacity: 0;
+        transform: scale(2.5);
+        border-width: 0;
+    }
+}
+
+@keyframes hitSpark {
+    0% {
+        opacity: 1;
+        transform: scale(0) rotate(0deg);
+    }
+    30% {
+        opacity: 1;
+        transform: scale(1.2) rotate(90deg);
+    }
+    60% {
+        opacity: 0.7;
+        transform: scale(0.8) rotate(180deg);
+    }
+    100% {
+        opacity: 0;
+        transform: scale(0) rotate(270deg);
+    }
+}
+
+@keyframes damageNumberPop {
+    0% {
+        opacity: 1;
+        transform: translate(-50%, -50%) scale(0.5);
+    }
+    15% {
+        opacity: 1;
+        transform: translate(-50%, calc(-50% - 8px)) scale(1.3);
+    }
+    30% {
+        opacity: 1;
+        transform: translate(-50%, calc(-50% - 16px)) scale(1.1);
+    }
+    70% {
+        opacity: 1;
+        transform: translate(-50%, calc(-50% - 20px)) scale(1);
+    }
+    100% {
+        opacity: 1;
+        transform: translate(-50%, calc(-50% - 30px)) scale(0.9);
+    }
+}
+
+@keyframes screenFlash {
+    0% {
+        opacity: 0;
+    }
+    10% {
+        opacity: 0.3;
+    }
+    100% {
+        opacity: 0;
+    }
+}
+
+@keyframes pieceHit {
+    0% {
+        filter: brightness(1);
+        transform: scale(1);
+    }
+    20% {
+        filter: brightness(2.5) saturate(1.5);
+        transform: scale(1.15);
+    }
+    40% {
+        filter: brightness(1.5) saturate(1.2);
+        transform: scale(0.95);
+    }
+    60% {
+        filter: brightness(1.2);
+        transform: scale(1.05);
+    }
+    100% {
+        filter: brightness(1);
+        transform: scale(1);
+    }
+}
+
+@keyframes cardPulse {
+    0%, 100% { 
+        transform: translateY(-3px);
+        box-shadow: 4px 4px 0px rgba(255, 255, 255, 0.4);
+    }
+    50% { 
+        transform: translateY(-5px);
+        box-shadow: 5px 5px 0px rgba(255, 255, 255, 0.6);
+    }
+}
+
+@keyframes debugPulse {
+    0% { opacity: 0.8; }
+    50% { opacity: 1; }
+    100% { opacity: 0.8; }
+}
+
+@keyframes fadeIn {
+    from { opacity: 0; transform: translateY(20px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes throwerExplosion {
+    0% {
+        opacity: 1;
+        transform: translate(-50%, -50%) scale(0.1);
+    }
+    20% {
+        opacity: 1;
+        transform: translate(-50%, -50%) scale(1);
+        box-shadow: 2px 2px 0px rgba(255, 255, 255, 1);
+    }
+    40% {
+        opacity: 0.9;
+        transform: translate(-50%, -50%) scale(1.5);
+        box-shadow: 3px 3px 0px rgba(255, 200, 100, 0.7);
+    }
+    100% {
+        opacity: 0;
+        transform: translate(-50%, -50%) scale(2.5);
+        box-shadow: 0 0 0 rgba(255, 100, 50, 0);
+    }
+}
+
+@keyframes basePulsePlayer2 {
+    0% { 
+        opacity: 0.6;
+        box-shadow: 0 0 5px rgba(239, 68, 68, 0.3);
+    }
+    100% { 
+        opacity: 1;
+        box-shadow: 0 0 15px rgba(239, 68, 68, 0.7);
+    }
+}
+
+/* 伤害动画样式类 */
+.damage-animation {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    pointer-events: none;
+    z-index: 100;
+    animation: damageFlash 0.5s cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards;
+    mix-blend-mode: screen;
+}
+
+.temp-damage-animation {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    pointer-events: none;
+    z-index: 100;
+    animation: tempDamageFlash 0.5s cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards;
+    mix-blend-mode: screen;
+}
+
+.impact-wave {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 60%;
+    height: 60%;
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    border: 3px solid rgba(255, 200, 100, 0.8);
+    pointer-events: none;
+    z-index: 99;
+    animation: impactWave 0.4s ease-out forwards;
+}
+
+.hit-spark {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 20px;
+    height: 20px;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+    z-index: 101;
+    animation: hitSpark 0.4s ease-out forwards;
+}
+
+.hit-spark::before,
+.hit-spark::after {
+    content: '';
+    position: absolute;
+    background: linear-gradient(90deg, transparent, #fff, #ff0, transparent);
+}
+
+.hit-spark::before {
+    width: 100%;
+    height: 3px;
+    top: 50%;
+    left: 0;
+    transform: translateY(-50%);
+}
+
+.hit-spark::after {
+    width: 3px;
+    height: 100%;
+    left: 50%;
+    top: 0;
+    transform: translateX(-50%);
+}
+
+.screen-flash {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(255, 255, 255, 0.5);
+    pointer-events: none;
+    z-index: 9999;
+    animation: screenFlash 0.15s ease-out forwards;
+}
+
+.piece-hit {
+    animation: pieceHit 0.4s cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards;
+}
+
+.damage-number {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    font-size: 16px;
+    font-weight: 900;
+    z-index: 102;
+    opacity: 1;
+    pointer-events: none;
+    text-shadow: 
+        2px 2px 0 #000,
+        -2px -2px 0 #000,
+        2px -2px 0 #000,
+        -2px 2px 0 #000,
+        0 0 8px rgba(0, 0, 0, 0.8);
+    animation: damageNumberPop 1.2s cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards;
+    white-space: nowrap;
+}
+
+.damage-number.normal {
+    color: #ff3333;
+}
+
+.damage-number.temp {
+    color: #00ffff;
+}
+
+.piece-removing {
+    transition: opacity 0.5s ease-in-out;
+    pointer-events: none; /* 防止渐隐动画期间点击到已死亡的棋子 */
+}
+
+.piece-removing.bright {
+    filter: brightness(2);
+}
+
+.piece-removing.fade {
+    filter: brightness(1);
+    opacity: 0;
+}
+
+.piece-moving {
+    transition: all 0.3s ease-in-out;
+}
+
+.ghost-piece {
+    position: absolute;
+    opacity: 0.4;
+    filter: blur(2px);
+    pointer-events: none;
+    z-index: 5;
+    transition: opacity 0.3s ease-out, transform 0.3s ease-out;
+}
+
+.selection-moving {
+    transition: all 0.3s ease-in-out;
+}
+
+.thrower-projectile {
+    position: absolute;
+    width: 12px;
+    height: 12px;
+    background: radial-gradient(circle, #ff6b35 0%, #ff4500 50%, #cc3700 100%);
+    border-radius: 50%;
+    box-shadow: 0 0 10px rgba(255, 107, 53, 0.8), 0 0 20px rgba(255, 69, 0, 0.6), 0 0 30px rgba(255, 69, 0, 0.4);
+    pointer-events: none;
+    z-index: 1000;
+    transform: translate(-50%, -50%);
+}
+
+.thrower-explosion {
+    position: absolute;
+    width: 60px;
+    height: 60px;
+    background: radial-gradient(circle, rgba(255,255,255, 1) 0%, rgba(255, 200, 100, 0.9) 20%, rgba(255, 100, 50, 0.7) 40%, rgba(255, 50, 0, 0.4) 60%, rgba(255, 0, 0, 0) 80%);
+    pointer-events: none;
+    z-index: 1000;
+    transform: translate(-50%, -50%);
+    animation: throwerExplosion 0.4s ease-out forwards;
+}
+
+.enemy-click-feedback {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    font-size: 20px;
+    color: #ff6b6b;
+    font-weight: bold;
+    pointer-events: none;
+    animation: pulse 0.6s ease-out;
+    z-index: 100;
+}
+
+@keyframes pulse {
+    0% {
+        transform: translate(-50%, -50%) scale(0.5);
+        opacity: 1;
+    }
+    100% {
+        transform: translate(-50%, -50%) scale(1.5);
+        opacity: 0;
+    }
+}
+
+/* 胜利画面：右上角小卡片，可关闭/点 × 立即返回，不再全屏居中遮挡（2026-12-19） */
+.victory-overlay {
+    position: fixed;
+    top: 84px;
+    right: 14px;
+    left: auto;
+    width: min(330px, calc(100vw - 28px));
+    height: auto;
+    background: transparent;
+    display: block;
+    z-index: 99999;
+    pointer-events: none;
+    animation: fadeIn 0.25s ease-out;
+}
+
+.victory-content {
+    position: relative;
+    text-align: left;
+    background: rgba(20, 29, 44, 0.97);
+    border: 1px solid rgba(234, 179, 8, 0.65);
+    border-radius: 10px;
+    padding: 14px 16px 12px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+    pointer-events: auto;
+    animation: fadeIn 0.25s ease-out;
+}
+
+.victory-icon {
+    font-size: 36px;
+    margin-bottom: 8px;
+}
+
+@keyframes float {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-15px); }
+}
+
+.victory-title {
+    font-size: 22px;
+    font-weight: bold;
+    color: #eab308;
+    text-shadow: 1px 1px 0px #0f172a;
+    margin-bottom: 6px;
+    padding-right: 26px;
+    font-family: 'Courier New', monospace;
+}
+
+.victory-timer {
+    font-size: 12px;
+    color: #94a3b8;
+    font-family: 'Courier New', monospace;
+}
+
+.victory-close {
+    position: absolute;
+    top: 5px;
+    right: 6px;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: none;
+    border-radius: 5px;
+    background: transparent;
+    color: #cbd5e1;
+    font: 19px/1 system-ui, sans-serif;
+    cursor: pointer;
+}
+
+.victory-close:hover {
+    background: rgba(148, 163, 184, 0.25);
+    color: #fff;
+}
+
+/* ★ 攻击回退动画 — 当武器 overlay 缺失时仍然闪烁单位 */
+.attack-flash {
+    animation: attackFlashAnim 0.3s ease-out;
+}
+
+@keyframes attackFlashAnim {
+    0%   { filter: brightness(3); }
+    100% { filter: brightness(1); }
+}

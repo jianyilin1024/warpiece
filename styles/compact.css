@@ -1,0 +1,352 @@
+/* ═══════════════════════════════════════════════════════════════
+   紧凑模式（H 切换）
+   - 目标：把所有功能区和游戏地图尽可能贴近，减少空白与内边距
+   - 默认关闭；html.compact-mode 开启（localStorage 持久化）
+   - 选择器带 body 提升优先级，确保覆盖各主题的面板 padding/gap
+   ═══════════════════════════════════════════════════════════════ */
+
+/* 顶部栏里的紧凑模式按钮（常驻，方便鼠标/触屏切换） */
+.compact-toggle-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 6px 9px;
+    font-size: 0.8rem;
+    font-weight: 700;
+    font-family: inherit;
+    color: var(--t-text, #f1f5f9);
+    background: var(--t-panel-2, #475569);
+    border: 2px solid var(--t-line, #0f172a);
+    border-radius: var(--t-radius-sm, 4px);
+    box-shadow: var(--t-shadow-sm, 2px 2px 0 #0f172a);
+    cursor: pointer;
+    white-space: nowrap;
+    transition: transform 0.18s ease, background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.compact-toggle-button:hover {
+    transform: translateY(-1px);
+    filter: brightness(1.06);
+}
+
+.compact-toggle-button.active {
+    background: var(--t-gold, #fbbf24);
+    color: var(--t-gold-text, #1e293b);
+    border-color: var(--t-line, #0f172a);
+    box-shadow: 0 0 0 2px var(--t-gold-glow, rgba(251, 191, 36, 0.35)), var(--t-shadow-sm, 2px 2px 0 #0f172a);
+}
+
+.compact-toggle-button .compact-toggle-icon {
+    font-size: 0.95rem;
+    line-height: 1;
+}
+
+/* 切换提示 */
+#compact-toast {
+    position: fixed;
+    left: 50%;
+    bottom: 26px;
+    z-index: 10060;
+    transform: translateX(-50%) translateY(10px);
+    opacity: 0;
+    pointer-events: none;
+    padding: 8px 18px;
+    border-radius: 999px;
+    background: var(--t-panel, #334155);
+    color: var(--t-text, #f1f5f9);
+    border: 2px solid var(--t-line, #0f172a);
+    box-shadow: var(--t-shadow, 0 8px 22px rgba(0, 0, 0, 0.45));
+    font: 13px/1.4 "Segoe UI", "Microsoft YaHei", monospace;
+    letter-spacing: 0.5px;
+    transition: opacity 0.22s ease, transform 0.22s ease;
+    white-space: nowrap;
+}
+
+#compact-toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+}
+
+/* ── 页面 / 主布局 ─────────────────────────────────────── */
+html.compact-mode body {
+    padding: 3px 4px !important;
+}
+
+html.compact-mode body .game-area {
+    gap: 3px;
+    height: calc(100vh - 6px);
+    max-width: 100%;
+}
+
+html.compact-mode body .main-content {
+    gap: 3px;
+}
+
+/* grid.css 给地图容器留了 800×600 的旧上限；紧凑模式取消上限，让地图填满中间列 */
+html.compact-mode body .game-container {
+    max-width: none;
+    width: 100%;
+    height: auto;
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+html.compact-mode body .top-bar {
+    padding: 3px 6px;
+    gap: 4px;
+}
+
+html.compact-mode body .player-info {
+    padding: 2px 6px;
+    gap: 4px;
+}
+
+html.compact-mode body .player-info .player-stats {
+    gap: 4px;
+}
+
+html.compact-mode body .player-info .stat-item {
+    gap: 2px;
+    font-size: 0.7rem;
+}
+
+html.compact-mode body .player-info .stat-value {
+    padding: 0 4px;
+    min-width: 20px;
+}
+
+html.compact-mode body .player-info .rest-status {
+    padding: 1px 4px;
+}
+
+html.compact-mode body .center-controls {
+    gap: 3px;
+}
+
+html.compact-mode body .turn-slider {
+    width: 300px;
+}
+
+html.compact-mode body .save-button,
+html.compact-mode body .surrender-button,
+html.compact-mode body .recruit-button,
+html.compact-mode body .upgrade-base-button {
+    padding: 3px 7px;
+    font-size: 0.82rem;
+}
+
+html.compact-mode body .compact-toggle-button {
+    padding: 3px 6px;
+    font-size: 0.74rem;
+}
+
+/* ── 左侧：单位信息 ─────────────────────────────────────── */
+html.compact-mode body .unit-info-container {
+    padding: 5px 6px;
+    max-height: calc(100vh - 110px);
+    width: 100%;
+}
+
+html.compact-mode body .unit-info-header {
+    margin-bottom: 4px;
+    padding-bottom: 3px;
+    font-size: 0.78rem;
+}
+
+html.compact-mode body .unit-info-grid {
+    gap: 2px;
+}
+
+html.compact-mode body .unit-info-item {
+    padding: 1px 4px;
+    gap: 1px;
+}
+
+html.compact-mode body .unit-info-label {
+    font-size: 0.62rem;
+}
+
+html.compact-mode body .unit-info-value {
+    padding: 0 4px;
+    font-size: 0.68rem;
+}
+
+html.compact-mode body .unit-info-item input {
+    padding: 1px 3px;
+}
+
+/* ── 右侧：建筑 / 卡牌 / 状态 ───────────────────────────── */
+html.compact-mode body .right-panel {
+    gap: 3px;
+}
+
+html.compact-mode body .right-top-row {
+    gap: 3px;
+}
+
+html.compact-mode body .building-panel {
+    padding: 4px;
+}
+
+html.compact-mode body .building-panel-header {
+    margin-bottom: 3px;
+    padding-bottom: 2px;
+    font-size: 9.5px;
+}
+
+html.compact-mode body .building-panel-content {
+    gap: 3px;
+    max-height: 250px;
+}
+
+html.compact-mode body .building-button {
+    padding: 3px 2px;
+    gap: 1px;
+}
+
+html.compact-mode body .building-icon {
+    font-size: 15px;
+}
+
+html.compact-mode body .building-name {
+    font-size: 9.5px;
+    line-height: 1.2;
+}
+
+html.compact-mode body .building-cost {
+    font-size: 8.5px;
+    line-height: 1.2;
+}
+
+html.compact-mode body .cards-section {
+    padding: 4px;
+    min-height: 150px;
+}
+
+html.compact-mode body .cards-header {
+    margin-bottom: 4px;
+    padding-bottom: 3px;
+    font-size: 0.78rem;
+}
+
+html.compact-mode body .cards-container {
+    gap: 3px;
+    padding-right: 2px;
+    min-height: 90px;
+}
+
+html.compact-mode body .card {
+    min-height: 46px;
+    padding: 4px 6px;
+    font-size: 0.7rem;
+}
+
+html.compact-mode body .card .card-name {
+    font-size: 0.72rem;
+    margin-bottom: 1px;
+}
+
+html.compact-mode body .card .card-cost {
+    padding: 1px 4px;
+    margin-bottom: 2px;
+    font-size: 8px;
+}
+
+html.compact-mode body .card .card-desc {
+    font-size: 0.62rem;
+    line-height: 1.25;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+}
+
+html.compact-mode body .card-deck {
+    width: 42px;
+    height: 58px;
+}
+
+html.compact-mode body .status-section {
+    padding: 4px;
+    min-height: 62px;
+}
+
+html.compact-mode body .status-header {
+    margin-bottom: 4px;
+    padding-bottom: 3px;
+    font-size: 0.78rem;
+}
+
+html.compact-mode body .status-container {
+    gap: 3px;
+    padding-right: 2px;
+}
+
+html.compact-mode body .status-empty {
+    padding: 6px 6px;
+    font-size: 0.7rem;
+}
+
+html.compact-mode body .status-item {
+    padding: 4px 6px;
+}
+
+/* 部署阶段左侧准备面板（与左栏同宽，避免溢出） */
+html.compact-mode body .preparation-phase-ui {
+    padding: 8px 6px;
+}
+
+html.compact-mode body .preparation-phase-title {
+    font-size: 0.78rem;
+    margin-bottom: 4px;
+}
+
+html.compact-mode body .preparation-phase-info {
+    font-size: 0.66rem;
+    margin: 4px 0;
+}
+
+html.compact-mode body .preparation-skip-button {
+    padding: 5px 6px;
+    font-size: 0.72rem;
+}
+
+/* 提示条 */
+html.compact-mode body #batch-move-hint,
+html.compact-mode body .card-use-hint {
+    padding: 3px 8px;
+    font-size: 0.72rem;
+}
+
+/* ── 桌面宽度：收窄两侧栏，把空间让给地图 ─────────────── */
+@media (min-width: 1101px) {
+    html.compact-mode body .left-panel {
+        width: 156px;
+    }
+
+    html.compact-mode body .right-panel {
+        width: 300px;
+    }
+
+    html.compact-mode body .building-panel {
+        width: 132px;
+    }
+
+    html.compact-mode body .preparation-phase-ui {
+        width: 156px;
+    }
+
+    html.compact-mode body .cards-section {
+        min-width: 0;
+        width: auto;
+    }
+}
+
+/* ── 小屏：只收紧间距，不强行改宽度 ─────────────────────── */
+@media (max-width: 600px) {
+    html.compact-mode body .turn-slider {
+        width: 220px;
+    }
+
+    html.compact-mode body .top-bar {
+        gap: 3px;
+    }
+}

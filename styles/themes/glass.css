@@ -1,0 +1,113 @@
+/* 主题 D：极简玻璃 —— 扁平、低对比、单一强调色、大圆角 */
+html.theme-glass {
+    --t-font: 'Segoe UI', 'Microsoft YaHei', system-ui, sans-serif;
+    --t-font-title: 'Segoe UI', 'Microsoft YaHei', system-ui, sans-serif;
+
+    --t-bg: #0c0f13;
+    --t-bg-img: none;
+
+    --t-panel: rgba(255, 255, 255, 0.06);
+    --t-panel-img: none;
+    --t-panel-2: rgba(255, 255, 255, 0.075);
+    --t-panel-3: rgba(255, 255, 255, 0.12);
+
+    --t-line: rgba(255, 255, 255, 0.14);
+    --t-line-2: rgba(255, 255, 255, 0.1);
+    --t-line-w: 1px;
+    --t-radius: 12px;
+    --t-radius-sm: 8px;
+    --t-shadow: none;
+    --t-shadow-sm: none;
+    --t-shadow-hover: 0 0 0 1px rgba(110, 168, 254, 0.45);
+
+    --t-text: #e8ebf0;
+    --t-muted: #8b93a1;
+
+    --t-accent: #6ea8fe;
+    --t-accent-text: #0c0f13;
+    --t-accent-line: #4a7fd6;
+    --t-gold: #f2c14e;
+    --t-gold-text: #0c0f13;
+
+    --t-p1: #6ea8fe;
+    --t-p1-bg: rgba(110, 168, 254, 0.12);
+    --t-p2: #f08a7c;
+    --t-p2-bg: rgba(240, 138, 124, 0.12);
+
+    --t-danger: #e5695f;
+    --t-danger-text: #0c0f13;
+    --t-success: #57c08a;
+    --t-success-text: #0c0f13;
+
+    --t-btn: rgba(255, 255, 255, 0.06);
+    --t-btn-text: #e8ebf0;
+    --t-btn-line: rgba(255, 255, 255, 0.1);
+
+    --t-title: #e8ebf0;
+    --t-title-shadow: none;
+    --t-header-text: #9aa3b2;
+    --t-header-line: rgba(255, 255, 255, 0.08);
+
+    --t-map-frame: rgba(255, 255, 255, 0.03);
+    --t-map-line: rgba(255, 255, 255, 0.1);
+    --t-track: rgba(255, 255, 255, 0.12);
+    --t-deck: rgba(255, 255, 255, 0.1);
+
+    --t-input-bg: rgba(255, 255, 255, 0.05);
+    --t-input-line: rgba(255, 255, 255, 0.12);
+    --t-selected: rgba(242, 193, 78, 0.16);
+    --t-gold-glow: rgba(242, 193, 78, 0.3);
+    --t-backdrop: rgba(8, 10, 14, 0.72);
+    --t-scrollbar: rgba(255, 255, 255, 0.2);
+    --t-scrollbar-track: rgba(255, 255, 255, 0.04);
+}
+
+/* 面板：毛玻璃 */
+html.theme-glass .top-bar,
+html.theme-glass .building-panel,
+html.theme-glass .cards-section,
+html.theme-glass .status-section,
+html.theme-glass .unit-info-container,
+html.theme-glass .mode-button,
+html.theme-glass .menu-button,
+html.theme-glass .lobby-container,
+html.theme-glass .modal-content,
+html.theme-glass #game-mode-screen .mode-screen-content,
+html.theme-glass .style-panel {
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+}
+
+/* 面板标题：细字、大写、小字号 */
+html.theme-glass .unit-info-header,
+html.theme-glass .cards-header,
+html.theme-glass .status-header,
+html.theme-glass .building-panel-header {
+    font-weight: 600;
+    letter-spacing: 2px;
+    font-size: 0.72rem;
+    text-transform: uppercase;
+}
+
+/* 标题：细体 */
+html.theme-glass .game-title,
+html.theme-glass .mode-title,
+html.theme-glass .loading-title {
+    font-weight: 300;
+    letter-spacing: 12px;
+}
+
+/* 玩家条：无边框，靠色点区分 */
+html.theme-glass .player-info {
+    border-left-width: 3px;
+}
+
+/* 按钮：扁平，悬停只加描边 */
+html.theme-glass .menu-button:hover,
+html.theme-glass .mode-button:hover,
+html.theme-glass .mode-option-btn:hover,
+html.theme-glass .building-button:hover,
+html.theme-glass .card:hover {
+    transform: none;
+    box-shadow: var(--t-shadow-hover);
+}

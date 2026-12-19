@@ -1,0 +1,931 @@
+/* ═══════════════════════════════════════════════════════════════
+   主题核心层：把各页面的组件样式统一改写为 --t-* 变量。
+   只有 <html class="theme-xxx"> 时才生效（utils/ui_theme.js 注入）。
+   各主题文件只负责定义变量 + 少量独有装饰。
+   ═══════════════════════════════════════════════════════════════ */
+
+html[class*="theme-"] {
+    /* 兜底默认值（主题文件覆盖） */
+    --t-font: 'Courier New', 'Microsoft YaHei', monospace;
+    --t-font-title: var(--t-font);
+    --t-bg: #1e293b;
+    --t-bg-img: none;
+    --t-panel: #334155;
+    --t-panel-img: none;
+    --t-panel-2: #475569;
+    --t-panel-3: #64748b;
+    --t-line: #0f172a;
+    --t-line-2: rgba(255, 255, 255, 0.16);
+    --t-line-w: 3px;
+    --t-radius: 0px;
+    --t-radius-sm: 0px;
+    --t-shadow: 4px 4px 0 #0f172a;
+    --t-shadow-sm: 2px 2px 0 #0f172a;
+    --t-shadow-hover: 6px 6px 0 #0f172a;
+    --t-text: #f1f5f9;
+    --t-muted: #94a3b8;
+    --t-accent: #3b82f6;
+    --t-accent-text: #ffffff;
+    --t-accent-line: #1d4ed8;
+    --t-save: var(--t-accent);
+    --t-save-text: var(--t-accent-text);
+    --t-gold: #fbbf24;
+    --t-gold-text: #1e293b;
+    --t-p1: #3b82f6;
+    --t-p1-bg: rgba(59, 130, 246, 0.15);
+    --t-p2: #ef4444;
+    --t-p2-bg: rgba(239, 68, 68, 0.15);
+    --t-danger: #dc2626;
+    --t-danger-text: #ffffff;
+    --t-success: #16a34a;
+    --t-success-text: #ffffff;
+    --t-btn: #475569;
+    --t-btn-text: #f1f5f9;
+    --t-btn-line: #0f172a;
+    --t-title: #3b82f6;
+    --t-title-shadow: 4px 4px 0 #0f172a;
+    --t-header-text: #60a5fa;
+    --t-header-line: rgba(96, 165, 250, 0.35);
+    --t-map-frame: #334155;
+    --t-map-line: #0f172a;
+    --t-track: #1a202c;
+    --t-deck: rgba(255, 255, 255, 0.3);
+    --t-input-bg: #0b1220;
+    --t-input-line: #2b3a52;
+    --t-selected: rgba(251, 191, 36, 0.18);
+    --t-gold-glow: rgba(251, 191, 36, 0.35);
+    --t-backdrop: rgba(0, 0, 0, 0.8);
+    --t-scrollbar: #64748b;
+    --t-scrollbar-track: #1e293b;
+
+    /* 旧页面变量桥接：地图/关卡编辑器沿用 start-screen.css 的变量名；
+       阵型标注器沿用 --bg/--panel/--accent 等，统一映射到当前主题 */
+    --text-primary: var(--t-text);
+    --text-secondary: var(--t-muted);
+    --text-muted: var(--t-muted);
+    --primary-blue: var(--t-accent);
+    --primary-red: var(--t-danger);
+    --primary-green: var(--t-success);
+    --primary-yellow: var(--t-gold);
+    --card-bg: var(--t-panel);
+    --light-bg: var(--t-panel-2);
+    --dark-bg: var(--t-bg);
+    --border-color: var(--t-line-2);
+    --pixel-border: var(--t-line-w) solid var(--t-line);
+    --pixel-shadow: var(--t-shadow);
+    --pixel-shadow-light: var(--t-shadow-sm);
+    --bg: var(--t-bg);
+    --panel: var(--t-panel);
+    --panel-2: var(--t-panel-2);
+    --line: var(--t-line-2);
+    --text: var(--t-text);
+    --muted: var(--t-muted);
+    --accent: var(--t-accent);
+    --accent-2: var(--t-accent-line);
+    --grid-line: var(--t-line-2);
+}
+
+/* ── 页面 ───────────────────────────────────────────── */
+html[class*="theme-"] body {
+    background-color: var(--t-bg);
+    background-image: var(--t-bg-img);
+    background-size: cover;
+    background-position: center;
+    color: var(--t-text);
+    font-family: var(--t-font);
+}
+
+html[class*="theme-"] .screen,
+html[class*="theme-"] #main-screen,
+html[class*="theme-"] #game-mode-screen,
+html[class*="theme-"] #lobby-screen,
+html[class*="theme-"] .mode-selection-screen,
+html[class*="theme-"] .loading-screen {
+    background-color: var(--t-bg);
+    background-image: var(--t-bg-img);
+    background-size: cover;
+    background-position: center;
+}
+
+html[class*="theme-"] h1 {
+    color: var(--t-title);
+    text-shadow: var(--t-title-shadow);
+    font-family: var(--t-font-title);
+}
+
+/* ── 顶部栏 ─────────────────────────────────────────── */
+html[class*="theme-"] .top-bar {
+    background-color: var(--t-panel);
+    background-image: var(--t-panel-img);
+    border: var(--t-line-w) solid var(--t-line);
+    box-shadow: var(--t-shadow);
+    border-radius: var(--t-radius);
+}
+
+html[class*="theme-"] .player-info {
+    background: var(--t-panel-2);
+    border: var(--t-line-w) solid var(--t-line);
+    box-shadow: var(--t-shadow-sm);
+    border-radius: var(--t-radius-sm);
+}
+
+html[class*="theme-"] .player-info.player1 {
+    color: var(--t-p1);
+    border-color: var(--t-p1);
+    background: var(--t-p1-bg);
+}
+
+html[class*="theme-"] .player-info.player2 {
+    color: var(--t-p2);
+    border-color: var(--t-p2);
+    background: var(--t-p2-bg);
+}
+
+html[class*="theme-"] .player-info .player-label {
+    color: var(--t-text);
+    text-shadow: none;
+    font-size: 0.85rem;
+}
+
+html[class*="theme-"] .player-info .stat-item {
+    color: var(--t-muted);
+    font-size: 0.74rem;
+}
+
+html[class*="theme-"] .player-info .stat-value {
+    color: var(--t-text);
+    background: var(--t-panel-3);
+    border: 1px solid var(--t-line-2);
+    border-radius: var(--t-radius-sm);
+}
+
+html[class*="theme-"] .player-info .rest-status {
+    background: var(--t-accent);
+    border: 2px solid var(--t-accent-line);
+    border-radius: var(--t-radius-sm);
+}
+
+html[class*="theme-"] .rest-text { color: var(--t-accent-text); }
+html[class*="theme-"] .rest-turns { background: var(--t-gold); color: var(--t-gold-text); }
+
+/* ── 中央控制按钮 ───────────────────────────────────── */
+html[class*="theme-"] .save-button,
+html[class*="theme-"] .surrender-button,
+html[class*="theme-"] .recruit-button,
+html[class*="theme-"] .upgrade-base-button {
+    border: var(--t-line-w) solid var(--t-btn-line);
+    border-radius: var(--t-radius-sm);
+    box-shadow: var(--t-shadow-sm);
+    font-family: var(--t-font);
+}
+
+html[class*="theme-"] .save-button { background: var(--t-save); color: var(--t-save-text); }
+html[class*="theme-"] .save-button:hover { background: var(--t-accent-line); }
+
+html[class*="theme-"] .surrender-button { background: var(--t-danger); color: var(--t-danger-text); }
+
+html[class*="theme-"] .recruit-button { background: var(--t-success); color: var(--t-success-text); }
+
+html[class*="theme-"] .upgrade-base-button {
+    background: var(--t-gold);
+    color: var(--t-gold-text);
+    border-color: var(--t-btn-line);
+}
+
+html[class*="theme-"] .turn-slider .slider-track {
+    background: var(--t-track);
+    border: var(--t-line-w) solid var(--t-line);
+    box-shadow: var(--t-shadow-sm);
+    border-radius: var(--t-radius-sm);
+}
+
+html[class*="theme-"] .round-number { color: var(--t-text); }
+
+html[class*="theme-"] .deck-stack,
+html[class*="theme-"] .card-deck.player1 .deck-stack,
+html[class*="theme-"] .card-deck.player2 .deck-stack {
+    background-color: var(--t-panel-2);
+    background-image:
+        repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.06) 0 2px, transparent 2px 6px);
+    border: 2px solid var(--t-line);
+    border-radius: var(--t-radius-sm);
+    box-shadow: var(--t-shadow-sm);
+}
+html[class*="theme-"] .card-deck.player1 .deck-stack { border-color: var(--t-p1); }
+html[class*="theme-"] .card-deck.player2 .deck-stack { border-color: var(--t-p2); }
+html[class*="theme-"] .deck-stack:nth-child(1)::after {
+    content: '✦';
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--t-gold);
+    font-size: 18px;
+    opacity: 0.85;
+}
+
+/* ── 左侧面板 ───────────────────────────────────────── */
+html[class*="theme-"] .unit-info-container,
+html[class*="theme-"] .cards-section,
+html[class*="theme-"] .status-section,
+html[class*="theme-"] .building-panel,
+html[class*="theme-"] .preparation-phase-ui,
+html[class*="theme-"] .online-prep-ready-panel {
+    background-color: var(--t-panel);
+    background-image: var(--t-panel-img);
+    border: var(--t-line-w) solid var(--t-line);
+    box-shadow: var(--t-shadow);
+    border-radius: var(--t-radius);
+}
+
+html[class*="theme-"] .building-panel::before { display: none; }
+
+html[class*="theme-"] .unit-info-header,
+html[class*="theme-"] .cards-header,
+html[class*="theme-"] .status-header,
+html[class*="theme-"] .building-panel-header,
+html[class*="theme-"] .preparation-phase-title,
+html[class*="theme-"] .online-prep-title {
+    color: var(--t-header-text);
+    border-bottom: 2px solid var(--t-header-line);
+    text-shadow: none;
+    font-family: var(--t-font);
+}
+
+html[class*="theme-"] .unit-info-item {
+    background: var(--t-panel-2);
+    border: 1px solid var(--t-line-2);
+    border-radius: var(--t-radius-sm);
+}
+
+html[class*="theme-"] .unit-info-label { color: var(--t-muted); }
+html[class*="theme-"] .unit-info-value {
+    color: var(--t-text);
+    background: var(--t-panel-3);
+    border: 1px solid var(--t-line-2);
+    border-radius: var(--t-radius-sm);
+    box-shadow: none;
+}
+
+/* ── 地图容器 ───────────────────────────────────────── */
+html[class*="theme-"] .game-container {
+    background: var(--t-map-frame);
+    border: var(--t-line-w) solid var(--t-map-line);
+    box-shadow: var(--t-shadow);
+    border-radius: var(--t-radius);
+}
+
+/* ── 建筑与招募 ─────────────────────────────────────── */
+html[class*="theme-"] .building-button {
+    background: var(--t-panel-2);
+    border: 1px solid var(--t-line-2);
+    border-radius: var(--t-radius-sm);
+    box-shadow: var(--t-shadow-sm);
+    padding: 6px 5px;
+    gap: 3px;
+}
+
+html[class*="theme-"] .building-button:hover {
+    background: var(--t-panel-3);
+    border-color: var(--t-accent);
+}
+
+html[class*="theme-"] .building-button.selected {
+    background: var(--t-selected);
+    border-color: var(--t-accent);
+    box-shadow: 0 0 0 2px var(--t-gold-glow);
+}
+
+html[class*="theme-"] .building-button.selected-deployment-unit {
+    background: var(--t-selected);
+    border-color: var(--t-gold);
+    box-shadow: 0 0 0 2px var(--t-gold-glow);
+    animation: none;
+}
+
+html[class*="theme-"] .building-name { color: var(--t-text); text-shadow: none; font-size: 10.5px; line-height: 1.25; }
+html[class*="theme-"] .building-cost { color: var(--t-gold); text-shadow: none; font-size: 9.5px; line-height: 1.25; }
+html[class*="theme-"] .building-icon { text-shadow: none; }
+
+/* ── 卡牌 ───────────────────────────────────────────── */
+html[class*="theme-"] .card {
+    background: var(--t-panel-2);
+    border: 1px solid var(--t-line-2);
+    border-radius: var(--t-radius-sm);
+    box-shadow: var(--t-shadow-sm);
+}
+
+html[class*="theme-"] .card:hover { border-color: var(--t-accent); }
+html[class*="theme-"] .card .card-name { color: var(--t-text); }
+html[class*="theme-"] .card .card-cost {
+    background: var(--t-panel-3);
+    color: var(--t-gold);
+    border: 1px solid var(--t-line-2);
+    border-radius: var(--t-radius-sm);
+}
+html[class*="theme-"] .card .card-desc { color: var(--t-muted); }
+
+html[class*="theme-"] .card-tooltip {
+    background: var(--t-panel);
+    border: var(--t-line-w) solid var(--t-line);
+    box-shadow: var(--t-shadow);
+    border-radius: var(--t-radius);
+}
+html[class*="theme-"] .card-tooltip .tooltip-name { color: var(--t-text); }
+html[class*="theme-"] .card-tooltip .tooltip-desc { color: var(--t-muted); }
+html[class*="theme-"] .card-tooltip .tooltip-cost {
+    background: var(--t-panel-3);
+    color: var(--t-gold);
+    border: 1px solid var(--t-line-2);
+    border-radius: var(--t-radius-sm);
+}
+
+/* ── 状态 ───────────────────────────────────────────── */
+html[class*="theme-"] .status-item {
+    background: var(--t-panel-2);
+    border: 1px solid var(--t-line-2);
+    border-radius: var(--t-radius-sm);
+}
+
+html[class*="theme-"] .status-empty { color: var(--t-muted); }
+html[class*="theme-"] .status-effect { color: var(--t-muted); }
+html[class*="theme-"] .status-duration { color: var(--t-muted); border-top: 1px solid var(--t-line-2); }
+
+/* ── 提示 / 消息 ────────────────────────────────────── */
+html[class*="theme-"] #batch-move-hint {
+    background: var(--t-panel);
+    border: 2px solid var(--t-accent);
+    color: var(--t-accent);
+    box-shadow: var(--t-shadow-sm);
+    border-radius: var(--t-radius-sm);
+}
+
+html[class*="theme-"] .card-use-hint {
+    background: var(--t-panel);
+    border: 2px solid var(--t-gold);
+    color: var(--t-gold);
+    box-shadow: var(--t-shadow);
+    border-radius: var(--t-radius-sm);
+    animation: none;
+}
+
+html[class*="theme-"] .card-use-text { color: var(--t-text); }
+html[class*="theme-"] .card-use-name { color: var(--t-gold); background: var(--t-selected); }
+html[class*="theme-"] .card-use-cancel { border: 2px solid var(--t-danger); color: var(--t-danger); border-radius: var(--t-radius-sm); }
+
+html[class*="theme-"] .message {
+    background: var(--t-panel);
+    color: var(--t-text);
+    border: var(--t-line-w) solid var(--t-line);
+    box-shadow: var(--t-shadow);
+    border-radius: var(--t-radius);
+}
+
+/* ── 控制说明 ───────────────────────────────────────── */
+html[class*="theme-"] .controls-overlay { background: var(--t-backdrop); }
+html[class*="theme-"] .controls-content {
+    background: var(--t-panel);
+    border: var(--t-line-w) solid var(--t-line);
+    border-radius: var(--t-radius);
+    box-shadow: var(--t-shadow);
+}
+html[class*="theme-"] .controls-content h2 { color: var(--t-title); text-shadow: var(--t-title-shadow); }
+html[class*="theme-"] .controls-content h4 { color: var(--t-text); }
+html[class*="theme-"] .controls-content p { color: var(--t-muted); }
+html[class*="theme-"] .controls-content .key {
+    background: var(--t-panel-2);
+    border: 2px solid var(--t-line);
+    color: var(--t-text);
+    border-radius: var(--t-radius-sm);
+    box-shadow: var(--t-shadow-sm);
+}
+html[class*="theme-"] .close-hint { color: var(--t-gold); }
+
+/* ── 加载 / 模式选择 ────────────────────────────────── */
+html[class*="theme-"] .loading-title { color: var(--t-title); text-shadow: var(--t-title-shadow); font-family: var(--t-font-title); }
+html[class*="theme-"] .loading-text { color: var(--t-muted); }
+html[class*="theme-"] .loading-spinner { border-color: var(--t-line-2); border-top-color: var(--t-accent); }
+html[class*="theme-"] .loading-progress { background: var(--t-panel-2); border: 1px solid var(--t-line-2); border-radius: var(--t-radius-sm); }
+html[class*="theme-"] .loading-progress-bar { background: var(--t-accent); border-radius: var(--t-radius-sm); }
+
+html[class*="theme-"] .mode-title { color: var(--t-title); text-shadow: var(--t-title-shadow); font-family: var(--t-font-title); }
+html[class*="theme-"] .mode-subtitle { color: var(--t-muted); }
+html[class*="theme-"] .mode-button {
+    background-color: var(--t-panel);
+    background-image: var(--t-panel-img);
+    border: var(--t-line-w) solid var(--t-line);
+    box-shadow: var(--t-shadow);
+    border-radius: var(--t-radius);
+}
+html[class*="theme-"] .mode-button:hover {
+    background: var(--t-panel-3);
+    border-color: var(--t-accent);
+    box-shadow: var(--t-shadow-hover);
+}
+html[class*="theme-"] .mode-name { color: var(--t-text); }
+html[class*="theme-"] .mode-desc { color: var(--t-muted); }
+
+/* ── H 样式面板 ─────────────────────────────────────── */
+html[class*="theme-"] .style-panel {
+    background: var(--t-panel);
+    border: var(--t-line-w) solid var(--t-line);
+    box-shadow: var(--t-shadow);
+    border-radius: var(--t-radius);
+    color: var(--t-text);
+    font-family: var(--t-font);
+}
+html[class*="theme-"] .style-panel-header { border-bottom: 1px solid var(--t-line-2); }
+html[class*="theme-"] .style-panel-title { color: var(--t-header-text); }
+html[class*="theme-"] .style-panel-close { border: 1px solid var(--t-line-2); color: var(--t-muted); border-radius: var(--t-radius-sm); }
+html[class*="theme-"] .style-panel-close:hover { background: var(--t-panel-3); color: var(--t-text); }
+html[class*="theme-"] .style-option:hover { background: var(--t-panel-3); border-color: var(--t-line-2); }
+html[class*="theme-"] .style-option-name { color: var(--t-text); }
+html[class*="theme-"] .style-option-desc { color: var(--t-muted); }
+html[class*="theme-"] .style-panel-hint { color: var(--t-muted); border-top: 1px dashed var(--t-line-2); }
+/* ── 开始菜单（start.html） ─────────────────────────── */
+html[class*="theme-"] .game-title { color: var(--t-title); text-shadow: var(--t-title-shadow); font-family: var(--t-font-title); }
+html[class*="theme-"] .game-subtitle { color: var(--t-muted); }
+
+html[class*="theme-"] .menu-button {
+    background-color: var(--t-panel);
+    background-image: var(--t-panel-img);
+    border: var(--t-line-w) solid var(--t-line);
+    box-shadow: var(--t-shadow);
+    border-radius: var(--t-radius);
+    color: var(--t-text);
+    font-family: var(--t-font);
+}
+html[class*="theme-"] .menu-button:hover {
+    background: var(--t-panel-3);
+    box-shadow: var(--t-shadow-hover);
+}
+html[class*="theme-"] .menu-button.primary { background: var(--t-accent); color: var(--t-accent-text); border-color: var(--t-accent-line); }
+html[class*="theme-"] .menu-button.primary:hover { background: var(--t-accent-line); box-shadow: var(--t-shadow-hover); }
+html[class*="theme-"] .menu-button.secondary { background: var(--t-success); color: var(--t-success-text); border-color: var(--t-btn-line); }
+html[class*="theme-"] .menu-button.secondary:hover { background: var(--t-success); filter: brightness(1.08); box-shadow: var(--t-shadow-hover); }
+html[class*="theme-"] .menu-button.tertiary { background: var(--t-gold); color: var(--t-gold-text); border-color: var(--t-btn-line); }
+html[class*="theme-"] .menu-button.tertiary:hover { background: var(--t-gold); filter: brightness(1.08); box-shadow: var(--t-shadow-hover); }
+html[class*="theme-"] .button-text { color: inherit; }
+html[class*="theme-"] .menu-button .mode-desc { color: inherit; opacity: 0.8; }
+
+html[class*="theme-"] #game-mode-screen .mode-screen-content {
+    background-color: var(--t-panel);
+    background-image: var(--t-panel-img);
+    border: var(--t-line-w) solid var(--t-line);
+    box-shadow: var(--t-shadow);
+    border-radius: var(--t-radius);
+}
+html[class*="theme-"] #game-mode-screen .mode-screen-title { color: var(--t-title); text-shadow: var(--t-title-shadow); font-family: var(--t-font-title); }
+html[class*="theme-"] #game-mode-screen .mode-screen-subtitle { color: var(--t-muted); }
+html[class*="theme-"] #game-mode-screen .mode-option-btn {
+    background: var(--t-panel-2);
+    border: var(--t-line-w) solid var(--t-line);
+    box-shadow: var(--t-shadow-sm);
+    border-radius: var(--t-radius-sm);
+    color: var(--t-text);
+    font-family: var(--t-font);
+}
+html[class*="theme-"] #game-mode-screen .mode-option-btn:hover { background: var(--t-panel-3); box-shadow: var(--t-shadow-hover); }
+html[class*="theme-"] #game-mode-screen .mode-option-btn.primary { background: var(--t-accent); color: var(--t-accent-text); border-color: var(--t-accent-line); }
+html[class*="theme-"] #game-mode-screen .mode-option-btn.primary:hover { background: var(--t-accent-line); box-shadow: var(--t-shadow-hover); }
+html[class*="theme-"] #game-mode-screen .back-button {
+    border: 2px solid var(--t-line-2);
+    color: var(--t-muted);
+    box-shadow: none;
+    border-radius: var(--t-radius-sm);
+}
+html[class*="theme-"] #game-mode-screen .back-button:hover { background: var(--t-panel-3); color: var(--t-text); }
+
+/* ── 在线大厅 ───────────────────────────────────────── */
+html[class*="theme-"] .lobby-container {
+    background-color: var(--t-panel);
+    background-image: var(--t-panel-img);
+    border: var(--t-line-w) solid var(--t-line);
+    box-shadow: var(--t-shadow);
+    border-radius: var(--t-radius);
+}
+html[class*="theme-"] .lobby-header { border-bottom: 2px solid var(--t-line-2); }
+html[class*="theme-"] .lobby-title { color: var(--t-title); }
+html[class*="theme-"] .lobby-status { color: var(--t-muted); }
+html[class*="theme-"] .lobby-section-title { color: var(--t-header-text); border-bottom: 1px solid var(--t-header-line); }
+html[class*="theme-"] .room-card {
+    background: var(--t-panel-2);
+    border: 1px solid var(--t-line-2);
+    border-radius: var(--t-radius-sm);
+}
+html[class*="theme-"] .room-card-name { color: var(--t-text); }
+html[class*="theme-"] .room-card-detail { color: var(--t-muted); }
+html[class*="theme-"] .room-join-btn { background: var(--t-accent); color: var(--t-accent-text); border-radius: var(--t-radius-sm); }
+html[class*="theme-"] .room-empty { color: var(--t-muted); }
+html[class*="theme-"] .form-label { color: var(--t-muted); }
+html[class*="theme-"] .form-select {
+    background: var(--t-input-bg);
+    border: 1px solid var(--t-input-line);
+    color: var(--t-text);
+    border-radius: var(--t-radius-sm);
+}
+html[class*="theme-"] .mode-radio:hover { background: var(--t-panel-3); }
+html[class*="theme-"] .mode-radio-label { color: var(--t-text); }
+html[class*="theme-"] .lobby-footer { border-top: 2px solid var(--t-line-2); }
+html[class*="theme-"] .lobby-waiting { background: var(--t-backdrop); }
+html[class*="theme-"] .waiting-text { color: var(--t-text); }
+html[class*="theme-"] .waiting-room-info { background: var(--t-panel-2); color: var(--t-muted); border-radius: var(--t-radius-sm); }
+html[class*="theme-"] .waiting-spinner { border-color: var(--t-line-2); border-top-color: var(--t-accent); }
+
+/* ── 模态框（存档/地图选择） ────────────────────────── */
+html[class*="theme-"] .modal-overlay { background: var(--t-backdrop); }
+html[class*="theme-"] .modal-content {
+    background-color: var(--t-panel);
+    background-image: var(--t-panel-img);
+    border: var(--t-line-w) solid var(--t-line);
+    box-shadow: var(--t-shadow);
+    border-radius: var(--t-radius);
+}
+html[class*="theme-"] .modal-header { border-bottom: 2px solid var(--t-line-2); }
+html[class*="theme-"] .modal-title { color: var(--t-title); }
+html[class*="theme-"] .modal-close { color: var(--t-muted); }
+html[class*="theme-"] .modal-close:hover { color: var(--t-text); }
+html[class*="theme-"] .modal-item {
+    background: var(--t-panel-2);
+    border: 1px solid var(--t-line-2);
+    border-radius: var(--t-radius-sm);
+}
+html[class*="theme-"] .modal-item:hover { background: var(--t-panel-3); border-color: var(--t-accent); }
+html[class*="theme-"] .modal-item-name { color: var(--t-text); }
+html[class*="theme-"] .modal-item-detail,
+html[class*="theme-"] .modal-item-date { color: var(--t-muted); }
+html[class*="theme-"] .modal-empty { color: var(--t-muted); }
+html[class*="theme-"] .modal-item-btn { background: var(--t-accent); color: var(--t-accent-text); border-radius: var(--t-radius-sm); }
+html[class*="theme-"] .modal-item-btn.primary { background: var(--t-accent); color: var(--t-accent-text); }
+html[class*="theme-"] .modal-item-btn.export { background: var(--t-panel-3); color: var(--t-text); border-color: var(--t-line); }
+html[class*="theme-"] .modal-item-btn.delete { background: var(--t-danger); color: var(--t-danger-text); border-color: var(--t-line); }
+
+/* ── 公共 BUG 板（bugs.html） ───────────────────────── */
+html[class*="theme-"] body.bugs-page { background-color: var(--t-bg); background-image: var(--t-bg-img); color: var(--t-text); }
+html[class*="theme-"] .wrap { color: var(--t-text); }
+html[class*="theme-"] .wrap h1 { color: var(--t-title); text-shadow: none; }
+html[class*="theme-"] .sub { color: var(--t-muted); }
+html[class*="theme-"] .btn {
+    background: var(--t-panel-2);
+    color: var(--t-text);
+    border: 1px solid var(--t-line-2);
+    border-radius: var(--t-radius-sm);
+}
+html[class*="theme-"] .btn:hover { border-color: var(--t-accent); }
+html[class*="theme-"] .btn.primary { background: var(--t-accent); color: var(--t-accent-text); border-color: var(--t-accent-line); }
+html[class*="theme-"] .btn.danger { color: var(--t-danger); border-color: var(--t-danger); }
+html[class*="theme-"] .toolbar {
+    background: var(--t-panel);
+    border: 1px solid var(--t-line-2);
+    border-radius: var(--t-radius);
+    box-shadow: var(--t-shadow-sm);
+}
+html[class*="theme-"] .toolbar .pill { border: 1px solid var(--t-line-2); color: var(--t-accent); background: var(--t-panel-2); }
+html[class*="theme-"] .toolbar input {
+    background: var(--t-input-bg);
+    color: var(--t-text);
+    border: 1px solid var(--t-input-line);
+    border-radius: var(--t-radius-sm);
+}
+html[class*="theme-"] #status-line { color: var(--t-muted); }
+html[class*="theme-"] .bug {
+    background: var(--t-panel);
+    border: 1px solid var(--t-line-2);
+    border-radius: var(--t-radius);
+    box-shadow: var(--t-shadow-sm);
+}
+html[class*="theme-"] .bug:hover,
+html[class*="theme-"] .bug.open { border-color: var(--t-accent); }
+html[class*="theme-"] .bug .dot { background: var(--t-gold); }
+html[class*="theme-"] .bug.confirmed-unfixed .dot { background: var(--t-danger); }
+html[class*="theme-"] .bug.confirmed-unfixed { border-color: var(--t-danger); }
+html[class*="theme-"] .bug-text { color: var(--t-text); }
+html[class*="theme-"] .bug-meta { color: var(--t-muted); }
+html[class*="theme-"] .bug-meta .tag { border: 1px solid var(--t-line-2); color: var(--t-muted); }
+html[class*="theme-"] .chev { color: var(--t-muted); }
+html[class*="theme-"] .bug-detail { border-top: 1px solid var(--t-line-2); background: var(--t-panel-2); }
+html[class*="theme-"] .detail-grid { color: var(--t-muted); }
+html[class*="theme-"] .detail-grid b { color: var(--t-text); }
+html[class*="theme-"] .actions { border-top: 1px dashed var(--t-line-2); }
+html[class*="theme-"] .confirm-label { color: var(--t-text); }
+html[class*="theme-"] .confirmed-note { color: var(--t-muted); }
+html[class*="theme-"] .empty { color: var(--t-muted); border: 1px dashed var(--t-line-2); border-radius: var(--t-radius); }
+html[class*="theme-"] .footer { color: var(--t-muted); }
+html[class*="theme-"] a { color: var(--t-accent); }
+
+/* ── 账号面板（注入样式） ───────────────────────────── */
+html[class*="theme-"] #ap-bar {
+    background: var(--t-panel);
+    border: 1px solid var(--t-line-2);
+    color: var(--t-text);
+    border-radius: 999px;
+    box-shadow: var(--t-shadow-sm);
+}
+html[class*="theme-"] #ap-bar .ap-name { color: var(--t-accent); }
+html[class*="theme-"] #ap-bar button {
+    background: var(--t-panel-2);
+    color: var(--t-text);
+    border: 1px solid var(--t-line-2);
+}
+html[class*="theme-"] #ap-bar button:hover { border-color: var(--t-accent); }
+html[class*="theme-"] #ap-modal { background: var(--t-backdrop); }
+html[class*="theme-"] #ap-modal .ap-card {
+    background: var(--t-panel);
+    color: var(--t-text);
+    border: var(--t-line-w) solid var(--t-line);
+    border-radius: var(--t-radius);
+    box-shadow: var(--t-shadow);
+}
+html[class*="theme-"] #ap-modal .ap-sub { color: var(--t-muted); }
+html[class*="theme-"] #ap-modal label { color: var(--t-muted); }
+html[class*="theme-"] #ap-modal input {
+    background: var(--t-input-bg);
+    color: var(--t-text);
+    border: 1px solid var(--t-input-line);
+    border-radius: var(--t-radius-sm);
+}
+html[class*="theme-"] #ap-modal .ap-actions button {
+    background: var(--t-panel-2);
+    color: var(--t-text);
+    border: 1px solid var(--t-line-2);
+    border-radius: var(--t-radius-sm);
+}
+html[class*="theme-"] #ap-modal .ap-actions button.primary { background: var(--t-accent); color: var(--t-accent-text); border-color: var(--t-accent-line); }
+html[class*="theme-"] #ap-modal .ap-status { color: var(--t-muted); }
+html[class*="theme-"] #ap-modal .ap-close { color: var(--t-muted); }
+
+/* 账号面板：开发者徽章 / 开发者管理 */
+html[class*="theme-"] #ap-bar .ap-badge {
+    background: var(--t-selected);
+    color: var(--t-gold);
+    border: 1px solid var(--t-line-2);
+}
+html[class*="theme-"] #ap-modal .ap-dev { border-top: 1px dashed var(--t-line-2); }
+html[class*="theme-"] #ap-modal .ap-dev-head b { color: var(--t-gold); }
+html[class*="theme-"] #ap-modal .ap-dev-head .ap-dev-count { color: var(--t-muted); }
+html[class*="theme-"] #ap-modal .ap-dev-head button {
+    background: var(--t-panel-2);
+    color: var(--t-text);
+    border: 1px solid var(--t-line-2);
+}
+html[class*="theme-"] #ap-modal .ap-dev-head button:hover { border-color: var(--t-accent); }
+html[class*="theme-"] #ap-modal .ap-dev-sub { color: var(--t-muted); }
+html[class*="theme-"] #ap-modal .ap-dev-row {
+    background: var(--t-panel-2);
+    border: 1px solid var(--t-line-2);
+}
+html[class*="theme-"] #ap-modal .ap-dev-name { color: var(--t-text); }
+html[class*="theme-"] #ap-modal .ap-dev-username { color: var(--t-muted); }
+html[class*="theme-"] #ap-modal .ap-dev-tag {
+    background: var(--t-selected);
+    color: var(--t-gold);
+    border: 1px solid var(--t-line-2);
+}
+html[class*="theme-"] #ap-modal .ap-dev-tag.self {
+    background: var(--t-p1-bg);
+    color: var(--t-p1);
+    border-color: var(--t-p1);
+}
+html[class*="theme-"] #ap-modal .ap-dev-toggle {
+    background: var(--t-panel-3);
+    color: var(--t-text);
+    border: 1px solid var(--t-line-2);
+}
+html[class*="theme-"] #ap-modal .ap-dev-toggle:hover { border-color: var(--t-accent); }
+html[class*="theme-"] #ap-modal .ap-dev-toggle.on {
+    background: var(--t-accent);
+    color: var(--t-accent-text);
+    border-color: var(--t-accent-line);
+}
+html[class*="theme-"] #ap-modal .ap-dev-status { color: var(--t-muted); }
+html[class*="theme-"] #ap-modal .ap-dev-status.err { color: var(--t-danger); }
+html[class*="theme-"] #ap-modal .ap-dev-status.ok { color: var(--t-success); }
+
+/* ── BUG 速记（注入样式） ───────────────────────────── */
+html[class*="theme-"] #bn-panel {
+    background: var(--t-panel);
+    color: var(--t-text);
+    border: var(--t-line-w) solid var(--t-line);
+    border-radius: var(--t-radius);
+    box-shadow: var(--t-shadow);
+}
+html[class*="theme-"] #bn-panel .bn-board-link { color: var(--t-accent); }
+html[class*="theme-"] #bn-panel .bn-close { background: var(--t-panel-2); color: var(--t-text); border: 1px solid var(--t-line-2); border-radius: var(--t-radius-sm); }
+html[class*="theme-"] #bn-text { background: var(--t-input-bg); color: var(--t-text); border: 1px solid var(--t-input-line); border-radius: var(--t-radius-sm); }
+html[class*="theme-"] #bn-panel .bn-snap-row { background: var(--t-panel-2); border: 1px solid var(--t-line-2); border-radius: var(--t-radius-sm); }
+html[class*="theme-"] #bn-panel .bn-snap-info { color: var(--t-muted); }
+html[class*="theme-"] #bn-submit { background: var(--t-accent); color: var(--t-accent-text); border: 1px solid var(--t-accent-line); border-radius: var(--t-radius-sm); }
+html[class*="theme-"] #bn-panel .bn-status { color: var(--t-muted); }
+html[class*="theme-"] #bn-list { border-top: 1px solid var(--t-line-2); }
+html[class*="theme-"] #bn-list .bn-bug { background: var(--t-panel-2); border: 1px solid var(--t-line-2); border-radius: var(--t-radius-sm); }
+html[class*="theme-"] #bn-list .bn-bug .bn-meta { color: var(--t-muted); }
+html[class*="theme-"] #bn-list .bn-bug .bn-actions button { background: var(--t-panel); color: var(--t-text); border: 1px solid var(--t-line-2); border-radius: var(--t-radius-sm); }
+html[class*="theme-"] #bn-list .bn-empty { color: var(--t-muted); }
+
+/* ── 地图 / 关卡编辑器（map_editor.css、campaign_editor.css） ── */
+html[class*="theme-"] .tool-panel {
+    background: var(--t-panel);
+    color: var(--t-text);
+    border-right: var(--t-line-w) solid var(--t-line);
+}
+html[class*="theme-"] .tool-panel h2 { color: var(--t-title); text-shadow: var(--t-title-shadow); }
+html[class*="theme-"] .tool-section {
+    background: var(--t-panel-2);
+    border: var(--t-line-w) solid var(--t-line);
+    box-shadow: var(--t-shadow-sm);
+    border-radius: var(--t-radius-sm);
+}
+html[class*="theme-"] .tool-section h3 { color: var(--t-header-text); }
+html[class*="theme-"] .action-btn {
+    background: var(--t-panel-2);
+    color: var(--t-text);
+    border: 2px solid var(--t-line);
+    box-shadow: var(--t-shadow-sm);
+    border-radius: var(--t-radius-sm);
+    font-family: var(--t-font);
+}
+html[class*="theme-"] .action-btn:hover { background: var(--t-panel-3); box-shadow: var(--t-shadow); }
+html[class*="theme-"] .action-btn.primary { background: var(--t-accent); color: var(--t-accent-text); border-color: var(--t-accent-line); }
+html[class*="theme-"] .action-btn.primary:hover { background: var(--t-accent-line); }
+html[class*="theme-"] .action-btn.secondary { background: var(--t-panel-3); color: var(--t-text); }
+html[class*="theme-"] .action-btn.success { background: var(--t-success); color: var(--t-success-text); }
+html[class*="theme-"] .action-btn.danger { background: var(--t-danger); color: var(--t-danger-text); }
+html[class*="theme-"] .cell-btn {
+    border: 2px solid var(--t-line);
+    box-shadow: var(--t-shadow-sm);
+    border-radius: var(--t-radius-sm);
+    font-family: var(--t-font);
+}
+html[class*="theme-"] .cell-btn.selected { border-color: var(--t-gold); box-shadow: 0 0 0 2px var(--t-gold-glow); }
+html[class*="theme-"] .map-viewport { background: var(--t-bg); }
+html[class*="theme-"] .map-info {
+    background: var(--t-panel);
+    color: var(--t-muted);
+    border: 1px solid var(--t-line-2);
+    border-radius: var(--t-radius-sm);
+}
+html[class*="theme-"] .help-text { color: var(--t-muted); }
+html[class*="theme-"] .back-btn {
+    display: inline-block;
+    padding: 9px 12px;
+    background: var(--t-panel-2);
+    color: var(--t-text);
+    border: 2px solid var(--t-line);
+    border-radius: var(--t-radius-sm);
+    text-align: center;
+    text-decoration: none;
+}
+html[class*="theme-"] .back-btn:hover { background: var(--t-panel-3); }
+html[class*="theme-"] .editor-input,
+html[class*="theme-"] .editor-textarea,
+html[class*="theme-"] .form-select {
+    background: var(--t-input-bg);
+    color: var(--t-text);
+    border: 1px solid var(--t-input-line);
+    border-radius: var(--t-radius-sm);
+}
+html[class*="theme-"] .editor-label { color: var(--t-muted); }
+html[class*="theme-"] .editor-tabs {
+    background: var(--t-panel-2);
+    border-bottom: 2px solid var(--t-line);
+}
+html[class*="theme-"] .tab-btn { color: var(--t-muted); }
+html[class*="theme-"] .tab-btn:hover { color: var(--t-text); }
+html[class*="theme-"] .tab-btn.active { color: var(--t-accent); border-bottom-color: var(--t-accent); }
+
+/* ── 阵型标注器（formation_editor/index.html 内联样式） ── */
+html[class*="theme-"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+html[class*="theme-"] textarea,
+html[class*="theme-"] select {
+    background: var(--t-input-bg) !important;
+    color: var(--t-text) !important;
+    border-color: var(--t-input-line) !important;
+    border-radius: var(--t-radius-sm);
+}
+html[class*="theme-"] .cell { background: var(--t-panel-2); color: var(--t-muted); }
+html[class*="theme-"] .tool {
+    background: var(--t-panel-2);
+    color: var(--t-text);
+    border: 1px solid var(--t-line);
+    border-radius: var(--t-radius-sm);
+}
+html[class*="theme-"] .tool.active {
+    background: var(--t-selected);
+    border-color: var(--t-accent);
+    box-shadow: 0 0 0 1px var(--t-accent) inset;
+}
+html[class*="theme-"] .cell:hover { background: var(--t-panel-3); }
+html[class*="theme-"] .cell.unit { background: var(--t-p1-bg); color: var(--t-p1); }
+html[class*="theme-"] .cell.attack { background: var(--t-p2-bg); color: var(--t-danger); }
+html[class*="theme-"] .cell.eye { background: var(--t-selected); color: var(--t-gold); }
+html[class*="theme-"] .cell.dot::after { background: var(--t-line-2); }
+html[class*="theme-"] .form-item.active { background: var(--t-selected); border-color: var(--t-accent); }
+html[class*="theme-"] #json-preview { background: var(--t-panel-2); color: var(--t-muted); border-color: var(--t-line-2); }
+html[class*="theme-"] kbd { background: var(--t-panel-2); color: var(--t-text); border-color: var(--t-line); }
+
+/* ── 独立编辑器（standalone_editor.html / map_editor/standalone_editor.html，旧版未挂菜单） ── */
+html[class*="theme-"] .panel {
+    background: var(--t-panel);
+    color: var(--t-text);
+    border-right: var(--t-line-w) solid var(--t-line);
+}
+html[class*="theme-"] .panel h2 { color: var(--t-title); }
+html[class*="theme-"] .sec {
+    background: var(--t-panel-2);
+    border: 1px solid var(--t-line-2);
+    border-radius: var(--t-radius-sm);
+}
+html[class*="theme-"] .view { background: var(--t-bg); }
+html[class*="theme-"] .tabs { background: var(--t-panel-2); border-bottom: 2px solid var(--t-line); }
+html[class*="theme-"] .tab { color: var(--t-muted); }
+html[class*="theme-"] .tab.active { color: var(--t-accent); border-bottom-color: var(--t-accent); }
+html[class*="theme-"] .info {
+    background: var(--t-panel);
+    color: var(--t-muted);
+    border: 1px solid var(--t-line-2);
+    border-radius: var(--t-radius-sm);
+}
+html[class*="theme-"] .ubtn,
+html[class*="theme-"] .pbtn,
+html[class*="theme-"] .dir-btn {
+    background: var(--t-panel-2);
+    color: var(--t-text);
+    border: 1px solid var(--t-line);
+    border-radius: var(--t-radius-sm);
+}
+html[class*="theme-"] .ubtn.sel,
+html[class*="theme-"] .dir-btn.sel {
+    border-color: var(--t-gold);
+    background: var(--t-selected);
+}
+html[class*="theme-"] .mitem {
+    background: var(--t-panel-2);
+    border: 1px solid var(--t-line-2);
+    border-radius: var(--t-radius-sm);
+}
+html[class*="theme-"] .mitem.active { border-color: var(--t-gold); background: var(--t-selected); }
+html[class*="theme-"] .mcontent {
+    background: var(--t-panel);
+    border: var(--t-line-w) solid var(--t-line);
+    border-radius: var(--t-radius);
+}
+html[class*="theme-"] .btn.success { background: var(--t-success); color: var(--t-success-text); border-color: var(--t-btn-line); }
+html[class*="theme-"] .btn.yellow { background: var(--t-gold); color: var(--t-gold-text); border-color: var(--t-btn-line); }
+
+/* ── 滚动条 ─────────────────────────────────────────── */
+html[class*="theme-"] ::-webkit-scrollbar { width: 8px; height: 8px; }
+html[class*="theme-"] ::-webkit-scrollbar-track { background: var(--t-scrollbar-track); }
+html[class*="theme-"] ::-webkit-scrollbar-thumb { background: var(--t-scrollbar); border-radius: 4px; }
+
+/* ── 主题切换器（utils/ui_theme.js 生成） ───────────── */
+.ui-theme-switcher {
+    position: fixed;
+    left: 14px;
+    bottom: 14px;
+    z-index: 10050;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px;
+    background: var(--t-panel, #172233);
+    color: var(--t-text, #dbe4f0);
+    border: 1px solid var(--t-line-2, #2b3a52);
+    border-radius: 999px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+    font: 12px/1.4 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+}
+.ui-theme-switcher .label { opacity: 0.75; padding-left: 4px; }
+.ui-theme-switcher .ui-theme-toggle {
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    font-size: 18px;
+    line-height: 1;
+    border-radius: 50%;
+    flex: 0 0 auto;
+}
+.ui-theme-switcher.collapsed {
+    padding: 4px;
+    gap: 0;
+    border-radius: 50%;
+}
+.ui-theme-switcher.collapsed .label,
+.ui-theme-switcher.collapsed button[data-theme] {
+    display: none;
+}
+.ui-theme-switcher button {
+    background: transparent;
+    color: inherit;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    padding: 3px 9px;
+    cursor: pointer;
+    font: inherit;
+}
+.ui-theme-switcher button:hover { border-color: var(--t-accent, #4f9dff); }
+.ui-theme-switcher button.active {
+    background: var(--t-accent, #4f9dff);
+    color: var(--t-accent-text, #fff);
+    border-color: transparent;
+}

@@ -1,0 +1,237 @@
+/* 游戏容器 */
+.game-container {
+    width: 100%;
+    max-width: 800px;
+    height: 600px;
+    padding: 10px;
+    background: var(--card-bg);
+    border: var(--pixel-border);
+    box-shadow: var(--pixel-shadow);
+    position: relative;
+    overflow: hidden;
+}
+
+.game-container:active {
+    cursor: grabbing;
+}
+
+.map-container {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: fit-content;
+    height: fit-content;
+    transform-origin: 0 0;
+    transition: transform 0.1s ease;
+    overflow: visible;
+    box-shadow: inset 2px 2px 0px rgba(0, 0, 0, 0.3);
+}
+
+.map-container.dragging {
+    transition: none;
+}
+
+/* 网格系统 */
+.grid {
+    display: grid;
+    grid-template-columns: repeat(50, 32px);
+    grid-template-rows: repeat(30, 32px);
+    gap: 0;
+    background: linear-gradient(135deg, rgba(90, 143, 90, 0.6) 0%, rgba(74, 122, 74, 0.6) 100%);
+    border: 2px solid rgba(61, 107, 61, 0.8);
+    backdrop-filter: blur(2px);
+}
+
+.cell {
+    width: 100%;
+    height: 100%;
+    background: rgba(144, 238, 144, 0.08);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    transition: all 0.2s ease;
+    border: none;
+}
+
+.cell:hover {
+    background: rgba(144, 238, 144, 0.2);
+    transform: scale(1.05);
+}
+
+/* H 键高度数字：半透明底，保证在草地/土黄上都可读 */
+.cell .height-label {
+    background: rgba(15, 23, 42, 0.62);
+    border-radius: 3px;
+    min-width: 14px;
+    padding: 0 2px;
+    text-align: center;
+    line-height: 15px;
+    z-index: 3;
+}
+
+/* 格线：比格子本身稍深；相邻异色格取更暗的那条，只画 1px 且相邻格共用 */
+.cell::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 1;
+    border-style: solid;
+    border-width: var(--grid-top-w, 0px) var(--grid-right-w, 0px) var(--grid-bottom-w, 0px) var(--grid-left-w, 0px);
+    border-color: var(--grid-top-c, transparent) var(--grid-right-c, transparent) var(--grid-bottom-c, transparent) var(--grid-left-c, transparent);
+}
+
+/* 水域：无论“等高边缘/格线”开关如何，都不显示任何边缘线 */
+.grid .cell.terrain-water::before,
+.grid .cell.terrain-water::after {
+    display: none !important;
+}
+
+/* 等高边缘：覆盖 1px 格线；水域不画 */
+.cell::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 2;
+    border-style: solid;
+    border-width: var(--edge-top-w, 0) var(--edge-right-w, 0) var(--edge-bottom-w, 0) var(--edge-left-w, 0);
+    border-color: var(--edge-top-c, transparent) var(--edge-right-c, transparent) var(--edge-bottom-c, transparent) var(--edge-left-c, transparent);
+}
+
+.pieces-layer {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    overflow: visible;
+}
+
+.pieces-layer .piece {
+    pointer-events: auto;
+}
+
+/* 迷雾内单位：只保留位置标记，不渲染精灵/血条（display:none 省掉绘制与合成） */
+.pieces-layer .piece.fog-hidden {
+    display: none !important;
+    pointer-events: none !important;
+}
+
+/* 战争迷雾蒙版层 */
+.fog-layer {
+    position: absolute;
+    top: 0;
+    left: 0;
+    pointer-events: none;
+    z-index: 100;
+}
+
+/* 显示样式开关：H 键选项卡 */
+.grid.no-grid-lines .cell::before { display: none; }
+.grid.no-height-edges .cell::after { display: none; }
+
+.style-panel {
+    position: fixed;
+    top: 86px;
+    right: 24px;
+    width: 252px;
+    padding: 14px;
+    display: none;
+    background: var(--card-bg, #1e293b);
+    border: 3px solid #0f172a;
+    box-shadow: 5px 5px 0px #0f172a;
+    color: var(--text-primary, #e2e8f0);
+    z-index: 13000;
+    font-family: 'Courier New', Courier, monospace;
+}
+
+.style-panel.open { display: block; }
+
+.style-panel-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: 10px;
+    margin-bottom: 10px;
+    border-bottom: 1px solid var(--border-color, #475569);
+}
+
+.style-panel-title {
+    font-size: 16px;
+    font-weight: bold;
+    letter-spacing: 2px;
+    color: var(--primary-blue, #3b82f6);
+}
+
+.style-panel-close {
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    background: transparent;
+    border: 1px solid var(--border-color, #475569);
+    color: var(--text-secondary, #94a3b8);
+    font-family: inherit;
+    font-size: 16px;
+    line-height: 20px;
+    cursor: pointer;
+}
+
+.style-panel-close:hover {
+    background: var(--light-bg, #334155);
+    color: #fff;
+}
+
+.style-option {
+    display: grid;
+    grid-template-columns: 20px 1fr;
+    column-gap: 8px;
+    align-items: center;
+    padding: 8px 6px;
+    cursor: pointer;
+    border: 1px solid transparent;
+}
+
+.style-option:hover {
+    background: var(--light-bg, #334155);
+    border-color: var(--border-color, #475569);
+}
+
+.style-option input[type="checkbox"] {
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    accent-color: var(--primary-blue, #3b82f6);
+    cursor: pointer;
+}
+
+.style-option-name {
+    font-size: 14px;
+    font-weight: bold;
+}
+
+.style-option-desc {
+    grid-column: 2;
+    font-size: 11px;
+    color: var(--text-secondary, #94a3b8);
+    margin-top: 1px;
+}
+
+.style-panel-hint {
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px dashed var(--border-color, #475569);
+    font-size: 11px;
+    color: var(--text-muted, #64748b);
+}
+
+@media (max-width: 600px) {
+    .style-panel {
+        top: 64px;
+        right: 8px;
+        left: 8px;
+        width: auto;
+    }
+}

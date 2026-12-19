@@ -1,0 +1,4340 @@
+{
+  "version": 3,
+  "kind": "warpiece-formation-attack-ranges",
+  "generatedAt": "2026-12-08T08:31:52.278Z",
+  "grid": {
+    "width": 20,
+    "height": 20,
+    "origin": "左上角为 (0,0)，row 向下递增，col 向右递增"
+  },
+  "legend": {
+    "unit": "⚪ 单位占位格",
+    "attack": "* 攻击范围格",
+    "eye": "@ 阵眼格（阵型几何中心/缺口，不放单位）",
+    "empty": ". 空格",
+    "direction": "direction 是阵型的整体属性（八向之一，可为空），不画在网格上、不占格子；directionLabel/directionDegrees 是同一属性的中文名与角度（以上为 0，顺时针）",
+    "formationType": "formationType / formationLabel = 这张图对应游戏里的哪个阵型（来自 data/formations.json 等引擎数据的 id 与中文名）；空字符串表示未指定",
+    "catalog": "catalog 是（可选的）阵型/单位目录，由游戏引擎生成，界面下拉框用它；文档可脱离 catalog 单独阅读",
+    "cells": "cells 为 {row,col} 数组；同一格不会既算单位、攻击范围又算阵眼",
+    "links": "links 是连线：from 连到 to，表示「这一格攻击范围来自该单位/阵型」。fromKind/toKind = unit | attack | eye | empty"
+  },
+  "formations": [
+    {
+      "id": "spearman_wedge@0",
+      "name": "长矛兵楔形阵·攻击向左（阵眼在右）",
+      "description": "来源：SpearmanManager.findSpearmanWedgeGroups → getAttackPositions（正交楔形，攻击距离 3/4，fromPiece 指出每个攻击格由哪名长矛兵带来，已写成连线）。摆法：阵眼 (9,9) 留空，3 名长矛兵位于 (8,9) / (10,9) / (9,10)（data/formations.json SPEARMAN_WEDGE.variants[0] 的偏移，锚点=阵眼）。引擎判定 direction=left，缺口朝左，三人分别沿缺口方向攻击 3~4 格。",
+      "unitType": "spearman",
+      "formationType": "spearman_wedge@0",
+      "formationLabel": "长矛兵楔形阵·攻击向左（阵眼在右）",
+      "direction": "left",
+      "directionLabel": "左",
+      "directionDegrees": 270,
+      "unitCells": [
+        {
+          "row": 1,
+          "col": 5
+        },
+        {
+          "row": 2,
+          "col": 6
+        },
+        {
+          "row": 3,
+          "col": 5
+        }
+      ],
+      "attackCells": [
+        {
+          "row": 1,
+          "col": 1
+        },
+        {
+          "row": 1,
+          "col": 2
+        },
+        {
+          "row": 2,
+          "col": 2
+        },
+        {
+          "row": 2,
+          "col": 3
+        },
+        {
+          "row": 3,
+          "col": 1
+        },
+        {
+          "row": 3,
+          "col": 2
+        }
+      ],
+      "eyeCells": [
+        {
+          "row": 2,
+          "col": 5
+        }
+      ],
+      "unitCount": 3,
+      "attackCount": 6,
+      "eyeCount": 1,
+      "links": [
+        {
+          "from": {
+            "row": 1,
+            "col": 5
+          },
+          "to": {
+            "row": 1,
+            "col": 2
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        },
+        {
+          "from": {
+            "row": 1,
+            "col": 5
+          },
+          "to": {
+            "row": 1,
+            "col": 1
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        },
+        {
+          "from": {
+            "row": 3,
+            "col": 5
+          },
+          "to": {
+            "row": 3,
+            "col": 2
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        },
+        {
+          "from": {
+            "row": 3,
+            "col": 5
+          },
+          "to": {
+            "row": 3,
+            "col": 1
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        },
+        {
+          "from": {
+            "row": 2,
+            "col": 6
+          },
+          "to": {
+            "row": 2,
+            "col": 3
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        },
+        {
+          "from": {
+            "row": 2,
+            "col": 6
+          },
+          "to": {
+            "row": 2,
+            "col": 2
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        }
+      ],
+      "linksText": [
+        "单位(1,5) → 范围(1,2)",
+        "单位(1,5) → 范围(1,1)",
+        "单位(3,5) → 范围(3,2)",
+        "单位(3,5) → 范围(3,1)",
+        "单位(2,6) → 范围(2,3)",
+        "单位(2,6) → 范围(2,2)"
+      ],
+      "ascii": [
+        "* * . . ⚪ .",
+        ". * * . @ ⚪",
+        "* * . . ⚪ ."
+      ],
+      "asciiLayers": {
+        "unit": [
+          ". . . . ⚪ .",
+          ". . . . . ⚪",
+          ". . . . ⚪ ."
+        ],
+        "attack": [
+          "* * . . . .",
+          ". * * . . .",
+          "* * . . . ."
+        ],
+        "eye": [
+          ". . . . . .",
+          ". . . . @ .",
+          ". . . . . ."
+        ]
+      },
+      "summary": "长矛兵楔形阵·攻击向左（阵眼在右）： spearman 3 格，适用「长矛兵楔形阵·攻击向左（阵眼在右）」，方向左（270°），攻击范围 6 格，阵眼 1 格，6 条连接"
+    },
+    {
+      "id": "spearman_wedge@1",
+      "name": "长矛兵楔形阵·攻击向右（阵眼在左）",
+      "description": "来源：SpearmanManager.findSpearmanWedgeGroups → getAttackPositions（正交楔形，攻击距离 3/4，fromPiece 指出每个攻击格由哪名长矛兵带来，已写成连线）。摆法：阵眼 (9,9) 留空，3 名长矛兵位于 (8,9) / (10,9) / (9,8)（data/formations.json SPEARMAN_WEDGE.variants[1] 的偏移，锚点=阵眼）。引擎判定 direction=right，缺口朝右，三人分别沿缺口方向攻击 3~4 格。",
+      "unitType": "spearman",
+      "formationType": "spearman_wedge@1",
+      "formationLabel": "长矛兵楔形阵·攻击向右（阵眼在左）",
+      "direction": "right",
+      "directionLabel": "右",
+      "directionDegrees": 90,
+      "unitCells": [
+        {
+          "row": 1,
+          "col": 2
+        },
+        {
+          "row": 2,
+          "col": 1
+        },
+        {
+          "row": 3,
+          "col": 2
+        }
+      ],
+      "attackCells": [
+        {
+          "row": 1,
+          "col": 5
+        },
+        {
+          "row": 1,
+          "col": 6
+        },
+        {
+          "row": 2,
+          "col": 4
+        },
+        {
+          "row": 2,
+          "col": 5
+        },
+        {
+          "row": 3,
+          "col": 5
+        },
+        {
+          "row": 3,
+          "col": 6
+        }
+      ],
+      "eyeCells": [
+        {
+          "row": 2,
+          "col": 2
+        }
+      ],
+      "unitCount": 3,
+      "attackCount": 6,
+      "eyeCount": 1,
+      "links": [
+        {
+          "from": {
+            "row": 1,
+            "col": 2
+          },
+          "to": {
+            "row": 1,
+            "col": 5
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        },
+        {
+          "from": {
+            "row": 1,
+            "col": 2
+          },
+          "to": {
+            "row": 1,
+            "col": 6
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        },
+        {
+          "from": {
+            "row": 3,
+            "col": 2
+          },
+          "to": {
+            "row": 3,
+            "col": 5
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        },
+        {
+          "from": {
+            "row": 3,
+            "col": 2
+          },
+          "to": {
+            "row": 3,
+            "col": 6
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        },
+        {
+          "from": {
+            "row": 2,
+            "col": 1
+          },
+          "to": {
+            "row": 2,
+            "col": 4
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        },
+        {
+          "from": {
+            "row": 2,
+            "col": 1
+          },
+          "to": {
+            "row": 2,
+            "col": 5
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        }
+      ],
+      "linksText": [
+        "单位(1,2) → 范围(1,5)",
+        "单位(1,2) → 范围(1,6)",
+        "单位(3,2) → 范围(3,5)",
+        "单位(3,2) → 范围(3,6)",
+        "单位(2,1) → 范围(2,4)",
+        "单位(2,1) → 范围(2,5)"
+      ],
+      "ascii": [
+        ". ⚪ . . * *",
+        "⚪ @ . * * .",
+        ". ⚪ . . * *"
+      ],
+      "asciiLayers": {
+        "unit": [
+          ". ⚪ . . . .",
+          "⚪ . . . . .",
+          ". ⚪ . . . ."
+        ],
+        "attack": [
+          ". . . . * *",
+          ". . . * * .",
+          ". . . . * *"
+        ],
+        "eye": [
+          ". . . . . .",
+          ". @ . . . .",
+          ". . . . . ."
+        ]
+      },
+      "summary": "长矛兵楔形阵·攻击向右（阵眼在左）： spearman 3 格，适用「长矛兵楔形阵·攻击向右（阵眼在左）」，方向右（90°），攻击范围 6 格，阵眼 1 格，6 条连接"
+    },
+    {
+      "id": "spearman_wedge@2",
+      "name": "长矛兵楔形阵·攻击向下（阵眼在上）",
+      "description": "来源：SpearmanManager.findSpearmanWedgeGroups → getAttackPositions（正交楔形，攻击距离 3/4，fromPiece 指出每个攻击格由哪名长矛兵带来，已写成连线）。摆法：阵眼 (9,9) 留空，3 名长矛兵位于 (9,8) / (9,10) / (8,9)（data/formations.json SPEARMAN_WEDGE.variants[2] 的偏移，锚点=阵眼）。引擎判定 direction=down，缺口朝下，三人分别沿缺口方向攻击 3~4 格。",
+      "unitType": "spearman",
+      "formationType": "spearman_wedge@2",
+      "formationLabel": "长矛兵楔形阵·攻击向下（阵眼在上）",
+      "direction": "down",
+      "directionLabel": "下",
+      "directionDegrees": 180,
+      "unitCells": [
+        {
+          "row": 1,
+          "col": 2
+        },
+        {
+          "row": 2,
+          "col": 1
+        },
+        {
+          "row": 2,
+          "col": 3
+        }
+      ],
+      "attackCells": [
+        {
+          "row": 4,
+          "col": 2
+        },
+        {
+          "row": 5,
+          "col": 1
+        },
+        {
+          "row": 5,
+          "col": 2
+        },
+        {
+          "row": 5,
+          "col": 3
+        },
+        {
+          "row": 6,
+          "col": 1
+        },
+        {
+          "row": 6,
+          "col": 3
+        }
+      ],
+      "eyeCells": [
+        {
+          "row": 2,
+          "col": 2
+        }
+      ],
+      "unitCount": 3,
+      "attackCount": 6,
+      "eyeCount": 1,
+      "links": [
+        {
+          "from": {
+            "row": 1,
+            "col": 2
+          },
+          "to": {
+            "row": 4,
+            "col": 2
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        },
+        {
+          "from": {
+            "row": 1,
+            "col": 2
+          },
+          "to": {
+            "row": 5,
+            "col": 2
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        },
+        {
+          "from": {
+            "row": 2,
+            "col": 1
+          },
+          "to": {
+            "row": 5,
+            "col": 1
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        },
+        {
+          "from": {
+            "row": 2,
+            "col": 1
+          },
+          "to": {
+            "row": 6,
+            "col": 1
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        },
+        {
+          "from": {
+            "row": 2,
+            "col": 3
+          },
+          "to": {
+            "row": 5,
+            "col": 3
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        },
+        {
+          "from": {
+            "row": 2,
+            "col": 3
+          },
+          "to": {
+            "row": 6,
+            "col": 3
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        }
+      ],
+      "linksText": [
+        "单位(1,2) → 范围(4,2)",
+        "单位(1,2) → 范围(5,2)",
+        "单位(2,1) → 范围(5,1)",
+        "单位(2,1) → 范围(6,1)",
+        "单位(2,3) → 范围(5,3)",
+        "单位(2,3) → 范围(6,3)"
+      ],
+      "ascii": [
+        ". ⚪ .",
+        "⚪ @ ⚪",
+        ". . .",
+        ". * .",
+        "* * *",
+        "* . *"
+      ],
+      "asciiLayers": {
+        "unit": [
+          ". ⚪ .",
+          "⚪ . ⚪",
+          ". . .",
+          ". . .",
+          ". . .",
+          ". . ."
+        ],
+        "attack": [
+          ". . .",
+          ". . .",
+          ". . .",
+          ". * .",
+          "* * *",
+          "* . *"
+        ],
+        "eye": [
+          ". . .",
+          ". @ .",
+          ". . .",
+          ". . .",
+          ". . .",
+          ". . ."
+        ]
+      },
+      "summary": "长矛兵楔形阵·攻击向下（阵眼在上）： spearman 3 格，适用「长矛兵楔形阵·攻击向下（阵眼在上）」，方向下（180°），攻击范围 6 格，阵眼 1 格，6 条连接"
+    },
+    {
+      "id": "spearman_wedge@3",
+      "name": "长矛兵楔形阵·攻击向上（阵眼在下）",
+      "description": "来源：SpearmanManager.findSpearmanWedgeGroups → getAttackPositions（正交楔形，攻击距离 3/4，fromPiece 指出每个攻击格由哪名长矛兵带来，已写成连线）。摆法：阵眼 (9,9) 留空，3 名长矛兵位于 (9,8) / (9,10) / (10,9)（data/formations.json SPEARMAN_WEDGE.variants[3] 的偏移，锚点=阵眼）。引擎判定 direction=up，缺口朝上，三人分别沿缺口方向攻击 3~4 格。",
+      "unitType": "spearman",
+      "formationType": "spearman_wedge@3",
+      "formationLabel": "长矛兵楔形阵·攻击向上（阵眼在下）",
+      "direction": "up",
+      "directionLabel": "上",
+      "directionDegrees": 0,
+      "unitCells": [
+        {
+          "row": 5,
+          "col": 1
+        },
+        {
+          "row": 5,
+          "col": 3
+        },
+        {
+          "row": 6,
+          "col": 2
+        }
+      ],
+      "attackCells": [
+        {
+          "row": 1,
+          "col": 1
+        },
+        {
+          "row": 1,
+          "col": 3
+        },
+        {
+          "row": 2,
+          "col": 1
+        },
+        {
+          "row": 2,
+          "col": 2
+        },
+        {
+          "row": 2,
+          "col": 3
+        },
+        {
+          "row": 3,
+          "col": 2
+        }
+      ],
+      "eyeCells": [
+        {
+          "row": 5,
+          "col": 2
+        }
+      ],
+      "unitCount": 3,
+      "attackCount": 6,
+      "eyeCount": 1,
+      "links": [
+        {
+          "from": {
+            "row": 6,
+            "col": 2
+          },
+          "to": {
+            "row": 3,
+            "col": 2
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        },
+        {
+          "from": {
+            "row": 6,
+            "col": 2
+          },
+          "to": {
+            "row": 2,
+            "col": 2
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        },
+        {
+          "from": {
+            "row": 5,
+            "col": 1
+          },
+          "to": {
+            "row": 2,
+            "col": 1
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        },
+        {
+          "from": {
+            "row": 5,
+            "col": 1
+          },
+          "to": {
+            "row": 1,
+            "col": 1
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        },
+        {
+          "from": {
+            "row": 5,
+            "col": 3
+          },
+          "to": {
+            "row": 2,
+            "col": 3
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        },
+        {
+          "from": {
+            "row": 5,
+            "col": 3
+          },
+          "to": {
+            "row": 1,
+            "col": 3
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        }
+      ],
+      "linksText": [
+        "单位(6,2) → 范围(3,2)",
+        "单位(6,2) → 范围(2,2)",
+        "单位(5,1) → 范围(2,1)",
+        "单位(5,1) → 范围(1,1)",
+        "单位(5,3) → 范围(2,3)",
+        "单位(5,3) → 范围(1,3)"
+      ],
+      "ascii": [
+        "* . *",
+        "* * *",
+        ". * .",
+        ". . .",
+        "⚪ @ ⚪",
+        ". ⚪ ."
+      ],
+      "asciiLayers": {
+        "unit": [
+          ". . .",
+          ". . .",
+          ". . .",
+          ". . .",
+          "⚪ . ⚪",
+          ". ⚪ ."
+        ],
+        "attack": [
+          "* . *",
+          "* * *",
+          ". * .",
+          ". . .",
+          ". . .",
+          ". . ."
+        ],
+        "eye": [
+          ". . .",
+          ". . .",
+          ". . .",
+          ". . .",
+          ". @ .",
+          ". . ."
+        ]
+      },
+      "summary": "长矛兵楔形阵·攻击向上（阵眼在下）： spearman 3 格，适用「长矛兵楔形阵·攻击向上（阵眼在下）」，方向上（0°），攻击范围 6 格，阵眼 1 格，6 条连接"
+    },
+    {
+      "id": "shield_wall@0",
+      "name": "盾墙阵·横向三人（无阵型攻击范围）",
+      "description": "来源：data/formations.json SHIELD_WALL.variants[0]（AI 布阵用的站位偏移）。摆法：3 名盾兵横向相邻，位于 (9,9) / (9,10) / (9,11)。引擎侧：按 index.html 全量加载主游戏脚本后，formations/formation.js 里没有盾墙阵型的检测函数，也没有对应的攻击格/攻击框函数（盾兵只负责护盾格，不产生阵型攻击范围），所以本条目只有站位，**无阵型攻击范围**。",
+      "unitType": "shield_bearer",
+      "formationType": "shield_wall@0",
+      "formationLabel": "盾墙阵·横向三人（无阵型攻击范围）",
+      "direction": "right",
+      "directionLabel": "右",
+      "directionDegrees": 90,
+      "unitCells": [
+        {
+          "row": 1,
+          "col": 1
+        },
+        {
+          "row": 1,
+          "col": 2
+        },
+        {
+          "row": 1,
+          "col": 3
+        }
+      ],
+      "attackCells": [],
+      "eyeCells": [],
+      "unitCount": 3,
+      "attackCount": 0,
+      "eyeCount": 0,
+      "links": [],
+      "linksText": [],
+      "ascii": [
+        "⚪ ⚪ ⚪"
+      ],
+      "asciiLayers": {
+        "unit": [
+          "⚪ ⚪ ⚪"
+        ],
+        "attack": [
+          ". . ."
+        ],
+        "eye": [
+          ". . ."
+        ]
+      },
+      "summary": "盾墙阵·横向三人（无阵型攻击范围）： shield_bearer 3 格，适用「盾墙阵·横向三人（无阵型攻击范围）」，方向右（90°），攻击范围 0 格"
+    },
+    {
+      "id": "shield_wall@1",
+      "name": "盾墙阵·纵向三人（无阵型攻击范围）",
+      "description": "来源：data/formations.json SHIELD_WALL.variants[1]（AI 布阵用的站位偏移）。摆法：3 名盾兵纵向相邻，位于 (9,9) / (10,9) / (11,9)。引擎侧：按 index.html 全量加载主游戏脚本后，formations/formation.js 里没有盾墙阵型的检测函数，也没有对应的攻击格/攻击框函数（盾兵只负责护盾格，不产生阵型攻击范围），所以本条目只有站位，**无阵型攻击范围**。",
+      "unitType": "shield_bearer",
+      "formationType": "shield_wall@1",
+      "formationLabel": "盾墙阵·纵向三人（无阵型攻击范围）",
+      "direction": "down",
+      "directionLabel": "下",
+      "directionDegrees": 180,
+      "unitCells": [
+        {
+          "row": 1,
+          "col": 1
+        },
+        {
+          "row": 2,
+          "col": 1
+        },
+        {
+          "row": 3,
+          "col": 1
+        }
+      ],
+      "attackCells": [],
+      "eyeCells": [],
+      "unitCount": 3,
+      "attackCount": 0,
+      "eyeCount": 0,
+      "links": [],
+      "linksText": [],
+      "ascii": [
+        "⚪",
+        "⚪",
+        "⚪"
+      ],
+      "asciiLayers": {
+        "unit": [
+          "⚪",
+          "⚪",
+          "⚪"
+        ],
+        "attack": [
+          ".",
+          ".",
+          "."
+        ],
+        "eye": [
+          ".",
+          ".",
+          "."
+        ]
+      },
+      "summary": "盾墙阵·纵向三人（无阵型攻击范围）： shield_bearer 3 格，适用「盾墙阵·纵向三人（无阵型攻击范围）」，方向下（180°），攻击范围 0 格"
+    },
+    {
+      "id": "spearman_traditional@0",
+      "name": "长矛兵传统阵·对角两人（无阵型攻击范围）",
+      "description": "来源：data/formations.json SPEARMAN_TRADITIONAL.variants[0]（AI 布阵用的站位偏移）。摆法：2 名长矛兵对角相邻，位于 (9,9) / (10,10)。引擎侧：FormationManager.canAttackAtWithTypeWithReason(...,'spearman') 返回 success=false（reason=「存在己方长矛兵」）——传统阵检测会把长矛兵当成非法成员，长矛兵只能在楔形阵里获得攻击格，所以本条目只有站位，**无阵型攻击范围**。",
+      "unitType": "spearman",
+      "formationType": "spearman_traditional@0",
+      "formationLabel": "长矛兵传统阵·对角两人（无阵型攻击范围）",
+      "direction": "",
+      "directionLabel": "",
+      "directionDegrees": null,
+      "unitCells": [
+        {
+          "row": 1,
+          "col": 1
+        },
+        {
+          "row": 2,
+          "col": 2
+        }
+      ],
+      "attackCells": [],
+      "eyeCells": [],
+      "unitCount": 2,
+      "attackCount": 0,
+      "eyeCount": 0,
+      "links": [],
+      "linksText": [],
+      "ascii": [
+        "⚪ .",
+        ". ⚪"
+      ],
+      "asciiLayers": {
+        "unit": [
+          "⚪ .",
+          ". ⚪"
+        ],
+        "attack": [
+          ". .",
+          ". ."
+        ],
+        "eye": [
+          ". .",
+          ". ."
+        ]
+      },
+      "summary": "长矛兵传统阵·对角两人（无阵型攻击范围）： spearman 2 格，适用「长矛兵传统阵·对角两人（无阵型攻击范围）」，攻击范围 0 格"
+    },
+    {
+      "id": "spearman_traditional@1",
+      "name": "长矛兵传统阵·对角两人（无阵型攻击范围）",
+      "description": "来源：data/formations.json SPEARMAN_TRADITIONAL.variants[1]（AI 布阵用的站位偏移）。摆法：2 名长矛兵对角相邻，位于 (9,9) / (10,8)。引擎侧：FormationManager.canAttackAtWithTypeWithReason(...,'spearman') 返回 success=false（reason=「存在己方长矛兵」）——传统阵检测会把长矛兵当成非法成员，长矛兵只能在楔形阵里获得攻击格，所以本条目只有站位，**无阵型攻击范围**。",
+      "unitType": "spearman",
+      "formationType": "spearman_traditional@1",
+      "formationLabel": "长矛兵传统阵·对角两人（无阵型攻击范围）",
+      "direction": "",
+      "directionLabel": "",
+      "directionDegrees": null,
+      "unitCells": [
+        {
+          "row": 1,
+          "col": 2
+        },
+        {
+          "row": 2,
+          "col": 1
+        }
+      ],
+      "attackCells": [],
+      "eyeCells": [],
+      "unitCount": 2,
+      "attackCount": 0,
+      "eyeCount": 0,
+      "links": [],
+      "linksText": [],
+      "ascii": [
+        ". ⚪",
+        "⚪ ."
+      ],
+      "asciiLayers": {
+        "unit": [
+          ". ⚪",
+          "⚪ ."
+        ],
+        "attack": [
+          ". .",
+          ". ."
+        ],
+        "eye": [
+          ". .",
+          ". ."
+        ]
+      },
+      "summary": "长矛兵传统阵·对角两人（无阵型攻击范围）： spearman 2 格，适用「长矛兵传统阵·对角两人（无阵型攻击范围）」，攻击范围 0 格"
+    },
+    {
+      "id": "sword_traditional@0",
+      "name": "剑兵传统阵·主对角线（左上—右下）（攻击框外两端各 2×2，共 8 格）",
+      "description": "来源：SwordWarriorManager.findSwordWarriorFormationGroups → getAttackPositions（两把剑在 2×2 内对角；各自向远离另一方的一侧算 2×2，共 8 个攻击格）。摆法：2 名剑兵位于 (9,9) / (10,10)（data/formations.json SWORD_TRADITIONAL.variants[0] 的偏移）。引擎 getAttackPositions 只返回格子、不返回「哪一格来自哪把剑」，所以 links 留空（不臆造归属）。",
+      "unitType": "sword_warrior",
+      "formationType": "sword_traditional@0",
+      "formationLabel": "剑兵传统阵·主对角线（左上—右下）（攻击框外两端各 2×2，共 8 格）",
+      "direction": "down_right",
+      "directionLabel": "右下",
+      "directionDegrees": 135,
+      "unitCells": [
+        {
+          "row": 2,
+          "col": 2
+        },
+        {
+          "row": 3,
+          "col": 3
+        }
+      ],
+      "attackCells": [
+        {
+          "row": 1,
+          "col": 3
+        },
+        {
+          "row": 1,
+          "col": 4
+        },
+        {
+          "row": 2,
+          "col": 3
+        },
+        {
+          "row": 2,
+          "col": 4
+        },
+        {
+          "row": 3,
+          "col": 1
+        },
+        {
+          "row": 3,
+          "col": 2
+        },
+        {
+          "row": 4,
+          "col": 1
+        },
+        {
+          "row": 4,
+          "col": 2
+        }
+      ],
+      "eyeCells": [],
+      "unitCount": 2,
+      "attackCount": 8,
+      "eyeCount": 0,
+      "links": [],
+      "linksText": [],
+      "ascii": [
+        ". . * *",
+        ". ⚪ * *",
+        "* * ⚪ .",
+        "* * . ."
+      ],
+      "asciiLayers": {
+        "unit": [
+          ". . . .",
+          ". ⚪ . .",
+          ". . ⚪ .",
+          ". . . ."
+        ],
+        "attack": [
+          ". . * *",
+          ". . * *",
+          "* * . .",
+          "* * . ."
+        ],
+        "eye": [
+          ". . . .",
+          ". . . .",
+          ". . . .",
+          ". . . ."
+        ]
+      },
+      "summary": "剑兵传统阵·主对角线（左上—右下）（攻击框外两端各 2×2，共 8 格）： sword_warrior 2 格，适用「剑兵传统阵·主对角线（左上—右下）（攻击框外两端各 2×2，共 8 格）」，方向右下（135°），攻击范围 8 格"
+    },
+    {
+      "id": "sword_traditional@1",
+      "name": "剑兵传统阵·副对角线（右上—左下）（攻击框外两端各 2×2，共 8 格）",
+      "description": "来源：SwordWarriorManager.findSwordWarriorFormationGroups → getAttackPositions（两把剑在 2×2 内对角；各自向远离另一方的一侧算 2×2，共 8 个攻击格）。摆法：2 名剑兵位于 (9,9) / (10,8)（data/formations.json SWORD_TRADITIONAL.variants[1] 的偏移）。引擎 getAttackPositions 只返回格子、不返回「哪一格来自哪把剑」，所以 links 留空（不臆造归属）。",
+      "unitType": "sword_warrior",
+      "formationType": "sword_traditional@1",
+      "formationLabel": "剑兵传统阵·副对角线（右上—左下）（攻击框外两端各 2×2，共 8 格）",
+      "direction": "down_left",
+      "directionLabel": "左下",
+      "directionDegrees": 225,
+      "unitCells": [
+        {
+          "row": 2,
+          "col": 3
+        },
+        {
+          "row": 3,
+          "col": 2
+        }
+      ],
+      "attackCells": [
+        {
+          "row": 1,
+          "col": 1
+        },
+        {
+          "row": 1,
+          "col": 2
+        },
+        {
+          "row": 2,
+          "col": 1
+        },
+        {
+          "row": 2,
+          "col": 2
+        },
+        {
+          "row": 3,
+          "col": 3
+        },
+        {
+          "row": 3,
+          "col": 4
+        },
+        {
+          "row": 4,
+          "col": 3
+        },
+        {
+          "row": 4,
+          "col": 4
+        }
+      ],
+      "eyeCells": [],
+      "unitCount": 2,
+      "attackCount": 8,
+      "eyeCount": 0,
+      "links": [],
+      "linksText": [],
+      "ascii": [
+        "* * . .",
+        "* * ⚪ .",
+        ". ⚪ * *",
+        ". . * *"
+      ],
+      "asciiLayers": {
+        "unit": [
+          ". . . .",
+          ". . ⚪ .",
+          ". ⚪ . .",
+          ". . . ."
+        ],
+        "attack": [
+          "* * . .",
+          "* * . .",
+          ". . * *",
+          ". . * *"
+        ],
+        "eye": [
+          ". . . .",
+          ". . . .",
+          ". . . .",
+          ". . . ."
+        ]
+      },
+      "summary": "剑兵传统阵·副对角线（右上—左下）（攻击框外两端各 2×2，共 8 格）： sword_warrior 2 格，适用「剑兵传统阵·副对角线（右上—左下）（攻击框外两端各 2×2，共 8 格）」，方向左下（225°），攻击范围 8 格"
+    },
+    {
+      "id": "knight_charge@0",
+      "name": "骑士矢型冲锋阵·攻击向上（骑士为箭头，2 名学徒为后翼）",
+      "description": "来源：KnightApprenticeManager.isInReverseWedgeFormation 检出反向楔形（阵眼 4 邻缺一侧，缺口对面为骑士核心）→ KnightManager / KnightApprenticeManager.showAttackIndicators（各成员 T3 锥形：前方 1~3 格 + 第 1 格左右两格，取并集）。摆法：骑士位于 (9,9)，学徒位于 (10,8) / (10,10)（data/formations.json KNIGHT_CHARGE.variants[0] 的偏移）。引擎除站位外还要求三兵 direction 一致且等于阵型方向，所以把三兵 direction 设为 up（data 偏移之外的补充设定）。主游戏矢型阵只支持 4 个主向（阵眼 4 邻缺一侧的反向），8 向是 RTS 版行为。攻击指示器不返回成员归属，links 留空。。另：引擎算出的范围里有 1 格与己方单位格重叠，按标注规则保留单位格、丢弃这 1 个范围标记",
+      "unitType": "knight",
+      "formationType": "knight_charge@0",
+      "formationLabel": "骑士矢型冲锋阵·攻击向上（骑士为箭头，2 名学徒为后翼）",
+      "direction": "up",
+      "directionLabel": "上",
+      "directionDegrees": 0,
+      "unitCells": [
+        {
+          "row": 4,
+          "col": 3
+        },
+        {
+          "row": 5,
+          "col": 2
+        },
+        {
+          "row": 5,
+          "col": 4
+        }
+      ],
+      "attackCells": [
+        {
+          "row": 1,
+          "col": 3
+        },
+        {
+          "row": 2,
+          "col": 2
+        },
+        {
+          "row": 2,
+          "col": 3
+        },
+        {
+          "row": 2,
+          "col": 4
+        },
+        {
+          "row": 3,
+          "col": 2
+        },
+        {
+          "row": 3,
+          "col": 3
+        },
+        {
+          "row": 3,
+          "col": 4
+        },
+        {
+          "row": 4,
+          "col": 1
+        },
+        {
+          "row": 4,
+          "col": 2
+        },
+        {
+          "row": 4,
+          "col": 4
+        },
+        {
+          "row": 4,
+          "col": 5
+        }
+      ],
+      "eyeCells": [
+        {
+          "row": 5,
+          "col": 3
+        }
+      ],
+      "unitCount": 3,
+      "attackCount": 11,
+      "eyeCount": 1,
+      "links": [],
+      "linksText": [],
+      "ascii": [
+        ". . * . .",
+        ". * * * .",
+        ". * * * .",
+        "* * ⚪ * *",
+        ". ⚪ @ ⚪ ."
+      ],
+      "asciiLayers": {
+        "unit": [
+          ". . . . .",
+          ". . . . .",
+          ". . . . .",
+          ". . ⚪ . .",
+          ". ⚪ . ⚪ ."
+        ],
+        "attack": [
+          ". . * . .",
+          ". * * * .",
+          ". * * * .",
+          "* * . * *",
+          ". . . . ."
+        ],
+        "eye": [
+          ". . . . .",
+          ". . . . .",
+          ". . . . .",
+          ". . . . .",
+          ". . @ . ."
+        ]
+      },
+      "summary": "骑士矢型冲锋阵·攻击向上（骑士为箭头，2 名学徒为后翼）： knight 3 格，适用「骑士矢型冲锋阵·攻击向上（骑士为箭头，2 名学徒为后翼）」，方向上（0°），攻击范围 11 格，阵眼 1 格"
+    },
+    {
+      "id": "knight_charge@1",
+      "name": "骑士矢型冲锋阵·攻击向下（骑士为箭头，2 名学徒为后翼）",
+      "description": "来源：KnightApprenticeManager.isInReverseWedgeFormation 检出反向楔形（阵眼 4 邻缺一侧，缺口对面为骑士核心）→ KnightManager / KnightApprenticeManager.showAttackIndicators（各成员 T3 锥形：前方 1~3 格 + 第 1 格左右两格，取并集）。摆法：骑士位于 (9,9)，学徒位于 (8,8) / (8,10)（data/formations.json KNIGHT_CHARGE.variants[1] 的偏移）。引擎除站位外还要求三兵 direction 一致且等于阵型方向，所以把三兵 direction 设为 down（data 偏移之外的补充设定）。主游戏矢型阵只支持 4 个主向（阵眼 4 邻缺一侧的反向），8 向是 RTS 版行为。攻击指示器不返回成员归属，links 留空。。另：引擎算出的范围里有 1 格与己方单位格重叠，按标注规则保留单位格、丢弃这 1 个范围标记",
+      "unitType": "knight",
+      "formationType": "knight_charge@1",
+      "formationLabel": "骑士矢型冲锋阵·攻击向下（骑士为箭头，2 名学徒为后翼）",
+      "direction": "down",
+      "directionLabel": "下",
+      "directionDegrees": 180,
+      "unitCells": [
+        {
+          "row": 1,
+          "col": 2
+        },
+        {
+          "row": 1,
+          "col": 4
+        },
+        {
+          "row": 2,
+          "col": 3
+        }
+      ],
+      "attackCells": [
+        {
+          "row": 2,
+          "col": 1
+        },
+        {
+          "row": 2,
+          "col": 2
+        },
+        {
+          "row": 2,
+          "col": 4
+        },
+        {
+          "row": 2,
+          "col": 5
+        },
+        {
+          "row": 3,
+          "col": 2
+        },
+        {
+          "row": 3,
+          "col": 3
+        },
+        {
+          "row": 3,
+          "col": 4
+        },
+        {
+          "row": 4,
+          "col": 2
+        },
+        {
+          "row": 4,
+          "col": 3
+        },
+        {
+          "row": 4,
+          "col": 4
+        },
+        {
+          "row": 5,
+          "col": 3
+        }
+      ],
+      "eyeCells": [
+        {
+          "row": 1,
+          "col": 3
+        }
+      ],
+      "unitCount": 3,
+      "attackCount": 11,
+      "eyeCount": 1,
+      "links": [],
+      "linksText": [],
+      "ascii": [
+        ". ⚪ @ ⚪ .",
+        "* * ⚪ * *",
+        ". * * * .",
+        ". * * * .",
+        ". . * . ."
+      ],
+      "asciiLayers": {
+        "unit": [
+          ". ⚪ . ⚪ .",
+          ". . ⚪ . .",
+          ". . . . .",
+          ". . . . .",
+          ". . . . ."
+        ],
+        "attack": [
+          ". . . . .",
+          "* * . * *",
+          ". * * * .",
+          ". * * * .",
+          ". . * . ."
+        ],
+        "eye": [
+          ". . @ . .",
+          ". . . . .",
+          ". . . . .",
+          ". . . . .",
+          ". . . . ."
+        ]
+      },
+      "summary": "骑士矢型冲锋阵·攻击向下（骑士为箭头，2 名学徒为后翼）： knight 3 格，适用「骑士矢型冲锋阵·攻击向下（骑士为箭头，2 名学徒为后翼）」，方向下（180°），攻击范围 11 格，阵眼 1 格"
+    },
+    {
+      "id": "archer_snake@0",
+      "name": "弓箭手一字长蛇阵·横向 3 人（无阵型攻击范围）",
+      "description": "来源：data/formations.json ARCHER_SNAKE.variants[0] 的站位；FormationManager.checkSnakeFormations → checkHorizontalSnake / checkVerticalSnake 检出并标记 snake_formation。摆法：3 名弓箭手横向相邻，位于 (9,9) / (9,10) / (9,11)。引擎对长蛇阵只做阵型标记（团结/行动点核算用），没有给出阵型专属攻击格；弓箭手按自身朝向前方 1 格是单位常规攻击，不属于阵型范围，所以本条目**无阵型攻击范围**。",
+      "unitType": "archer",
+      "formationType": "archer_snake@0",
+      "formationLabel": "弓箭手一字长蛇阵·横向 3 人（无阵型攻击范围）",
+      "direction": "right",
+      "directionLabel": "右",
+      "directionDegrees": 90,
+      "unitCells": [
+        {
+          "row": 1,
+          "col": 1
+        },
+        {
+          "row": 1,
+          "col": 2
+        },
+        {
+          "row": 1,
+          "col": 3
+        }
+      ],
+      "attackCells": [],
+      "eyeCells": [],
+      "unitCount": 3,
+      "attackCount": 0,
+      "eyeCount": 0,
+      "links": [],
+      "linksText": [],
+      "ascii": [
+        "⚪ ⚪ ⚪"
+      ],
+      "asciiLayers": {
+        "unit": [
+          "⚪ ⚪ ⚪"
+        ],
+        "attack": [
+          ". . ."
+        ],
+        "eye": [
+          ". . ."
+        ]
+      },
+      "summary": "弓箭手一字长蛇阵·横向 3 人（无阵型攻击范围）： archer 3 格，适用「弓箭手一字长蛇阵·横向 3 人（无阵型攻击范围）」，方向右（90°），攻击范围 0 格"
+    },
+    {
+      "id": "archer_snake@1",
+      "name": "弓箭手一字长蛇阵·纵向 3 人（无阵型攻击范围）",
+      "description": "来源：data/formations.json ARCHER_SNAKE.variants[1] 的站位；FormationManager.checkSnakeFormations → checkHorizontalSnake / checkVerticalSnake 检出并标记 snake_formation。摆法：3 名弓箭手纵向相邻，位于 (9,9) / (10,9) / (11,9)。引擎对长蛇阵只做阵型标记（团结/行动点核算用），没有给出阵型专属攻击格；弓箭手按自身朝向前方 1 格是单位常规攻击，不属于阵型范围，所以本条目**无阵型攻击范围**。",
+      "unitType": "archer",
+      "formationType": "archer_snake@1",
+      "formationLabel": "弓箭手一字长蛇阵·纵向 3 人（无阵型攻击范围）",
+      "direction": "down",
+      "directionLabel": "下",
+      "directionDegrees": 180,
+      "unitCells": [
+        {
+          "row": 1,
+          "col": 1
+        },
+        {
+          "row": 2,
+          "col": 1
+        },
+        {
+          "row": 3,
+          "col": 1
+        }
+      ],
+      "attackCells": [],
+      "eyeCells": [],
+      "unitCount": 3,
+      "attackCount": 0,
+      "eyeCount": 0,
+      "links": [],
+      "linksText": [],
+      "ascii": [
+        "⚪",
+        "⚪",
+        "⚪"
+      ],
+      "asciiLayers": {
+        "unit": [
+          "⚪",
+          "⚪",
+          "⚪"
+        ],
+        "attack": [
+          ".",
+          ".",
+          "."
+        ],
+        "eye": [
+          ".",
+          ".",
+          "."
+        ]
+      },
+      "summary": "弓箭手一字长蛇阵·纵向 3 人（无阵型攻击范围）： archer 3 格，适用「弓箭手一字长蛇阵·纵向 3 人（无阵型攻击范围）」，方向下（180°），攻击范围 0 格"
+    },
+    {
+      "id": "crossbow_snake@0",
+      "name": "弩手一字长蛇阵·横向 3 人（无阵型攻击范围）",
+      "description": "来源：data/formations.json CROSSBOW_SNAKE.variants[0] 的站位；FormationManager.checkSnakeFormations → checkHorizontalSnake / checkVerticalSnake 检出并标记 snake_formation。摆法：3 名弩手横向相邻，位于 (9,9) / (9,10) / (9,11)。引擎对长蛇阵只做阵型标记（团结/行动点核算用），没有给出阵型专属攻击格；弩手按自身朝向前方 1 格是单位常规攻击，不属于阵型范围，所以本条目**无阵型攻击范围**。",
+      "unitType": "crossbowman",
+      "formationType": "crossbow_snake@0",
+      "formationLabel": "弩手一字长蛇阵·横向 3 人（无阵型攻击范围）",
+      "direction": "right",
+      "directionLabel": "右",
+      "directionDegrees": 90,
+      "unitCells": [
+        {
+          "row": 1,
+          "col": 1
+        },
+        {
+          "row": 1,
+          "col": 2
+        },
+        {
+          "row": 1,
+          "col": 3
+        }
+      ],
+      "attackCells": [],
+      "eyeCells": [],
+      "unitCount": 3,
+      "attackCount": 0,
+      "eyeCount": 0,
+      "links": [],
+      "linksText": [],
+      "ascii": [
+        "⚪ ⚪ ⚪"
+      ],
+      "asciiLayers": {
+        "unit": [
+          "⚪ ⚪ ⚪"
+        ],
+        "attack": [
+          ". . ."
+        ],
+        "eye": [
+          ". . ."
+        ]
+      },
+      "summary": "弩手一字长蛇阵·横向 3 人（无阵型攻击范围）： crossbowman 3 格，适用「弩手一字长蛇阵·横向 3 人（无阵型攻击范围）」，方向右（90°），攻击范围 0 格"
+    },
+    {
+      "id": "crossbow_snake@1",
+      "name": "弩手一字长蛇阵·纵向 3 人（无阵型攻击范围）",
+      "description": "来源：data/formations.json CROSSBOW_SNAKE.variants[1] 的站位；FormationManager.checkSnakeFormations → checkHorizontalSnake / checkVerticalSnake 检出并标记 snake_formation。摆法：3 名弩手纵向相邻，位于 (9,9) / (10,9) / (11,9)。引擎对长蛇阵只做阵型标记（团结/行动点核算用），没有给出阵型专属攻击格；弩手按自身朝向前方 1 格是单位常规攻击，不属于阵型范围，所以本条目**无阵型攻击范围**。",
+      "unitType": "crossbowman",
+      "formationType": "crossbow_snake@1",
+      "formationLabel": "弩手一字长蛇阵·纵向 3 人（无阵型攻击范围）",
+      "direction": "down",
+      "directionLabel": "下",
+      "directionDegrees": 180,
+      "unitCells": [
+        {
+          "row": 1,
+          "col": 1
+        },
+        {
+          "row": 2,
+          "col": 1
+        },
+        {
+          "row": 3,
+          "col": 1
+        }
+      ],
+      "attackCells": [],
+      "eyeCells": [],
+      "unitCount": 3,
+      "attackCount": 0,
+      "eyeCount": 0,
+      "links": [],
+      "linksText": [],
+      "ascii": [
+        "⚪",
+        "⚪",
+        "⚪"
+      ],
+      "asciiLayers": {
+        "unit": [
+          "⚪",
+          "⚪",
+          "⚪"
+        ],
+        "attack": [
+          ".",
+          ".",
+          "."
+        ],
+        "eye": [
+          ".",
+          ".",
+          "."
+        ]
+      },
+      "summary": "弩手一字长蛇阵·纵向 3 人（无阵型攻击范围）： crossbowman 3 格，适用「弩手一字长蛇阵·纵向 3 人（无阵型攻击范围）」，方向下（180°），攻击范围 0 格"
+    },
+    {
+      "id": "spearman_wedge_diag@up-left",
+      "name": "长矛兵楔形阵·斜向攻击向左上（2×2 缺角，阵眼在左上角）",
+      "description": "来源：SpearmanManager.findSpearmanWedgeGroups → getAttackPositions（isDiagonal=true 分支）。摆法：2×2 方框左上角 (9,9)，阵眼（缺角）在 左上角 (9,9)，3 名长矛兵占其余三角 (9,10) / (10,9) / (10,10)。每名长矛兵沿缺口方向打前方 2、3 格，3 人合计最多 6 个攻击格（fromPiece 指出每格由哪名长矛兵带来，已写成连线）；与 RTS 版一致。",
+      "unitType": "spearman",
+      "formationType": "spearman_wedge_diag@up-left",
+      "formationLabel": "长矛兵楔形阵·斜向攻击向左上（2×2 缺角，阵眼在左上角）",
+      "direction": "up_left",
+      "directionLabel": "左上",
+      "directionDegrees": 315,
+      "unitCells": [
+        {
+          "row": 4,
+          "col": 5
+        },
+        {
+          "row": 5,
+          "col": 4
+        },
+        {
+          "row": 5,
+          "col": 5
+        }
+      ],
+      "attackCells": [
+        {
+          "row": 1,
+          "col": 2
+        },
+        {
+          "row": 2,
+          "col": 1
+        },
+        {
+          "row": 2,
+          "col": 2
+        },
+        {
+          "row": 2,
+          "col": 3
+        },
+        {
+          "row": 3,
+          "col": 2
+        },
+        {
+          "row": 3,
+          "col": 3
+        }
+      ],
+      "eyeCells": [
+        {
+          "row": 4,
+          "col": 4
+        }
+      ],
+      "unitCount": 3,
+      "attackCount": 6,
+      "eyeCount": 1,
+      "links": [
+        {
+          "from": {
+            "row": 4,
+            "col": 5
+          },
+          "to": {
+            "row": 2,
+            "col": 3
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        },
+        {
+          "from": {
+            "row": 4,
+            "col": 5
+          },
+          "to": {
+            "row": 1,
+            "col": 2
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        },
+        {
+          "from": {
+            "row": 5,
+            "col": 4
+          },
+          "to": {
+            "row": 3,
+            "col": 2
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        },
+        {
+          "from": {
+            "row": 5,
+            "col": 4
+          },
+          "to": {
+            "row": 2,
+            "col": 1
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        },
+        {
+          "from": {
+            "row": 5,
+            "col": 5
+          },
+          "to": {
+            "row": 3,
+            "col": 3
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        },
+        {
+          "from": {
+            "row": 5,
+            "col": 5
+          },
+          "to": {
+            "row": 2,
+            "col": 2
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        }
+      ],
+      "linksText": [
+        "单位(4,5) → 范围(2,3)",
+        "单位(4,5) → 范围(1,2)",
+        "单位(5,4) → 范围(3,2)",
+        "单位(5,4) → 范围(2,1)",
+        "单位(5,5) → 范围(3,3)",
+        "单位(5,5) → 范围(2,2)"
+      ],
+      "ascii": [
+        ". * . . .",
+        "* * * . .",
+        ". * * . .",
+        ". . . @ ⚪",
+        ". . . ⚪ ⚪"
+      ],
+      "asciiLayers": {
+        "unit": [
+          ". . . . .",
+          ". . . . .",
+          ". . . . .",
+          ". . . . ⚪",
+          ". . . ⚪ ⚪"
+        ],
+        "attack": [
+          ". * . . .",
+          "* * * . .",
+          ". * * . .",
+          ". . . . .",
+          ". . . . ."
+        ],
+        "eye": [
+          ". . . . .",
+          ". . . . .",
+          ". . . . .",
+          ". . . @ .",
+          ". . . . ."
+        ]
+      },
+      "summary": "长矛兵楔形阵·斜向攻击向左上（2×2 缺角，阵眼在左上角）： spearman 3 格，适用「长矛兵楔形阵·斜向攻击向左上（2×2 缺角，阵眼在左上角）」，方向左上（315°），攻击范围 6 格，阵眼 1 格，6 条连接"
+    },
+    {
+      "id": "spearman_wedge_diag@up-right",
+      "name": "长矛兵楔形阵·斜向攻击向右上（2×2 缺角，阵眼在右上角）",
+      "description": "来源：SpearmanManager.findSpearmanWedgeGroups → getAttackPositions（isDiagonal=true 分支）。摆法：2×2 方框左上角 (9,9)，阵眼（缺角）在 右上角 (9,10)，3 名长矛兵占其余三角 (9,9) / (10,9) / (10,10)。每名长矛兵沿缺口方向打前方 2、3 格，3 人合计最多 6 个攻击格（fromPiece 指出每格由哪名长矛兵带来，已写成连线）；与 RTS 版一致。",
+      "unitType": "spearman",
+      "formationType": "spearman_wedge_diag@up-right",
+      "formationLabel": "长矛兵楔形阵·斜向攻击向右上（2×2 缺角，阵眼在右上角）",
+      "direction": "up_right",
+      "directionLabel": "右上",
+      "directionDegrees": 45,
+      "unitCells": [
+        {
+          "row": 4,
+          "col": 1
+        },
+        {
+          "row": 5,
+          "col": 1
+        },
+        {
+          "row": 5,
+          "col": 2
+        }
+      ],
+      "attackCells": [
+        {
+          "row": 1,
+          "col": 4
+        },
+        {
+          "row": 2,
+          "col": 3
+        },
+        {
+          "row": 2,
+          "col": 4
+        },
+        {
+          "row": 2,
+          "col": 5
+        },
+        {
+          "row": 3,
+          "col": 3
+        },
+        {
+          "row": 3,
+          "col": 4
+        }
+      ],
+      "eyeCells": [
+        {
+          "row": 4,
+          "col": 2
+        }
+      ],
+      "unitCount": 3,
+      "attackCount": 6,
+      "eyeCount": 1,
+      "links": [
+        {
+          "from": {
+            "row": 4,
+            "col": 1
+          },
+          "to": {
+            "row": 2,
+            "col": 3
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        },
+        {
+          "from": {
+            "row": 4,
+            "col": 1
+          },
+          "to": {
+            "row": 1,
+            "col": 4
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        },
+        {
+          "from": {
+            "row": 5,
+            "col": 1
+          },
+          "to": {
+            "row": 3,
+            "col": 3
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        },
+        {
+          "from": {
+            "row": 5,
+            "col": 1
+          },
+          "to": {
+            "row": 2,
+            "col": 4
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        },
+        {
+          "from": {
+            "row": 5,
+            "col": 2
+          },
+          "to": {
+            "row": 3,
+            "col": 4
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        },
+        {
+          "from": {
+            "row": 5,
+            "col": 2
+          },
+          "to": {
+            "row": 2,
+            "col": 5
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        }
+      ],
+      "linksText": [
+        "单位(4,1) → 范围(2,3)",
+        "单位(4,1) → 范围(1,4)",
+        "单位(5,1) → 范围(3,3)",
+        "单位(5,1) → 范围(2,4)",
+        "单位(5,2) → 范围(3,4)",
+        "单位(5,2) → 范围(2,5)"
+      ],
+      "ascii": [
+        ". . . * .",
+        ". . * * *",
+        ". . * * .",
+        "⚪ @ . . .",
+        "⚪ ⚪ . . ."
+      ],
+      "asciiLayers": {
+        "unit": [
+          ". . . . .",
+          ". . . . .",
+          ". . . . .",
+          "⚪ . . . .",
+          "⚪ ⚪ . . ."
+        ],
+        "attack": [
+          ". . . * .",
+          ". . * * *",
+          ". . * * .",
+          ". . . . .",
+          ". . . . ."
+        ],
+        "eye": [
+          ". . . . .",
+          ". . . . .",
+          ". . . . .",
+          ". @ . . .",
+          ". . . . ."
+        ]
+      },
+      "summary": "长矛兵楔形阵·斜向攻击向右上（2×2 缺角，阵眼在右上角）： spearman 3 格，适用「长矛兵楔形阵·斜向攻击向右上（2×2 缺角，阵眼在右上角）」，方向右上（45°），攻击范围 6 格，阵眼 1 格，6 条连接"
+    },
+    {
+      "id": "spearman_wedge_diag@down-left",
+      "name": "长矛兵楔形阵·斜向攻击向左下（2×2 缺角，阵眼在左下角）",
+      "description": "来源：SpearmanManager.findSpearmanWedgeGroups → getAttackPositions（isDiagonal=true 分支）。摆法：2×2 方框左上角 (9,9)，阵眼（缺角）在 左下角 (10,9)，3 名长矛兵占其余三角 (9,9) / (9,10) / (10,10)。每名长矛兵沿缺口方向打前方 2、3 格，3 人合计最多 6 个攻击格（fromPiece 指出每格由哪名长矛兵带来，已写成连线）；与 RTS 版一致。",
+      "unitType": "spearman",
+      "formationType": "spearman_wedge_diag@down-left",
+      "formationLabel": "长矛兵楔形阵·斜向攻击向左下（2×2 缺角，阵眼在左下角）",
+      "direction": "down_left",
+      "directionLabel": "左下",
+      "directionDegrees": 225,
+      "unitCells": [
+        {
+          "row": 1,
+          "col": 4
+        },
+        {
+          "row": 1,
+          "col": 5
+        },
+        {
+          "row": 2,
+          "col": 5
+        }
+      ],
+      "attackCells": [
+        {
+          "row": 3,
+          "col": 2
+        },
+        {
+          "row": 3,
+          "col": 3
+        },
+        {
+          "row": 4,
+          "col": 1
+        },
+        {
+          "row": 4,
+          "col": 2
+        },
+        {
+          "row": 4,
+          "col": 3
+        },
+        {
+          "row": 5,
+          "col": 2
+        }
+      ],
+      "eyeCells": [
+        {
+          "row": 2,
+          "col": 4
+        }
+      ],
+      "unitCount": 3,
+      "attackCount": 6,
+      "eyeCount": 1,
+      "links": [
+        {
+          "from": {
+            "row": 1,
+            "col": 4
+          },
+          "to": {
+            "row": 3,
+            "col": 2
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        },
+        {
+          "from": {
+            "row": 1,
+            "col": 4
+          },
+          "to": {
+            "row": 4,
+            "col": 1
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        },
+        {
+          "from": {
+            "row": 1,
+            "col": 5
+          },
+          "to": {
+            "row": 3,
+            "col": 3
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        },
+        {
+          "from": {
+            "row": 1,
+            "col": 5
+          },
+          "to": {
+            "row": 4,
+            "col": 2
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        },
+        {
+          "from": {
+            "row": 2,
+            "col": 5
+          },
+          "to": {
+            "row": 4,
+            "col": 3
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        },
+        {
+          "from": {
+            "row": 2,
+            "col": 5
+          },
+          "to": {
+            "row": 5,
+            "col": 2
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        }
+      ],
+      "linksText": [
+        "单位(1,4) → 范围(3,2)",
+        "单位(1,4) → 范围(4,1)",
+        "单位(1,5) → 范围(3,3)",
+        "单位(1,5) → 范围(4,2)",
+        "单位(2,5) → 范围(4,3)",
+        "单位(2,5) → 范围(5,2)"
+      ],
+      "ascii": [
+        ". . . ⚪ ⚪",
+        ". . . @ ⚪",
+        ". * * . .",
+        "* * * . .",
+        ". * . . ."
+      ],
+      "asciiLayers": {
+        "unit": [
+          ". . . ⚪ ⚪",
+          ". . . . ⚪",
+          ". . . . .",
+          ". . . . .",
+          ". . . . ."
+        ],
+        "attack": [
+          ". . . . .",
+          ". . . . .",
+          ". * * . .",
+          "* * * . .",
+          ". * . . ."
+        ],
+        "eye": [
+          ". . . . .",
+          ". . . @ .",
+          ". . . . .",
+          ". . . . .",
+          ". . . . ."
+        ]
+      },
+      "summary": "长矛兵楔形阵·斜向攻击向左下（2×2 缺角，阵眼在左下角）： spearman 3 格，适用「长矛兵楔形阵·斜向攻击向左下（2×2 缺角，阵眼在左下角）」，方向左下（225°），攻击范围 6 格，阵眼 1 格，6 条连接"
+    },
+    {
+      "id": "spearman_wedge_diag@down-right",
+      "name": "长矛兵楔形阵·斜向攻击向右下（2×2 缺角，阵眼在右下角）",
+      "description": "来源：SpearmanManager.findSpearmanWedgeGroups → getAttackPositions（isDiagonal=true 分支）。摆法：2×2 方框左上角 (9,9)，阵眼（缺角）在 右下角 (10,10)，3 名长矛兵占其余三角 (9,9) / (9,10) / (10,9)。每名长矛兵沿缺口方向打前方 2、3 格，3 人合计最多 6 个攻击格（fromPiece 指出每格由哪名长矛兵带来，已写成连线）；与 RTS 版一致。",
+      "unitType": "spearman",
+      "formationType": "spearman_wedge_diag@down-right",
+      "formationLabel": "长矛兵楔形阵·斜向攻击向右下（2×2 缺角，阵眼在右下角）",
+      "direction": "down_right",
+      "directionLabel": "右下",
+      "directionDegrees": 135,
+      "unitCells": [
+        {
+          "row": 1,
+          "col": 1
+        },
+        {
+          "row": 1,
+          "col": 2
+        },
+        {
+          "row": 2,
+          "col": 1
+        }
+      ],
+      "attackCells": [
+        {
+          "row": 3,
+          "col": 3
+        },
+        {
+          "row": 3,
+          "col": 4
+        },
+        {
+          "row": 4,
+          "col": 3
+        },
+        {
+          "row": 4,
+          "col": 4
+        },
+        {
+          "row": 4,
+          "col": 5
+        },
+        {
+          "row": 5,
+          "col": 4
+        }
+      ],
+      "eyeCells": [
+        {
+          "row": 2,
+          "col": 2
+        }
+      ],
+      "unitCount": 3,
+      "attackCount": 6,
+      "eyeCount": 1,
+      "links": [
+        {
+          "from": {
+            "row": 1,
+            "col": 1
+          },
+          "to": {
+            "row": 3,
+            "col": 3
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        },
+        {
+          "from": {
+            "row": 1,
+            "col": 1
+          },
+          "to": {
+            "row": 4,
+            "col": 4
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        },
+        {
+          "from": {
+            "row": 1,
+            "col": 2
+          },
+          "to": {
+            "row": 3,
+            "col": 4
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        },
+        {
+          "from": {
+            "row": 1,
+            "col": 2
+          },
+          "to": {
+            "row": 4,
+            "col": 5
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        },
+        {
+          "from": {
+            "row": 2,
+            "col": 1
+          },
+          "to": {
+            "row": 4,
+            "col": 3
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        },
+        {
+          "from": {
+            "row": 2,
+            "col": 1
+          },
+          "to": {
+            "row": 5,
+            "col": 4
+          },
+          "fromKind": "unit",
+          "toKind": "attack",
+          "note": ""
+        }
+      ],
+      "linksText": [
+        "单位(1,1) → 范围(3,3)",
+        "单位(1,1) → 范围(4,4)",
+        "单位(1,2) → 范围(3,4)",
+        "单位(1,2) → 范围(4,5)",
+        "单位(2,1) → 范围(4,3)",
+        "单位(2,1) → 范围(5,4)"
+      ],
+      "ascii": [
+        "⚪ ⚪ . . .",
+        "⚪ @ . . .",
+        ". . * * .",
+        ". . * * *",
+        ". . . * ."
+      ],
+      "asciiLayers": {
+        "unit": [
+          "⚪ ⚪ . . .",
+          "⚪ . . . .",
+          ". . . . .",
+          ". . . . .",
+          ". . . . ."
+        ],
+        "attack": [
+          ". . . . .",
+          ". . . . .",
+          ". . * * .",
+          ". . * * *",
+          ". . . * ."
+        ],
+        "eye": [
+          ". . . . .",
+          ". @ . . .",
+          ". . . . .",
+          ". . . . .",
+          ". . . . ."
+        ]
+      },
+      "summary": "长矛兵楔形阵·斜向攻击向右下（2×2 缺角，阵眼在右下角）： spearman 3 格，适用「长矛兵楔形阵·斜向攻击向右下（2×2 缺角，阵眼在右下角）」，方向右下（135°），攻击范围 6 格，阵眼 1 格，6 条连接"
+    },
+    {
+      "id": "axe_wedge@up",
+      "name": "战斧兵楔形阵·攻击向上（阵眼在下）",
+      "description": "来源：Unit.isInWedgeFormation（阵眼制楔形，阵眼必须严格为空）→ AxeWarriorManager.getWedgeFormationDirection → showAttackIndicators（每名战斧兵沿缺口方向前方 1~2 格，共 3×2=6 格）。摆法：阵眼 (9,9) 留空，3 名战斧兵位于 (10,9) / (9,8) / (9,10)（缺口朝上）。引擎的攻击指示器只给出格子、不给出「哪一格来自哪名战斧兵」，所以本条目 links 留空（不臆造归属）。",
+      "unitType": "axe_warrior",
+      "formationType": "axe_wedge@up",
+      "formationLabel": "战斧兵楔形阵·攻击向上（阵眼在下）",
+      "direction": "up",
+      "directionLabel": "上",
+      "directionDegrees": 0,
+      "unitCells": [
+        {
+          "row": 3,
+          "col": 1
+        },
+        {
+          "row": 3,
+          "col": 3
+        },
+        {
+          "row": 4,
+          "col": 2
+        }
+      ],
+      "attackCells": [
+        {
+          "row": 1,
+          "col": 1
+        },
+        {
+          "row": 1,
+          "col": 3
+        },
+        {
+          "row": 2,
+          "col": 1
+        },
+        {
+          "row": 2,
+          "col": 2
+        },
+        {
+          "row": 2,
+          "col": 3
+        },
+        {
+          "row": 3,
+          "col": 2
+        }
+      ],
+      "eyeCells": [],
+      "unitCount": 3,
+      "attackCount": 6,
+      "eyeCount": 0,
+      "links": [],
+      "linksText": [],
+      "ascii": [
+        "* . *",
+        "* * *",
+        "⚪ * ⚪",
+        ". ⚪ ."
+      ],
+      "asciiLayers": {
+        "unit": [
+          ". . .",
+          ". . .",
+          "⚪ . ⚪",
+          ". ⚪ ."
+        ],
+        "attack": [
+          "* . *",
+          "* * *",
+          ". * .",
+          ". . ."
+        ],
+        "eye": [
+          ". . .",
+          ". . .",
+          ". . .",
+          ". . ."
+        ]
+      },
+      "summary": "战斧兵楔形阵·攻击向上（阵眼在下）： axe_warrior 3 格，适用「战斧兵楔形阵·攻击向上（阵眼在下）」，方向上（0°），攻击范围 6 格"
+    },
+    {
+      "id": "axe_wedge@down",
+      "name": "战斧兵楔形阵·攻击向下（阵眼在上）",
+      "description": "来源：Unit.isInWedgeFormation（阵眼制楔形，阵眼必须严格为空）→ AxeWarriorManager.getWedgeFormationDirection → showAttackIndicators（每名战斧兵沿缺口方向前方 1~2 格，共 3×2=6 格）。摆法：阵眼 (9,9) 留空，3 名战斧兵位于 (8,9) / (9,8) / (9,10)（缺口朝下）。引擎的攻击指示器只给出格子、不给出「哪一格来自哪名战斧兵」，所以本条目 links 留空（不臆造归属）。",
+      "unitType": "axe_warrior",
+      "formationType": "axe_wedge@down",
+      "formationLabel": "战斧兵楔形阵·攻击向下（阵眼在上）",
+      "direction": "down",
+      "directionLabel": "下",
+      "directionDegrees": 180,
+      "unitCells": [
+        {
+          "row": 1,
+          "col": 2
+        },
+        {
+          "row": 2,
+          "col": 1
+        },
+        {
+          "row": 2,
+          "col": 3
+        }
+      ],
+      "attackCells": [
+        {
+          "row": 2,
+          "col": 2
+        },
+        {
+          "row": 3,
+          "col": 1
+        },
+        {
+          "row": 3,
+          "col": 2
+        },
+        {
+          "row": 3,
+          "col": 3
+        },
+        {
+          "row": 4,
+          "col": 1
+        },
+        {
+          "row": 4,
+          "col": 3
+        }
+      ],
+      "eyeCells": [],
+      "unitCount": 3,
+      "attackCount": 6,
+      "eyeCount": 0,
+      "links": [],
+      "linksText": [],
+      "ascii": [
+        ". ⚪ .",
+        "⚪ * ⚪",
+        "* * *",
+        "* . *"
+      ],
+      "asciiLayers": {
+        "unit": [
+          ". ⚪ .",
+          "⚪ . ⚪",
+          ". . .",
+          ". . ."
+        ],
+        "attack": [
+          ". . .",
+          ". * .",
+          "* * *",
+          "* . *"
+        ],
+        "eye": [
+          ". . .",
+          ". . .",
+          ". . .",
+          ". . ."
+        ]
+      },
+      "summary": "战斧兵楔形阵·攻击向下（阵眼在上）： axe_warrior 3 格，适用「战斧兵楔形阵·攻击向下（阵眼在上）」，方向下（180°），攻击范围 6 格"
+    },
+    {
+      "id": "axe_wedge@left",
+      "name": "战斧兵楔形阵·攻击向左（阵眼在右）",
+      "description": "来源：Unit.isInWedgeFormation（阵眼制楔形，阵眼必须严格为空）→ AxeWarriorManager.getWedgeFormationDirection → showAttackIndicators（每名战斧兵沿缺口方向前方 1~2 格，共 3×2=6 格）。摆法：阵眼 (9,9) 留空，3 名战斧兵位于 (8,9) / (10,9) / (9,10)（缺口朝左）。引擎的攻击指示器只给出格子、不给出「哪一格来自哪名战斧兵」，所以本条目 links 留空（不臆造归属）。",
+      "unitType": "axe_warrior",
+      "formationType": "axe_wedge@left",
+      "formationLabel": "战斧兵楔形阵·攻击向左（阵眼在右）",
+      "direction": "left",
+      "directionLabel": "左",
+      "directionDegrees": 270,
+      "unitCells": [
+        {
+          "row": 1,
+          "col": 3
+        },
+        {
+          "row": 2,
+          "col": 4
+        },
+        {
+          "row": 3,
+          "col": 3
+        }
+      ],
+      "attackCells": [
+        {
+          "row": 1,
+          "col": 1
+        },
+        {
+          "row": 1,
+          "col": 2
+        },
+        {
+          "row": 2,
+          "col": 2
+        },
+        {
+          "row": 2,
+          "col": 3
+        },
+        {
+          "row": 3,
+          "col": 1
+        },
+        {
+          "row": 3,
+          "col": 2
+        }
+      ],
+      "eyeCells": [],
+      "unitCount": 3,
+      "attackCount": 6,
+      "eyeCount": 0,
+      "links": [],
+      "linksText": [],
+      "ascii": [
+        "* * ⚪ .",
+        ". * * ⚪",
+        "* * ⚪ ."
+      ],
+      "asciiLayers": {
+        "unit": [
+          ". . ⚪ .",
+          ". . . ⚪",
+          ". . ⚪ ."
+        ],
+        "attack": [
+          "* * . .",
+          ". * * .",
+          "* * . ."
+        ],
+        "eye": [
+          ". . . .",
+          ". . . .",
+          ". . . ."
+        ]
+      },
+      "summary": "战斧兵楔形阵·攻击向左（阵眼在右）： axe_warrior 3 格，适用「战斧兵楔形阵·攻击向左（阵眼在右）」，方向左（270°），攻击范围 6 格"
+    },
+    {
+      "id": "axe_wedge@right",
+      "name": "战斧兵楔形阵·攻击向右（阵眼在左）",
+      "description": "来源：Unit.isInWedgeFormation（阵眼制楔形，阵眼必须严格为空）→ AxeWarriorManager.getWedgeFormationDirection → showAttackIndicators（每名战斧兵沿缺口方向前方 1~2 格，共 3×2=6 格）。摆法：阵眼 (9,9) 留空，3 名战斧兵位于 (8,9) / (10,9) / (9,8)（缺口朝右）。引擎的攻击指示器只给出格子、不给出「哪一格来自哪名战斧兵」，所以本条目 links 留空（不臆造归属）。",
+      "unitType": "axe_warrior",
+      "formationType": "axe_wedge@right",
+      "formationLabel": "战斧兵楔形阵·攻击向右（阵眼在左）",
+      "direction": "right",
+      "directionLabel": "右",
+      "directionDegrees": 90,
+      "unitCells": [
+        {
+          "row": 1,
+          "col": 2
+        },
+        {
+          "row": 2,
+          "col": 1
+        },
+        {
+          "row": 3,
+          "col": 2
+        }
+      ],
+      "attackCells": [
+        {
+          "row": 1,
+          "col": 3
+        },
+        {
+          "row": 1,
+          "col": 4
+        },
+        {
+          "row": 2,
+          "col": 2
+        },
+        {
+          "row": 2,
+          "col": 3
+        },
+        {
+          "row": 3,
+          "col": 3
+        },
+        {
+          "row": 3,
+          "col": 4
+        }
+      ],
+      "eyeCells": [],
+      "unitCount": 3,
+      "attackCount": 6,
+      "eyeCount": 0,
+      "links": [],
+      "linksText": [],
+      "ascii": [
+        ". ⚪ * *",
+        "⚪ * * .",
+        ". ⚪ * *"
+      ],
+      "asciiLayers": {
+        "unit": [
+          ". ⚪ . .",
+          "⚪ . . .",
+          ". ⚪ . ."
+        ],
+        "attack": [
+          ". . * *",
+          ". * * .",
+          ". . * *"
+        ],
+        "eye": [
+          ". . . .",
+          ". . . .",
+          ". . . ."
+        ]
+      },
+      "summary": "战斧兵楔形阵·攻击向右（阵眼在左）： axe_warrior 3 格，适用「战斧兵楔形阵·攻击向右（阵眼在左）」，方向右（90°），攻击范围 6 格"
+    },
+    {
+      "id": "strong_civilian_wedge@up",
+      "name": "健壮民夫楔形阵·攻击向上（阵眼在下，攻击框覆盖阵眼+缺口）",
+      "description": "来源：Unit.isInWedgeFormation（阵眼制楔形）→ FormationManager.markWedgeAttackBoxForFormation 截获攻击框。摆法：阵眼 (9,9) 留空，3 名健壮民夫位于 (10,9) / (9,8) / (9,10)（缺口朝上）。引擎算出的攻击框是 1×2（起点 8,9），覆盖阵眼和缺口侧格，共 2 个攻击格（formation.js 的 executeAttack('wedge') 也只打这两格）。",
+      "unitType": "strong_civilian",
+      "formationType": "strong_civilian_wedge@up",
+      "formationLabel": "健壮民夫楔形阵·攻击向上（阵眼在下，攻击框覆盖阵眼+缺口）",
+      "direction": "up",
+      "directionLabel": "上",
+      "directionDegrees": 0,
+      "unitCells": [
+        {
+          "row": 2,
+          "col": 1
+        },
+        {
+          "row": 2,
+          "col": 3
+        },
+        {
+          "row": 3,
+          "col": 2
+        }
+      ],
+      "attackCells": [
+        {
+          "row": 1,
+          "col": 2
+        },
+        {
+          "row": 2,
+          "col": 2
+        }
+      ],
+      "eyeCells": [],
+      "unitCount": 3,
+      "attackCount": 2,
+      "eyeCount": 0,
+      "links": [],
+      "linksText": [],
+      "ascii": [
+        ". * .",
+        "⚪ * ⚪",
+        ". ⚪ ."
+      ],
+      "asciiLayers": {
+        "unit": [
+          ". . .",
+          "⚪ . ⚪",
+          ". ⚪ ."
+        ],
+        "attack": [
+          ". * .",
+          ". * .",
+          ". . ."
+        ],
+        "eye": [
+          ". . .",
+          ". . .",
+          ". . ."
+        ]
+      },
+      "summary": "健壮民夫楔形阵·攻击向上（阵眼在下，攻击框覆盖阵眼+缺口）： strong_civilian 3 格，适用「健壮民夫楔形阵·攻击向上（阵眼在下，攻击框覆盖阵眼+缺口）」，方向上（0°），攻击范围 2 格"
+    },
+    {
+      "id": "strong_civilian_wedge@down",
+      "name": "健壮民夫楔形阵·攻击向下（阵眼在上，攻击框覆盖阵眼+缺口）",
+      "description": "来源：Unit.isInWedgeFormation（阵眼制楔形）→ FormationManager.markWedgeAttackBoxForFormation 截获攻击框。摆法：阵眼 (9,9) 留空，3 名健壮民夫位于 (8,9) / (9,8) / (9,10)（缺口朝下）。引擎算出的攻击框是 1×2（起点 9,9），覆盖阵眼和缺口侧格，共 2 个攻击格（formation.js 的 executeAttack('wedge') 也只打这两格）。",
+      "unitType": "strong_civilian",
+      "formationType": "strong_civilian_wedge@down",
+      "formationLabel": "健壮民夫楔形阵·攻击向下（阵眼在上，攻击框覆盖阵眼+缺口）",
+      "direction": "down",
+      "directionLabel": "下",
+      "directionDegrees": 180,
+      "unitCells": [
+        {
+          "row": 1,
+          "col": 2
+        },
+        {
+          "row": 2,
+          "col": 1
+        },
+        {
+          "row": 2,
+          "col": 3
+        }
+      ],
+      "attackCells": [
+        {
+          "row": 2,
+          "col": 2
+        },
+        {
+          "row": 3,
+          "col": 2
+        }
+      ],
+      "eyeCells": [],
+      "unitCount": 3,
+      "attackCount": 2,
+      "eyeCount": 0,
+      "links": [],
+      "linksText": [],
+      "ascii": [
+        ". ⚪ .",
+        "⚪ * ⚪",
+        ". * ."
+      ],
+      "asciiLayers": {
+        "unit": [
+          ". ⚪ .",
+          "⚪ . ⚪",
+          ". . ."
+        ],
+        "attack": [
+          ". . .",
+          ". * .",
+          ". * ."
+        ],
+        "eye": [
+          ". . .",
+          ". . .",
+          ". . ."
+        ]
+      },
+      "summary": "健壮民夫楔形阵·攻击向下（阵眼在上，攻击框覆盖阵眼+缺口）： strong_civilian 3 格，适用「健壮民夫楔形阵·攻击向下（阵眼在上，攻击框覆盖阵眼+缺口）」，方向下（180°），攻击范围 2 格"
+    },
+    {
+      "id": "strong_civilian_wedge@left",
+      "name": "健壮民夫楔形阵·攻击向左（阵眼在右，攻击框覆盖阵眼+缺口）",
+      "description": "来源：Unit.isInWedgeFormation（阵眼制楔形）→ FormationManager.markWedgeAttackBoxForFormation 截获攻击框。摆法：阵眼 (9,9) 留空，3 名健壮民夫位于 (8,9) / (10,9) / (9,10)（缺口朝左）。引擎算出的攻击框是 2×1（起点 9,8），覆盖阵眼和缺口侧格，共 2 个攻击格（formation.js 的 executeAttack('wedge') 也只打这两格）。",
+      "unitType": "strong_civilian",
+      "formationType": "strong_civilian_wedge@left",
+      "formationLabel": "健壮民夫楔形阵·攻击向左（阵眼在右，攻击框覆盖阵眼+缺口）",
+      "direction": "left",
+      "directionLabel": "左",
+      "directionDegrees": 270,
+      "unitCells": [
+        {
+          "row": 1,
+          "col": 2
+        },
+        {
+          "row": 2,
+          "col": 3
+        },
+        {
+          "row": 3,
+          "col": 2
+        }
+      ],
+      "attackCells": [
+        {
+          "row": 2,
+          "col": 1
+        },
+        {
+          "row": 2,
+          "col": 2
+        }
+      ],
+      "eyeCells": [],
+      "unitCount": 3,
+      "attackCount": 2,
+      "eyeCount": 0,
+      "links": [],
+      "linksText": [],
+      "ascii": [
+        ". ⚪ .",
+        "* * ⚪",
+        ". ⚪ ."
+      ],
+      "asciiLayers": {
+        "unit": [
+          ". ⚪ .",
+          ". . ⚪",
+          ". ⚪ ."
+        ],
+        "attack": [
+          ". . .",
+          "* * .",
+          ". . ."
+        ],
+        "eye": [
+          ". . .",
+          ". . .",
+          ". . ."
+        ]
+      },
+      "summary": "健壮民夫楔形阵·攻击向左（阵眼在右，攻击框覆盖阵眼+缺口）： strong_civilian 3 格，适用「健壮民夫楔形阵·攻击向左（阵眼在右，攻击框覆盖阵眼+缺口）」，方向左（270°），攻击范围 2 格"
+    },
+    {
+      "id": "strong_civilian_wedge@right",
+      "name": "健壮民夫楔形阵·攻击向右（阵眼在左，攻击框覆盖阵眼+缺口）",
+      "description": "来源：Unit.isInWedgeFormation（阵眼制楔形）→ FormationManager.markWedgeAttackBoxForFormation 截获攻击框。摆法：阵眼 (9,9) 留空，3 名健壮民夫位于 (8,9) / (10,9) / (9,8)（缺口朝右）。引擎算出的攻击框是 2×1（起点 9,9），覆盖阵眼和缺口侧格，共 2 个攻击格（formation.js 的 executeAttack('wedge') 也只打这两格）。",
+      "unitType": "strong_civilian",
+      "formationType": "strong_civilian_wedge@right",
+      "formationLabel": "健壮民夫楔形阵·攻击向右（阵眼在左，攻击框覆盖阵眼+缺口）",
+      "direction": "right",
+      "directionLabel": "右",
+      "directionDegrees": 90,
+      "unitCells": [
+        {
+          "row": 1,
+          "col": 2
+        },
+        {
+          "row": 2,
+          "col": 1
+        },
+        {
+          "row": 3,
+          "col": 2
+        }
+      ],
+      "attackCells": [
+        {
+          "row": 2,
+          "col": 2
+        },
+        {
+          "row": 2,
+          "col": 3
+        }
+      ],
+      "eyeCells": [],
+      "unitCount": 3,
+      "attackCount": 2,
+      "eyeCount": 0,
+      "links": [],
+      "linksText": [],
+      "ascii": [
+        ". ⚪ .",
+        "⚪ * *",
+        ". ⚪ ."
+      ],
+      "asciiLayers": {
+        "unit": [
+          ". ⚪ .",
+          "⚪ . .",
+          ". ⚪ ."
+        ],
+        "attack": [
+          ". . .",
+          ". * *",
+          ". . ."
+        ],
+        "eye": [
+          ". . .",
+          ". . .",
+          ". . ."
+        ]
+      },
+      "summary": "健壮民夫楔形阵·攻击向右（阵眼在左，攻击框覆盖阵眼+缺口）： strong_civilian 3 格，适用「健壮民夫楔形阵·攻击向右（阵眼在左，攻击框覆盖阵眼+缺口）」，方向右（90°），攻击范围 2 格"
+    },
+    {
+      "id": "civilian_traditional@diag",
+      "name": "民夫传统阵·2×2 对角（攻击另外两个空位）",
+      "description": "来源：FormationManager.canAttackAtWithTypeWithReason('civilian') 检出 2×2 对角传统阵；攻击格由 FormationManager.executeAttack('traditional') 算出的 attackPositions 给出（引擎返回 2×2 四格，其中己方两格不是目标，按规则去掉，剩另外两个空位）。摆法：民夫传统阵两人位于 (9,9) 与 (10,10) 对角，同高度、不在水中。引擎只返回格子不返回成员归属，links 留空。",
+      "unitType": "civilian",
+      "formationType": "civilian_traditional@diag",
+      "formationLabel": "民夫传统阵·2×2 对角（攻击另外两个空位）",
+      "direction": "",
+      "directionLabel": "",
+      "directionDegrees": null,
+      "unitCells": [
+        {
+          "row": 1,
+          "col": 1
+        },
+        {
+          "row": 2,
+          "col": 2
+        }
+      ],
+      "attackCells": [
+        {
+          "row": 1,
+          "col": 2
+        },
+        {
+          "row": 2,
+          "col": 1
+        }
+      ],
+      "eyeCells": [],
+      "unitCount": 2,
+      "attackCount": 2,
+      "eyeCount": 0,
+      "links": [],
+      "linksText": [],
+      "ascii": [
+        "⚪ *",
+        "* ⚪"
+      ],
+      "asciiLayers": {
+        "unit": [
+          "⚪ .",
+          ". ⚪"
+        ],
+        "attack": [
+          ". *",
+          "* ."
+        ],
+        "eye": [
+          ". .",
+          ". ."
+        ]
+      },
+      "summary": "民夫传统阵·2×2 对角（攻击另外两个空位）： civilian 2 格，适用「民夫传统阵·2×2 对角（攻击另外两个空位）」，攻击范围 2 格"
+    },
+    {
+      "id": "swift_civilian_traditional@diag",
+      "name": "迅捷民夫传统阵·2×2 对角（攻击另外两个空位）",
+      "description": "来源：FormationManager.canAttackAtWithTypeWithReason('swift_civilian') 检出 2×2 对角传统阵；攻击格由 FormationManager.executeAttack('traditional') 算出的 attackPositions 给出（引擎返回 2×2 四格，其中己方两格不是目标，按规则去掉，剩另外两个空位）。摆法：迅捷民夫传统阵两人位于 (9,9) 与 (10,10) 对角，同高度、不在水中。引擎只返回格子不返回成员归属，links 留空。",
+      "unitType": "swift_civilian",
+      "formationType": "swift_civilian_traditional@diag",
+      "formationLabel": "迅捷民夫传统阵·2×2 对角（攻击另外两个空位）",
+      "direction": "",
+      "directionLabel": "",
+      "directionDegrees": null,
+      "unitCells": [
+        {
+          "row": 1,
+          "col": 1
+        },
+        {
+          "row": 2,
+          "col": 2
+        }
+      ],
+      "attackCells": [
+        {
+          "row": 1,
+          "col": 2
+        },
+        {
+          "row": 2,
+          "col": 1
+        }
+      ],
+      "eyeCells": [],
+      "unitCount": 2,
+      "attackCount": 2,
+      "eyeCount": 0,
+      "links": [],
+      "linksText": [],
+      "ascii": [
+        "⚪ *",
+        "* ⚪"
+      ],
+      "asciiLayers": {
+        "unit": [
+          "⚪ .",
+          ". ⚪"
+        ],
+        "attack": [
+          ". *",
+          "* ."
+        ],
+        "eye": [
+          ". .",
+          ". ."
+        ]
+      },
+      "summary": "迅捷民夫传统阵·2×2 对角（攻击另外两个空位）： swift_civilian 2 格，适用「迅捷民夫传统阵·2×2 对角（攻击另外两个空位）」，攻击范围 2 格"
+    },
+    {
+      "id": "strong_civilian_traditional@diag",
+      "name": "健壮民夫传统阵·2×2 对角（攻击另外两个空位）",
+      "description": "来源：FormationManager.canAttackAtWithTypeWithReason('strong_civilian') 检出 2×2 对角传统阵；攻击格由 FormationManager.executeAttack('traditional') 算出的 attackPositions 给出（引擎返回 2×2 四格，其中己方两格不是目标，按规则去掉，剩另外两个空位）。摆法：健壮民夫传统阵两人位于 (9,9) 与 (10,10) 对角，同高度、不在水中。引擎只返回格子不返回成员归属，links 留空。",
+      "unitType": "strong_civilian",
+      "formationType": "strong_civilian_traditional@diag",
+      "formationLabel": "健壮民夫传统阵·2×2 对角（攻击另外两个空位）",
+      "direction": "",
+      "directionLabel": "",
+      "directionDegrees": null,
+      "unitCells": [
+        {
+          "row": 1,
+          "col": 1
+        },
+        {
+          "row": 2,
+          "col": 2
+        }
+      ],
+      "attackCells": [
+        {
+          "row": 1,
+          "col": 2
+        },
+        {
+          "row": 2,
+          "col": 1
+        }
+      ],
+      "eyeCells": [],
+      "unitCount": 2,
+      "attackCount": 2,
+      "eyeCount": 0,
+      "links": [],
+      "linksText": [],
+      "ascii": [
+        "⚪ *",
+        "* ⚪"
+      ],
+      "asciiLayers": {
+        "unit": [
+          "⚪ .",
+          ". ⚪"
+        ],
+        "attack": [
+          ". *",
+          "* ."
+        ],
+        "eye": [
+          ". .",
+          ". ."
+        ]
+      },
+      "summary": "健壮民夫传统阵·2×2 对角（攻击另外两个空位）： strong_civilian 2 格，适用「健壮民夫传统阵·2×2 对角（攻击另外两个空位）」，攻击范围 2 格"
+    },
+    {
+      "id": "knight_charge_dir@left",
+      "name": "骑士矢型冲锋阵·攻击向左（引擎构造：阵眼+骑士尖端+两学徒后翼）",
+      "description": "来源：KnightApprenticeManager.isInReverseWedgeFormation → KnightManager / KnightApprenticeManager.showAttackIndicators。摆法：阵眼 (9,9) 留空；骑士在阵眼左侧（箭头尖端），两名学徒在阵眼另外两侧充当尾翼；三兵 direction=left（引擎要求三兵同向）。攻击格为三人 T3 锥形的并集（去掉重复）。data/formations.json 的 KNIGHT_CHARGE 只给上/下两向的偏移，左/右向按同一阵型规则由引擎构造。。另：引擎算出的范围里有 1 格与己方单位格重叠，按标注规则保留单位格、丢弃这 1 个范围标记",
+      "unitType": "knight",
+      "formationType": "knight_charge_dir@left",
+      "formationLabel": "骑士矢型冲锋阵·攻击向左（引擎构造：阵眼+骑士尖端+两学徒后翼）",
+      "direction": "left",
+      "directionLabel": "左",
+      "directionDegrees": 270,
+      "unitCells": [
+        {
+          "row": 2,
+          "col": 5
+        },
+        {
+          "row": 3,
+          "col": 4
+        },
+        {
+          "row": 4,
+          "col": 5
+        }
+      ],
+      "attackCells": [
+        {
+          "row": 1,
+          "col": 4
+        },
+        {
+          "row": 2,
+          "col": 2
+        },
+        {
+          "row": 2,
+          "col": 3
+        },
+        {
+          "row": 2,
+          "col": 4
+        },
+        {
+          "row": 3,
+          "col": 1
+        },
+        {
+          "row": 3,
+          "col": 2
+        },
+        {
+          "row": 3,
+          "col": 3
+        },
+        {
+          "row": 4,
+          "col": 2
+        },
+        {
+          "row": 4,
+          "col": 3
+        },
+        {
+          "row": 4,
+          "col": 4
+        },
+        {
+          "row": 5,
+          "col": 4
+        }
+      ],
+      "eyeCells": [
+        {
+          "row": 3,
+          "col": 5
+        }
+      ],
+      "unitCount": 3,
+      "attackCount": 11,
+      "eyeCount": 1,
+      "links": [],
+      "linksText": [],
+      "ascii": [
+        ". . . * .",
+        ". * * * ⚪",
+        "* * * ⚪ @",
+        ". * * * ⚪",
+        ". . . * ."
+      ],
+      "asciiLayers": {
+        "unit": [
+          ". . . . .",
+          ". . . . ⚪",
+          ". . . ⚪ .",
+          ". . . . ⚪",
+          ". . . . ."
+        ],
+        "attack": [
+          ". . . * .",
+          ". * * * .",
+          "* * * . .",
+          ". * * * .",
+          ". . . * ."
+        ],
+        "eye": [
+          ". . . . .",
+          ". . . . .",
+          ". . . . @",
+          ". . . . .",
+          ". . . . ."
+        ]
+      },
+      "summary": "骑士矢型冲锋阵·攻击向左（引擎构造：阵眼+骑士尖端+两学徒后翼）： knight 3 格，适用「骑士矢型冲锋阵·攻击向左（引擎构造：阵眼+骑士尖端+两学徒后翼）」，方向左（270°），攻击范围 11 格，阵眼 1 格"
+    },
+    {
+      "id": "knight_charge_dir@right",
+      "name": "骑士矢型冲锋阵·攻击向右（引擎构造：阵眼+骑士尖端+两学徒后翼）",
+      "description": "来源：KnightApprenticeManager.isInReverseWedgeFormation → KnightManager / KnightApprenticeManager.showAttackIndicators。摆法：阵眼 (9,9) 留空；骑士在阵眼右侧（箭头尖端），两名学徒在阵眼另外两侧充当尾翼；三兵 direction=right（引擎要求三兵同向）。攻击格为三人 T3 锥形的并集（去掉重复）。data/formations.json 的 KNIGHT_CHARGE 只给上/下两向的偏移，左/右向按同一阵型规则由引擎构造。。另：引擎算出的范围里有 1 格与己方单位格重叠，按标注规则保留单位格、丢弃这 1 个范围标记",
+      "unitType": "knight",
+      "formationType": "knight_charge_dir@right",
+      "formationLabel": "骑士矢型冲锋阵·攻击向右（引擎构造：阵眼+骑士尖端+两学徒后翼）",
+      "direction": "right",
+      "directionLabel": "右",
+      "directionDegrees": 90,
+      "unitCells": [
+        {
+          "row": 2,
+          "col": 1
+        },
+        {
+          "row": 3,
+          "col": 2
+        },
+        {
+          "row": 4,
+          "col": 1
+        }
+      ],
+      "attackCells": [
+        {
+          "row": 1,
+          "col": 2
+        },
+        {
+          "row": 2,
+          "col": 2
+        },
+        {
+          "row": 2,
+          "col": 3
+        },
+        {
+          "row": 2,
+          "col": 4
+        },
+        {
+          "row": 3,
+          "col": 3
+        },
+        {
+          "row": 3,
+          "col": 4
+        },
+        {
+          "row": 3,
+          "col": 5
+        },
+        {
+          "row": 4,
+          "col": 2
+        },
+        {
+          "row": 4,
+          "col": 3
+        },
+        {
+          "row": 4,
+          "col": 4
+        },
+        {
+          "row": 5,
+          "col": 2
+        }
+      ],
+      "eyeCells": [
+        {
+          "row": 3,
+          "col": 1
+        }
+      ],
+      "unitCount": 3,
+      "attackCount": 11,
+      "eyeCount": 1,
+      "links": [],
+      "linksText": [],
+      "ascii": [
+        ". * . . .",
+        "⚪ * * * .",
+        "@ ⚪ * * *",
+        "⚪ * * * .",
+        ". * . . ."
+      ],
+      "asciiLayers": {
+        "unit": [
+          ". . . . .",
+          "⚪ . . . .",
+          ". ⚪ . . .",
+          "⚪ . . . .",
+          ". . . . ."
+        ],
+        "attack": [
+          ". * . . .",
+          ". * * * .",
+          ". . * * *",
+          ". * * * .",
+          ". * . . ."
+        ],
+        "eye": [
+          ". . . . .",
+          ". . . . .",
+          "@ . . . .",
+          ". . . . .",
+          ". . . . ."
+        ]
+      },
+      "summary": "骑士矢型冲锋阵·攻击向右（引擎构造：阵眼+骑士尖端+两学徒后翼）： knight 3 格，适用「骑士矢型冲锋阵·攻击向右（引擎构造：阵眼+骑士尖端+两学徒后翼）」，方向右（90°），攻击范围 11 格，阵眼 1 格"
+    },
+    {
+      "id": "thrower@horizontal",
+      "name": "投掷者民夫阵·横向环（射程沿中间行向左右各 8 格）",
+      "description": "来源：FormationManager.checkThrowerFormations 检出 4 人环阵（2×3 / 3×2，中间一行或一列留空）→ calculateThrowerAttackRange 从中间两个目标格向左右（横向）/上下（纵向）各延伸 8 格，去重后 18 个攻击格。摆法：4 名投掷者民夫位于 (9,9) / (9,10) / (11,9) / (11,10)（缺口格 (10,9) (10,10) 为射程起点）。引擎在网格边界会滚筒回绕，生成时把环阵放在内部 24×24 网格中间，保证读到的是完整 18 格。calculateThrowerAttackRange 不返回成员归属，links 留空。",
+      "unitType": "thrower_civilian",
+      "formationType": "thrower@horizontal",
+      "formationLabel": "投掷者民夫阵·横向环（射程沿中间行向左右各 8 格）",
+      "direction": "right",
+      "directionLabel": "右",
+      "directionDegrees": 90,
+      "unitCells": [
+        {
+          "row": 1,
+          "col": 9
+        },
+        {
+          "row": 1,
+          "col": 10
+        },
+        {
+          "row": 3,
+          "col": 9
+        },
+        {
+          "row": 3,
+          "col": 10
+        }
+      ],
+      "attackCells": [
+        {
+          "row": 2,
+          "col": 1
+        },
+        {
+          "row": 2,
+          "col": 2
+        },
+        {
+          "row": 2,
+          "col": 3
+        },
+        {
+          "row": 2,
+          "col": 4
+        },
+        {
+          "row": 2,
+          "col": 5
+        },
+        {
+          "row": 2,
+          "col": 6
+        },
+        {
+          "row": 2,
+          "col": 7
+        },
+        {
+          "row": 2,
+          "col": 8
+        },
+        {
+          "row": 2,
+          "col": 9
+        },
+        {
+          "row": 2,
+          "col": 10
+        },
+        {
+          "row": 2,
+          "col": 11
+        },
+        {
+          "row": 2,
+          "col": 12
+        },
+        {
+          "row": 2,
+          "col": 13
+        },
+        {
+          "row": 2,
+          "col": 14
+        },
+        {
+          "row": 2,
+          "col": 15
+        },
+        {
+          "row": 2,
+          "col": 16
+        },
+        {
+          "row": 2,
+          "col": 17
+        },
+        {
+          "row": 2,
+          "col": 18
+        }
+      ],
+      "eyeCells": [],
+      "unitCount": 4,
+      "attackCount": 18,
+      "eyeCount": 0,
+      "links": [],
+      "linksText": [],
+      "ascii": [
+        ". . . . . . . . ⚪ ⚪ . . . . . . . .",
+        "* * * * * * * * * * * * * * * * * *",
+        ". . . . . . . . ⚪ ⚪ . . . . . . . ."
+      ],
+      "asciiLayers": {
+        "unit": [
+          ". . . . . . . . ⚪ ⚪ . . . . . . . .",
+          ". . . . . . . . . . . . . . . . . .",
+          ". . . . . . . . ⚪ ⚪ . . . . . . . ."
+        ],
+        "attack": [
+          ". . . . . . . . . . . . . . . . . .",
+          "* * * * * * * * * * * * * * * * * *",
+          ". . . . . . . . . . . . . . . . . ."
+        ],
+        "eye": [
+          ". . . . . . . . . . . . . . . . . .",
+          ". . . . . . . . . . . . . . . . . .",
+          ". . . . . . . . . . . . . . . . . ."
+        ]
+      },
+      "summary": "投掷者民夫阵·横向环（射程沿中间行向左右各 8 格）： thrower_civilian 4 格，适用「投掷者民夫阵·横向环（射程沿中间行向左右各 8 格）」，方向右（90°），攻击范围 18 格"
+    },
+    {
+      "id": "thrower@vertical",
+      "name": "投掷者民夫阵·纵向环（射程沿中间列向上下各 8 格）",
+      "description": "来源：FormationManager.checkThrowerFormations 检出 4 人环阵（2×3 / 3×2，中间一行或一列留空）→ calculateThrowerAttackRange 从中间两个目标格向左右（横向）/上下（纵向）各延伸 8 格，去重后 18 个攻击格。摆法：4 名投掷者民夫位于 (9,9) / (10,9) / (9,11) / (10,11)（缺口格 (9,10) (10,10) 为射程起点）。引擎在网格边界会滚筒回绕，生成时把环阵放在内部 24×24 网格中间，保证读到的是完整 18 格。calculateThrowerAttackRange 不返回成员归属，links 留空。",
+      "unitType": "thrower_civilian",
+      "formationType": "thrower@vertical",
+      "formationLabel": "投掷者民夫阵·纵向环（射程沿中间列向上下各 8 格）",
+      "direction": "down",
+      "directionLabel": "下",
+      "directionDegrees": 180,
+      "unitCells": [
+        {
+          "row": 9,
+          "col": 1
+        },
+        {
+          "row": 9,
+          "col": 3
+        },
+        {
+          "row": 10,
+          "col": 1
+        },
+        {
+          "row": 10,
+          "col": 3
+        }
+      ],
+      "attackCells": [
+        {
+          "row": 1,
+          "col": 2
+        },
+        {
+          "row": 2,
+          "col": 2
+        },
+        {
+          "row": 3,
+          "col": 2
+        },
+        {
+          "row": 4,
+          "col": 2
+        },
+        {
+          "row": 5,
+          "col": 2
+        },
+        {
+          "row": 6,
+          "col": 2
+        },
+        {
+          "row": 7,
+          "col": 2
+        },
+        {
+          "row": 8,
+          "col": 2
+        },
+        {
+          "row": 9,
+          "col": 2
+        },
+        {
+          "row": 10,
+          "col": 2
+        },
+        {
+          "row": 11,
+          "col": 2
+        },
+        {
+          "row": 12,
+          "col": 2
+        },
+        {
+          "row": 13,
+          "col": 2
+        },
+        {
+          "row": 14,
+          "col": 2
+        },
+        {
+          "row": 15,
+          "col": 2
+        },
+        {
+          "row": 16,
+          "col": 2
+        },
+        {
+          "row": 17,
+          "col": 2
+        },
+        {
+          "row": 18,
+          "col": 2
+        }
+      ],
+      "eyeCells": [],
+      "unitCount": 4,
+      "attackCount": 18,
+      "eyeCount": 0,
+      "links": [],
+      "linksText": [],
+      "ascii": [
+        ". * .",
+        ". * .",
+        ". * .",
+        ". * .",
+        ". * .",
+        ". * .",
+        ". * .",
+        ". * .",
+        "⚪ * ⚪",
+        "⚪ * ⚪",
+        ". * .",
+        ". * .",
+        ". * .",
+        ". * .",
+        ". * .",
+        ". * .",
+        ". * .",
+        ". * ."
+      ],
+      "asciiLayers": {
+        "unit": [
+          ". . .",
+          ". . .",
+          ". . .",
+          ". . .",
+          ". . .",
+          ". . .",
+          ". . .",
+          ". . .",
+          "⚪ . ⚪",
+          "⚪ . ⚪",
+          ". . .",
+          ". . .",
+          ". . .",
+          ". . .",
+          ". . .",
+          ". . .",
+          ". . .",
+          ". . ."
+        ],
+        "attack": [
+          ". * .",
+          ". * .",
+          ". * .",
+          ". * .",
+          ". * .",
+          ". * .",
+          ". * .",
+          ". * .",
+          ". * .",
+          ". * .",
+          ". * .",
+          ". * .",
+          ". * .",
+          ". * .",
+          ". * .",
+          ". * .",
+          ". * .",
+          ". * ."
+        ],
+        "eye": [
+          ". . .",
+          ". . .",
+          ". . .",
+          ". . .",
+          ". . .",
+          ". . .",
+          ". . .",
+          ". . .",
+          ". . .",
+          ". . .",
+          ". . .",
+          ". . .",
+          ". . .",
+          ". . .",
+          ". . .",
+          ". . .",
+          ". . .",
+          ". . ."
+        ]
+      },
+      "summary": "投掷者民夫阵·纵向环（射程沿中间列向上下各 8 格）： thrower_civilian 4 格，适用「投掷者民夫阵·纵向环（射程沿中间列向上下各 8 格）」，方向下（180°），攻击范围 18 格"
+    },
+    {
+      "id": "strongman_throw@horizontal",
+      "name": "大力士投掷阵·横向两人夹空格（投掷缺口上/下目标）",
+      "description": "来源：FormationManager.checkStrongmanThrowFormation 检出「同行/同列、隔 1 空格的两名大力士」→ StrongmanManager.checkPushFormation 给出可被投掷（推挤）的目标格。摆法：两名大力士位于 (9,9) / (9,11)，中间空格是投掷缺口，目标格为 (8,10) (10,10)（缺口上/下）。checkPushFormation 只返回「目标格上站着单位」的那几格；示例在候选格临时放玩家2假人把几何读出来（假人不写入 unitCells，读完立即移除）。引擎不返回推挤目标的成员归属，links 留空。",
+      "unitType": "strongman",
+      "formationType": "strongman_throw@horizontal",
+      "formationLabel": "大力士投掷阵·横向两人夹空格（投掷缺口上/下目标）",
+      "direction": "right",
+      "directionLabel": "右",
+      "directionDegrees": 90,
+      "unitCells": [
+        {
+          "row": 2,
+          "col": 1
+        },
+        {
+          "row": 2,
+          "col": 3
+        }
+      ],
+      "attackCells": [
+        {
+          "row": 1,
+          "col": 2
+        },
+        {
+          "row": 3,
+          "col": 2
+        }
+      ],
+      "eyeCells": [
+        {
+          "row": 2,
+          "col": 2
+        }
+      ],
+      "unitCount": 2,
+      "attackCount": 2,
+      "eyeCount": 1,
+      "links": [],
+      "linksText": [],
+      "ascii": [
+        ". * .",
+        "⚪ @ ⚪",
+        ". * ."
+      ],
+      "asciiLayers": {
+        "unit": [
+          ". . .",
+          "⚪ . ⚪",
+          ". . ."
+        ],
+        "attack": [
+          ". * .",
+          ". . .",
+          ". * ."
+        ],
+        "eye": [
+          ". . .",
+          ". @ .",
+          ". . ."
+        ]
+      },
+      "summary": "大力士投掷阵·横向两人夹空格（投掷缺口上/下目标）： strongman 2 格，适用「大力士投掷阵·横向两人夹空格（投掷缺口上/下目标）」，方向右（90°），攻击范围 2 格，阵眼 1 格"
+    },
+    {
+      "id": "strongman_throw@vertical",
+      "name": "大力士投掷阵·纵向两人夹空格（投掷缺口左/右目标）",
+      "description": "来源：FormationManager.checkStrongmanThrowFormation 检出「同行/同列、隔 1 空格的两名大力士」→ StrongmanManager.checkPushFormation 给出可被投掷（推挤）的目标格。摆法：两名大力士位于 (9,9) / (11,9)，中间空格是投掷缺口，目标格为 (10,8) (10,10)（缺口左/右）。checkPushFormation 只返回「目标格上站着单位」的那几格；示例在候选格临时放玩家2假人把几何读出来（假人不写入 unitCells，读完立即移除）。引擎不返回推挤目标的成员归属，links 留空。",
+      "unitType": "strongman",
+      "formationType": "strongman_throw@vertical",
+      "formationLabel": "大力士投掷阵·纵向两人夹空格（投掷缺口左/右目标）",
+      "direction": "down",
+      "directionLabel": "下",
+      "directionDegrees": 180,
+      "unitCells": [
+        {
+          "row": 1,
+          "col": 2
+        },
+        {
+          "row": 3,
+          "col": 2
+        }
+      ],
+      "attackCells": [
+        {
+          "row": 2,
+          "col": 1
+        },
+        {
+          "row": 2,
+          "col": 3
+        }
+      ],
+      "eyeCells": [
+        {
+          "row": 2,
+          "col": 2
+        }
+      ],
+      "unitCount": 2,
+      "attackCount": 2,
+      "eyeCount": 1,
+      "links": [],
+      "linksText": [],
+      "ascii": [
+        ". ⚪ .",
+        "* @ *",
+        ". ⚪ ."
+      ],
+      "asciiLayers": {
+        "unit": [
+          ". ⚪ .",
+          ". . .",
+          ". ⚪ ."
+        ],
+        "attack": [
+          ". . .",
+          "* . *",
+          ". . ."
+        ],
+        "eye": [
+          ". . .",
+          ". @ .",
+          ". . ."
+        ]
+      },
+      "summary": "大力士投掷阵·纵向两人夹空格（投掷缺口左/右目标）： strongman 2 格，适用「大力士投掷阵·纵向两人夹空格（投掷缺口左/右目标）」，方向下（180°），攻击范围 2 格，阵眼 1 格"
+    },
+    {
+      "id": "strongman_diagonal@up-left",
+      "name": "大力士斜向格斗阵·两人对角（各自朝左上前方 2 格）",
+      "description": "来源：StrongmanManager.checkDiagonalFormation（两人斜向相邻即成阵）→ getAttackTargets（每名大力士沿自身 direction 前方 2 格攻击，共 2 个攻击格）。摆法：两名大力士位于 (9,9) / (10,10)，direction=up-left。注意：斜向格斗阵没有「阵型统一朝向」，攻击方向取每名大力士自身的 direction（引擎 getAttackTargets 用的就是 piece.direction）；这里演示两人同向的摆法。getAttackTargets 只返回有敌人的格子，示例用临时假人读出几何（假人不计入 unitCells）。",
+      "unitType": "strongman",
+      "formationType": "strongman_diagonal@up-left",
+      "formationLabel": "大力士斜向格斗阵·两人对角（各自朝左上前方 2 格）",
+      "direction": "up_left",
+      "directionLabel": "左上",
+      "directionDegrees": 315,
+      "unitCells": [
+        {
+          "row": 3,
+          "col": 3
+        },
+        {
+          "row": 4,
+          "col": 4
+        }
+      ],
+      "attackCells": [
+        {
+          "row": 1,
+          "col": 1
+        },
+        {
+          "row": 2,
+          "col": 2
+        }
+      ],
+      "eyeCells": [],
+      "unitCount": 2,
+      "attackCount": 2,
+      "eyeCount": 0,
+      "links": [],
+      "linksText": [],
+      "ascii": [
+        "* . . .",
+        ". * . .",
+        ". . ⚪ .",
+        ". . . ⚪"
+      ],
+      "asciiLayers": {
+        "unit": [
+          ". . . .",
+          ". . . .",
+          ". . ⚪ .",
+          ". . . ⚪"
+        ],
+        "attack": [
+          "* . . .",
+          ". * . .",
+          ". . . .",
+          ". . . ."
+        ],
+        "eye": [
+          ". . . .",
+          ". . . .",
+          ". . . .",
+          ". . . ."
+        ]
+      },
+      "summary": "大力士斜向格斗阵·两人对角（各自朝左上前方 2 格）： strongman 2 格，适用「大力士斜向格斗阵·两人对角（各自朝左上前方 2 格）」，方向左上（315°），攻击范围 2 格"
+    },
+    {
+      "id": "strongman_diagonal@down-right",
+      "name": "大力士斜向格斗阵·两人对角（各自朝右下前方 2 格）",
+      "description": "来源：StrongmanManager.checkDiagonalFormation（两人斜向相邻即成阵）→ getAttackTargets（每名大力士沿自身 direction 前方 2 格攻击，共 2 个攻击格）。摆法：两名大力士位于 (9,9) / (10,10)，direction=down-right。注意：斜向格斗阵没有「阵型统一朝向」，攻击方向取每名大力士自身的 direction（引擎 getAttackTargets 用的就是 piece.direction）；这里演示两人同向的摆法。getAttackTargets 只返回有敌人的格子，示例用临时假人读出几何（假人不计入 unitCells）。",
+      "unitType": "strongman",
+      "formationType": "strongman_diagonal@down-right",
+      "formationLabel": "大力士斜向格斗阵·两人对角（各自朝右下前方 2 格）",
+      "direction": "down_right",
+      "directionLabel": "右下",
+      "directionDegrees": 135,
+      "unitCells": [
+        {
+          "row": 1,
+          "col": 1
+        },
+        {
+          "row": 2,
+          "col": 2
+        }
+      ],
+      "attackCells": [
+        {
+          "row": 3,
+          "col": 3
+        },
+        {
+          "row": 4,
+          "col": 4
+        }
+      ],
+      "eyeCells": [],
+      "unitCount": 2,
+      "attackCount": 2,
+      "eyeCount": 0,
+      "links": [],
+      "linksText": [],
+      "ascii": [
+        "⚪ . . .",
+        ". ⚪ . .",
+        ". . * .",
+        ". . . *"
+      ],
+      "asciiLayers": {
+        "unit": [
+          "⚪ . . .",
+          ". ⚪ . .",
+          ". . . .",
+          ". . . ."
+        ],
+        "attack": [
+          ". . . .",
+          ". . . .",
+          ". . * .",
+          ". . . *"
+        ],
+        "eye": [
+          ". . . .",
+          ". . . .",
+          ". . . .",
+          ". . . ."
+        ]
+      },
+      "summary": "大力士斜向格斗阵·两人对角（各自朝右下前方 2 格）： strongman 2 格，适用「大力士斜向格斗阵·两人对角（各自朝右下前方 2 格）」，方向右下（135°），攻击范围 2 格"
+    },
+    {
+      "id": "snake@archer-4x1",
+      "name": "一字长蛇阵·横向 4 人（引擎检出，无阵型攻击范围）",
+      "description": "来源：FormationManager.checkSnakeFormations → checkHorizontalSnake / checkVerticalSnake（接受 3~5 人）。摆法：4 名弓箭手横向相邻，位于 (9,9) / (9,10) / (9,11) / (9,12)（data/formations.json 只给 3 人偏移，这里演示 4/5 人规模）。引擎只标记 snake_formation，没有阵型专属攻击格，所以本条目**无阵型攻击范围**。",
+      "unitType": "archer",
+      "formationType": "snake@archer-4x1",
+      "formationLabel": "一字长蛇阵·横向 4 人（引擎检出，无阵型攻击范围）",
+      "direction": "right",
+      "directionLabel": "右",
+      "directionDegrees": 90,
+      "unitCells": [
+        {
+          "row": 1,
+          "col": 1
+        },
+        {
+          "row": 1,
+          "col": 2
+        },
+        {
+          "row": 1,
+          "col": 3
+        },
+        {
+          "row": 1,
+          "col": 4
+        }
+      ],
+      "attackCells": [],
+      "eyeCells": [],
+      "unitCount": 4,
+      "attackCount": 0,
+      "eyeCount": 0,
+      "links": [],
+      "linksText": [],
+      "ascii": [
+        "⚪ ⚪ ⚪ ⚪"
+      ],
+      "asciiLayers": {
+        "unit": [
+          "⚪ ⚪ ⚪ ⚪"
+        ],
+        "attack": [
+          ". . . ."
+        ],
+        "eye": [
+          ". . . ."
+        ]
+      },
+      "summary": "一字长蛇阵·横向 4 人（引擎检出，无阵型攻击范围）： archer 4 格，适用「一字长蛇阵·横向 4 人（引擎检出，无阵型攻击范围）」，方向右（90°），攻击范围 0 格"
+    },
+    {
+      "id": "snake@archer-1x5",
+      "name": "一字长蛇阵·纵向 5 人（引擎检出，无阵型攻击范围）",
+      "description": "来源：FormationManager.checkSnakeFormations → checkHorizontalSnake / checkVerticalSnake（接受 3~5 人）。摆法：5 名弓箭手纵向相邻，位于 (9,9) / (10,9) / (11,9) / (12,9) / (13,9)（data/formations.json 只给 3 人偏移，这里演示 4/5 人规模）。引擎只标记 snake_formation，没有阵型专属攻击格，所以本条目**无阵型攻击范围**。",
+      "unitType": "archer",
+      "formationType": "snake@archer-1x5",
+      "formationLabel": "一字长蛇阵·纵向 5 人（引擎检出，无阵型攻击范围）",
+      "direction": "down",
+      "directionLabel": "下",
+      "directionDegrees": 180,
+      "unitCells": [
+        {
+          "row": 1,
+          "col": 1
+        },
+        {
+          "row": 2,
+          "col": 1
+        },
+        {
+          "row": 3,
+          "col": 1
+        },
+        {
+          "row": 4,
+          "col": 1
+        },
+        {
+          "row": 5,
+          "col": 1
+        }
+      ],
+      "attackCells": [],
+      "eyeCells": [],
+      "unitCount": 5,
+      "attackCount": 0,
+      "eyeCount": 0,
+      "links": [],
+      "linksText": [],
+      "ascii": [
+        "⚪",
+        "⚪",
+        "⚪",
+        "⚪",
+        "⚪"
+      ],
+      "asciiLayers": {
+        "unit": [
+          "⚪",
+          "⚪",
+          "⚪",
+          "⚪",
+          "⚪"
+        ],
+        "attack": [
+          ".",
+          ".",
+          ".",
+          ".",
+          "."
+        ],
+        "eye": [
+          ".",
+          ".",
+          ".",
+          ".",
+          "."
+        ]
+      },
+      "summary": "一字长蛇阵·纵向 5 人（引擎检出，无阵型攻击范围）： archer 5 格，适用「一字长蛇阵·纵向 5 人（引擎检出，无阵型攻击范围）」，方向下（180°），攻击范围 0 格"
+    }
+  ],
+  "catalog": {
+    "units": [
+      {
+        "id": "civilian",
+        "label": "民夫"
+      },
+      {
+        "id": "strong_civilian",
+        "label": "健壮民夫"
+      },
+      {
+        "id": "swift_civilian",
+        "label": "迅捷民夫"
+      },
+      {
+        "id": "thrower_civilian",
+        "label": "投掷者民夫"
+      },
+      {
+        "id": "axe_warrior",
+        "label": "战斧兵"
+      },
+      {
+        "id": "armor_destroyer",
+        "label": "破甲锥手"
+      },
+      {
+        "id": "sword_warrior",
+        "label": "剑士"
+      },
+      {
+        "id": "spearman",
+        "label": "长矛兵"
+      },
+      {
+        "id": "strongman",
+        "label": "壮汉"
+      },
+      {
+        "id": "shield_bearer",
+        "label": "盾兵"
+      },
+      {
+        "id": "archer",
+        "label": "弓箭手"
+      },
+      {
+        "id": "crossbowman",
+        "label": "弩手"
+      },
+      {
+        "id": "cavalry",
+        "label": "轻骑兵"
+      },
+      {
+        "id": "knight",
+        "label": "骑士"
+      },
+      {
+        "id": "knight_apprentice",
+        "label": "骑士学徒"
+      },
+      {
+        "id": "mage",
+        "label": "魔法师"
+      },
+      {
+        "id": "healer",
+        "label": "治疗师"
+      },
+      {
+        "id": "ballista",
+        "label": "床弩"
+      },
+      {
+        "id": "elephant_warrior",
+        "label": "象兵"
+      }
+    ],
+    "formations": [
+      {
+        "id": "spearman_wedge@0",
+        "label": "长矛兵楔形阵·攻击向左（阵眼在右）",
+        "unitTypes": [
+          "spearman"
+        ],
+        "direction": "left"
+      },
+      {
+        "id": "spearman_wedge@1",
+        "label": "长矛兵楔形阵·攻击向右（阵眼在左）",
+        "unitTypes": [
+          "spearman"
+        ],
+        "direction": "right"
+      },
+      {
+        "id": "spearman_wedge@2",
+        "label": "长矛兵楔形阵·攻击向下（阵眼在上）",
+        "unitTypes": [
+          "spearman"
+        ],
+        "direction": "down"
+      },
+      {
+        "id": "spearman_wedge@3",
+        "label": "长矛兵楔形阵·攻击向上（阵眼在下）",
+        "unitTypes": [
+          "spearman"
+        ],
+        "direction": "up"
+      },
+      {
+        "id": "shield_wall@0",
+        "label": "盾墙阵·横向三人（无阵型攻击范围）",
+        "unitTypes": [
+          "shield_bearer"
+        ],
+        "direction": "right"
+      },
+      {
+        "id": "shield_wall@1",
+        "label": "盾墙阵·纵向三人（无阵型攻击范围）",
+        "unitTypes": [
+          "shield_bearer"
+        ],
+        "direction": "down"
+      },
+      {
+        "id": "spearman_traditional@0",
+        "label": "长矛兵传统阵·对角两人（无阵型攻击范围）",
+        "unitTypes": [
+          "spearman"
+        ]
+      },
+      {
+        "id": "spearman_traditional@1",
+        "label": "长矛兵传统阵·对角两人（无阵型攻击范围）",
+        "unitTypes": [
+          "spearman"
+        ]
+      },
+      {
+        "id": "sword_traditional@0",
+        "label": "剑兵传统阵·主对角线（左上—右下）（攻击框外两端各 2×2，共 8 格）",
+        "unitTypes": [
+          "sword_warrior"
+        ],
+        "direction": "down_right"
+      },
+      {
+        "id": "sword_traditional@1",
+        "label": "剑兵传统阵·副对角线（右上—左下）（攻击框外两端各 2×2，共 8 格）",
+        "unitTypes": [
+          "sword_warrior"
+        ],
+        "direction": "down_left"
+      },
+      {
+        "id": "knight_charge@0",
+        "label": "骑士矢型冲锋阵·攻击向上（骑士为箭头，2 名学徒为后翼）",
+        "unitTypes": [
+          "knight",
+          "knight_apprentice"
+        ],
+        "direction": "up"
+      },
+      {
+        "id": "knight_charge@1",
+        "label": "骑士矢型冲锋阵·攻击向下（骑士为箭头，2 名学徒为后翼）",
+        "unitTypes": [
+          "knight",
+          "knight_apprentice"
+        ],
+        "direction": "down"
+      },
+      {
+        "id": "archer_snake@0",
+        "label": "弓箭手一字长蛇阵·横向 3 人（无阵型攻击范围）",
+        "unitTypes": [
+          "archer"
+        ],
+        "direction": "right"
+      },
+      {
+        "id": "archer_snake@1",
+        "label": "弓箭手一字长蛇阵·纵向 3 人（无阵型攻击范围）",
+        "unitTypes": [
+          "archer"
+        ],
+        "direction": "down"
+      },
+      {
+        "id": "crossbow_snake@0",
+        "label": "弩手一字长蛇阵·横向 3 人（无阵型攻击范围）",
+        "unitTypes": [
+          "crossbowman"
+        ],
+        "direction": "right"
+      },
+      {
+        "id": "crossbow_snake@1",
+        "label": "弩手一字长蛇阵·纵向 3 人（无阵型攻击范围）",
+        "unitTypes": [
+          "crossbowman"
+        ],
+        "direction": "down"
+      },
+      {
+        "id": "spearman_wedge_diag@up-left",
+        "label": "长矛兵楔形阵·斜向攻击向左上（2×2 缺角，阵眼在左上角）",
+        "unitTypes": [
+          "spearman"
+        ],
+        "direction": "up_left"
+      },
+      {
+        "id": "spearman_wedge_diag@up-right",
+        "label": "长矛兵楔形阵·斜向攻击向右上（2×2 缺角，阵眼在右上角）",
+        "unitTypes": [
+          "spearman"
+        ],
+        "direction": "up_right"
+      },
+      {
+        "id": "spearman_wedge_diag@down-left",
+        "label": "长矛兵楔形阵·斜向攻击向左下（2×2 缺角，阵眼在左下角）",
+        "unitTypes": [
+          "spearman"
+        ],
+        "direction": "down_left"
+      },
+      {
+        "id": "spearman_wedge_diag@down-right",
+        "label": "长矛兵楔形阵·斜向攻击向右下（2×2 缺角，阵眼在右下角）",
+        "unitTypes": [
+          "spearman"
+        ],
+        "direction": "down_right"
+      },
+      {
+        "id": "axe_wedge@up",
+        "label": "战斧兵楔形阵·攻击向上（阵眼在下）",
+        "unitTypes": [
+          "axe_warrior"
+        ],
+        "direction": "up"
+      },
+      {
+        "id": "axe_wedge@down",
+        "label": "战斧兵楔形阵·攻击向下（阵眼在上）",
+        "unitTypes": [
+          "axe_warrior"
+        ],
+        "direction": "down"
+      },
+      {
+        "id": "axe_wedge@left",
+        "label": "战斧兵楔形阵·攻击向左（阵眼在右）",
+        "unitTypes": [
+          "axe_warrior"
+        ],
+        "direction": "left"
+      },
+      {
+        "id": "axe_wedge@right",
+        "label": "战斧兵楔形阵·攻击向右（阵眼在左）",
+        "unitTypes": [
+          "axe_warrior"
+        ],
+        "direction": "right"
+      },
+      {
+        "id": "strong_civilian_wedge@up",
+        "label": "健壮民夫楔形阵·攻击向上（阵眼在下，攻击框覆盖阵眼+缺口）",
+        "unitTypes": [
+          "strong_civilian"
+        ],
+        "direction": "up"
+      },
+      {
+        "id": "strong_civilian_wedge@down",
+        "label": "健壮民夫楔形阵·攻击向下（阵眼在上，攻击框覆盖阵眼+缺口）",
+        "unitTypes": [
+          "strong_civilian"
+        ],
+        "direction": "down"
+      },
+      {
+        "id": "strong_civilian_wedge@left",
+        "label": "健壮民夫楔形阵·攻击向左（阵眼在右，攻击框覆盖阵眼+缺口）",
+        "unitTypes": [
+          "strong_civilian"
+        ],
+        "direction": "left"
+      },
+      {
+        "id": "strong_civilian_wedge@right",
+        "label": "健壮民夫楔形阵·攻击向右（阵眼在左，攻击框覆盖阵眼+缺口）",
+        "unitTypes": [
+          "strong_civilian"
+        ],
+        "direction": "right"
+      },
+      {
+        "id": "civilian_traditional@diag",
+        "label": "民夫传统阵·2×2 对角（攻击另外两个空位）",
+        "unitTypes": [
+          "civilian"
+        ]
+      },
+      {
+        "id": "swift_civilian_traditional@diag",
+        "label": "迅捷民夫传统阵·2×2 对角（攻击另外两个空位）",
+        "unitTypes": [
+          "swift_civilian"
+        ]
+      },
+      {
+        "id": "strong_civilian_traditional@diag",
+        "label": "健壮民夫传统阵·2×2 对角（攻击另外两个空位）",
+        "unitTypes": [
+          "strong_civilian"
+        ]
+      },
+      {
+        "id": "knight_charge_dir@left",
+        "label": "骑士矢型冲锋阵·攻击向左（引擎构造：阵眼+骑士尖端+两学徒后翼）",
+        "unitTypes": [
+          "knight",
+          "knight_apprentice"
+        ],
+        "direction": "left"
+      },
+      {
+        "id": "knight_charge_dir@right",
+        "label": "骑士矢型冲锋阵·攻击向右（引擎构造：阵眼+骑士尖端+两学徒后翼）",
+        "unitTypes": [
+          "knight",
+          "knight_apprentice"
+        ],
+        "direction": "right"
+      },
+      {
+        "id": "thrower@horizontal",
+        "label": "投掷者民夫阵·横向环（射程沿中间行向左右各 8 格）",
+        "unitTypes": [
+          "thrower_civilian"
+        ],
+        "direction": "right"
+      },
+      {
+        "id": "thrower@vertical",
+        "label": "投掷者民夫阵·纵向环（射程沿中间列向上下各 8 格）",
+        "unitTypes": [
+          "thrower_civilian"
+        ],
+        "direction": "down"
+      },
+      {
+        "id": "strongman_throw@horizontal",
+        "label": "大力士投掷阵·横向两人夹空格（投掷缺口上/下目标）",
+        "unitTypes": [
+          "strongman"
+        ],
+        "direction": "right"
+      },
+      {
+        "id": "strongman_throw@vertical",
+        "label": "大力士投掷阵·纵向两人夹空格（投掷缺口左/右目标）",
+        "unitTypes": [
+          "strongman"
+        ],
+        "direction": "down"
+      },
+      {
+        "id": "strongman_diagonal@up-left",
+        "label": "大力士斜向格斗阵·两人对角（各自朝左上前方 2 格）",
+        "unitTypes": [
+          "strongman"
+        ],
+        "direction": "up_left"
+      },
+      {
+        "id": "strongman_diagonal@down-right",
+        "label": "大力士斜向格斗阵·两人对角（各自朝右下前方 2 格）",
+        "unitTypes": [
+          "strongman"
+        ],
+        "direction": "down_right"
+      },
+      {
+        "id": "snake@archer-4x1",
+        "label": "一字长蛇阵·横向 4 人（引擎检出，无阵型攻击范围）",
+        "unitTypes": [
+          "archer"
+        ],
+        "direction": "right"
+      },
+      {
+        "id": "snake@archer-1x5",
+        "label": "一字长蛇阵·纵向 5 人（引擎检出，无阵型攻击范围）",
+        "unitTypes": [
+          "archer"
+        ],
+        "direction": "down"
+      }
+    ]
+  }
+}
