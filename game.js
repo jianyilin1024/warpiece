@@ -146,61 +146,104 @@ class WarPieceGame {
             }
 
             this.pendingMapData = null;
-            
-            if (loadFromFile) {
-                this.updateLoadingProgress('正在加载存档...', 85);
-                const saveDataJson = sessionStorage.getItem('load_save_data');
-                if (saveDataJson) {
-                    try {
-                        const saveData = this._decodeSaveData(saveDataJson);
-                        if (!saveData) throw new Error('存档格式无法识别（既不是紧凑存档也不是展开存档）');
-                        this.saveManager.applySaveData(saveData);
+
+            // ── 本机刷新自动续玩（2026-12-20）────────────────────────────────────
+            // 仅当本次导航是 reload、且没有“新的待读存档/地图数据”时，才恢复上一局自动快照。
+            // 正常从开始页点“开始新游戏/读取存档/读取地图”属于 navigate，不会误恢复旧局。
+            let autoResumeConsumed = false;
+            try {
+                const hasFreshSaveData = !!loadFromFile && !!sessionStorage.getItem('load_save_data');
+                const hasFreshMapData = !!loadMapFromFile && !!sessionStorage.getItem('load_map_data');
+                const auto = (!isOnline && !hasFreshSaveData && !hasFreshMapData && window.LocalAutoResume) ? window.LocalAutoResume : null;
+                if (auto && typeof auto.isReloadNavigation === 'function' && auto.isReloadNavigation()) {
+                    const autoCompact = auto.readCompact();
+                    if (autoCompact) {
+                        const autoSaveData = this._decodeSaveData(autoCompact);
+                        if (!autoSaveData) throw new Error('自动续玩快照格式无效');
+                        this.saveManager.applySaveData(autoSaveData);
                         this.loadedFromSave = true;
-                        sessionStorage.removeItem('load_save_data');
+                        this.resumedFromAutoResume = true;
                         this.skipModeSelection = true;
-                    } catch (e) {
-                        console.error('加载存档失败:', e);
-                        this.lastLoadError = e.message;
-                        this._failSaveLoad(e && e.message ? e.message : '读取存档失败');
-                        return;
+                        autoResumeConsumed = true;
+                        // 清理 ?loadFromFile=true 等一次性查询串：自动续玩已接管，后续刷新无需依赖一次性 session 数据
+                        try {
+                            if (window.history && typeof window.history.replaceState === 'function' && window.location.search) {
+                                window.history.replaceState({}, '', window.location.pathname);
+                            }
+                        } catch (_) { /* ignore */ }
+                        console.log('[AutoResume] 已从本机刷新快照恢复：', {
+                            round: this.turnManager ? this.turnManager.roundNumber : null,
+                            current: this.playerManager ? this.playerManager.currentPlayerId : null,
+                            mode: this.gameMode, gameModeType: this.gameModeType,
+                            width: this.gridSizeX, height: this.gridSizeY
+                        });
                     }
-                } else {
-                    console.warn('找不到存档数据');
-                    this.lastLoadError = '没有找到存档数据';
-                    this._failSaveLoad('没有找到待读取的存档数据（链接或缓存已失效），请重新选择存档');
-                    return;
                 }
-            } else if (loadMapFromFile) {
-                this.updateLoadingProgress('正在加载地图...', 85);
-                const mapDataJson = sessionStorage.getItem('load_map_data');
-                const mapMode = sessionStorage.getItem('load_map_mode');
-                if (mapDataJson) {
-                    try {
-                        const format = SaveCodec.detectFormat(mapDataJson);
-                        const mapData = SaveCodec.decode(mapDataJson, format);
-                        this.gridSizeX = mapData.width;
-                        this.gridSizeY = mapData.height;
-                        this.gridManager.setGridData(mapData.cells);
-                        this.pendingMapData = mapData;
-                        sessionStorage.removeItem('load_map_data');
-                        sessionStorage.removeItem('load_map_mode');
-                        
-                        if (mapMode === 'standard' || mapMode === 'deployment') {
-                            this.gameMode = mapMode;
-                            this.skipModeSelection = true;
-                        }
-                        if (mapData.units && mapData.units.length > 0) {
-                            this.gameMode = 'deployment';
-                            this.skipModeSelection = true;
-                        }
-                    } catch (e) {
-                        console.error('加载地图失败:', e);
-                    }
-                } else {
-                    console.warn('找不到地图数据');
-                }
+            } catch (autoErr) {
+                console.warn('[AutoResume] 自动续玩恢复失败，已清除快照并继续正常流程：', autoErr && autoErr.message);
+                autoResumeConsumed = false;
+                this.loadedFromSave = false;
+                this.resumedFromAutoResume = false;
+                this.skipModeSelection = false;
+                try { if (window.LocalAutoResume) window.LocalAutoResume.clear(); } catch (_) { /* ignore */ }
             }
 
+            if (!autoResumeConsumed) {
+                if (loadFromFile) {
+                    this.updateLoadingProgress('正在加载存档...', 85);
+                    const saveDataJson = sessionStorage.getItem('load_save_data');
+                    if (saveDataJson) {
+                        try {
+                            const saveData = this._decodeSaveData(saveDataJson);
+                            if (!saveData) throw new Error('存档格式无法识别（既不是紧凑存档也不是展开存档）');
+                            this.saveManager.applySaveData(saveData);
+                            this.loadedFromSave = true;
+                            sessionStorage.removeItem('load_save_data');
+                            this.skipModeSelection = true;
+                        } catch (e) {
+                            console.error('加载存档失败:', e);
+                            this.lastLoadError = e.message;
+                            this._failSaveLoad(e && e.message ? e.message : '读取存档失败');
+                            return;
+                        }
+                    } else {
+                        console.warn('找不到存档数据');
+                        this.lastLoadError = '没有找到存档数据';
+                        this._failSaveLoad('没有找到待读取的存档数据（链接或缓存已失效），请重新选择存档');
+                        return;
+                    }
+                } else if (loadMapFromFile) {
+                    this.updateLoadingProgress('正在加载地图...', 85);
+                    const mapDataJson = sessionStorage.getItem('load_map_data');
+                    const mapMode = sessionStorage.getItem('load_map_mode');
+                    if (mapDataJson) {
+                        try {
+                            const format = SaveCodec.detectFormat(mapDataJson);
+                            const mapData = SaveCodec.decode(mapDataJson, format);
+                            this.gridSizeX = mapData.width;
+                            this.gridSizeY = mapData.height;
+                            this.gridManager.setGridData(mapData.cells);
+                            this.pendingMapData = mapData;
+                            sessionStorage.removeItem('load_map_data');
+                            sessionStorage.removeItem('load_map_mode');
+                        
+                            if (mapMode === 'standard' || mapMode === 'deployment') {
+                                this.gameMode = mapMode;
+                                this.skipModeSelection = true;
+                            }
+                            if (mapData.units && mapData.units.length > 0) {
+                                this.gameMode = 'deployment';
+                                this.skipModeSelection = true;
+                            }
+                        } catch (e) {
+                            console.error('加载地图失败:', e);
+                        }
+                    } else {
+                        console.warn('找不到地图数据');
+                    }
+                }
+
+            }
             const isOnlineMode = isOnline;
             if (isOnlineMode) {
                 this.isOnlineMode = true;
@@ -284,6 +327,7 @@ class WarPieceGame {
     _failSaveLoad(message) {
         const msg = String(message || '读取存档失败');
         this.lastLoadError = msg;
+        try { if (typeof window !== 'undefined' && window.LocalAutoResume && window.LocalAutoResume.clear) window.LocalAutoResume.clear(); } catch (_) { /* ignore */ }
         try { sessionStorage.removeItem('load_save_data'); } catch (_) { /* ignore */ }
         try { sessionStorage.setItem('save_load_error', msg); } catch (_) { /* ignore */ }
         try {
@@ -324,6 +368,25 @@ class WarPieceGame {
         
         if (modeScreen) modeScreen.style.display = 'none';
         if (gameArea) gameArea.style.display = 'flex';
+
+        // 随机地图（未读取存档/地图）：读取模式选择页上的长宽 + 可拖拽地形权重
+        let randomOpts = null;
+        try {
+            if (window.RandomMapOptions && typeof window.RandomMapOptions.get === 'function') {
+                randomOpts = window.RandomMapOptions.get();
+            }
+        } catch (e) { console.warn('读取随机地图设置失败，使用默认地形:', e && e.message); }
+        if (randomOpts && randomOpts.width && randomOpts.height) {
+            this.randomMapOptions = randomOpts;
+            this.gridSizeX = Number(randomOpts.width) || this.gridSizeX;
+            this.gridSizeY = Number(randomOpts.height) || this.gridSizeY;
+        } else {
+            this.randomMapOptions = null;
+        }
+        // 明确开始新随机对局：清掉上一局的刷新恢复快照（之后由本局自动保存覆盖）
+        try {
+            if (window.LocalAutoResume && typeof window.LocalAutoResume.clear === 'function') window.LocalAutoResume.clear();
+        } catch (_) { /* ignore */ }
         
         this.initializeGame(false);
     }
@@ -387,6 +450,20 @@ class WarPieceGame {
                 try { this.applyAuthoritySnapshot(pending); } catch (e) { console.error('[Online] 补应用首帧权威快照失败:', e); }
             }, 0);
         }
+
+        // 设置面板：应用显示偏好 / 新局迷雾偏好（读档保留存档迷雾），并同步控件状态
+        try {
+            if (typeof window !== 'undefined' && window.UISettings && typeof window.UISettings.onGameReady === 'function') {
+                window.UISettings.onGameReady(this);
+            }
+        } catch (e) { console.warn('[UI Settings] 初始化同步失败:', e && e.message); }
+        // 本机热座/人机：挂载刷新自动续玩（在线由服务器断线续玩处理，不参与）
+        try {
+            if (!this.isOnlineMode && !this.isServerMode && typeof window !== 'undefined' &&
+                window.LocalAutoResume && typeof window.LocalAutoResume.attach === 'function') {
+                window.LocalAutoResume.attach(this);
+            }
+        } catch (e) { console.warn('[AutoResume] 挂载失败:', e && e.message); }
     }
     
     isPositionInBase(row, col, player) {
@@ -1546,6 +1623,7 @@ class WarPieceGame {
 
     handleRemoteGameOver(winner) {
         this._onlineLeaving = true;
+        try { if (typeof window !== 'undefined' && window.LocalAutoResume && window.LocalAutoResume.clear) window.LocalAutoResume.clear(); } catch (_) { /* ignore */ }
         try {
             const acct = (typeof window !== 'undefined' && window.AccountSession) || (typeof AccountSession !== 'undefined' ? AccountSession : null);
             const cur = this._currentResume;
@@ -1575,6 +1653,8 @@ class WarPieceGame {
             clearTimeout(this._endGameReturnTimer);
             this._endGameReturnTimer = null;
         }
+        // 对局已结束：清掉本机刷新自动续玩快照，刷新不会把已结束的对局重新开起来
+        try { if (typeof window !== 'undefined' && window.LocalAutoResume && window.LocalAutoResume.clear) window.LocalAutoResume.clear(); } catch (_) { /* ignore */ }
         this.gameActive = false;
         const rounds = this.turnManager ? this.turnManager.roundNumber : 1;
 

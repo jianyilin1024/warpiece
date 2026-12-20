@@ -301,6 +301,7 @@ class SaveCodec {
         st: 'statuses', oc: 'occupiedCells', id: 'isDead',
         fm: 'formations',
         tfs: 'turnStartFormationStatus', tfm: 'turnStartFormations',
+        al: 'autoAttackRangeLock',
         cm: 'cavalryMode',
         bm: 'ballistaHasMovedThisTurn', ba: 'ballistaHasAttackedThisTurn',
         bf: 'ballistaAnimationFrame', bc: 'ballistaAttackCooldown',
@@ -354,6 +355,7 @@ class SaveCodec {
             ? Array.from(piece.turnStartFormations.entries())
             : (Array.isArray(piece.turnStartFormations) ? piece.turnStartFormations : []);
         if (turnStartFormations.length > 0) d[pk.tfm] = turnStartFormations;
+        if (piece.autoAttackRangeLock) d[pk.al] = piece.autoAttackRangeLock;
         if (piece.proficiency) d[pk.pf] = piece.proficiency;
         if (piece.armor) d[pk.ar] = { v: piece.armor.value, d: piece.armor.durability, md: piece.maxArmorDurability != null ? piece.maxArmorDurability : piece.armor.durability };
         if (piece.tempHealth) d[pk.th] = piece.tempHealth;
@@ -441,6 +443,7 @@ class SaveCodec {
         if (d[lk.fs] !== undefined) piece.formationStatus = d[lk.fs];
         if (d[lk.tfs] !== undefined) piece.turnStartFormationStatus = d[lk.tfs];
         if (d[lk.tfm] !== undefined) piece.turnStartFormations = new Map(d[lk.tfm]);
+        if (d[lk.al] !== undefined) piece.autoAttackRangeLock = JSON.parse(JSON.stringify(d[lk.al]));
         if (d[lk.pf] !== undefined) piece.proficiency = d[lk.pf];
         if (d[lk.ar] !== undefined) {
             piece.armor = { value: d[lk.ar].v, durability: d[lk.ar].d };

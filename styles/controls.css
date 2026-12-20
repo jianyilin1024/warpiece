@@ -110,6 +110,12 @@
     border-color: var(--accent-gold);
 }
 
+/* F1 九宫格中心不是移动键：保留 3×3 布局但隐藏占位键帽（S 的用途见下方说明） */
+.controls-content .key.key-blank {
+    visibility: hidden;
+    pointer-events: none;
+}
+
 .close-hint {
     text-align: center;
     color: var(--accent-gold);

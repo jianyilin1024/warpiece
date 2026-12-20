@@ -1,15 +1,19 @@
 /**
- * TerrainGenerator — 主游戏/地图编辑器共用的噪声地形生成器。
+ * TerrainGenerator — 主游戏/地图编辑器共用的噪声地形生成器（2026-12-20 权重版）。
  *
  * 依赖 utils/FastNoiseLite.js（MIT，已 vendored）。
  * 输出与旧生成器兼容的 terrainMap/riverMap/riverDepth。
  *
  * 设计：
- *  - OpenSimplex2 fBm 作为基础海拔
- *  - domain warp 让海岸线/山谷更自然
- *  - Ridged 噪声作为山脊掩码
- *  - 基地半径内强制平原，双方基地之间保证可步行连通
- *  - 不再生成“随机圆形湖泊”；水域来自连续高度场
+ *  - OpenSimplex2 fBm 作为基础海拔，domain warp 让海岸线/山谷更自然；
+ *  - Ridged 噪声作为山脊掩码；
+ *  - **按权重控制目标占比**（水体 / 平原 / 高原 / 山地），用分位数分配保证“拖多水体就真的更多水”；
+ *  - 高度数字不再默认大量堆在高平原（plains:1/2）；默认权重对齐「经典山地1」：
+ *    以平原为主（约 8 成），约 8% 水体、9% 山地、少量低地/高原；
+ *  - “均匀型”权重（uniform）控制地形分布：越高越用高频/分散的图案，避免大片扎堆；
+ *  - 基地半径内强制平原，双方基地之间保证可步行连通。
+ *
+ * 注意：旧版调用 T.generate(seed, w, h, { basePositions }) 完全兼容；不传 weights 时使用 DEFAULT_WEIGHTS。
  */
 const TerrainGenerator = {
     colors: {
@@ -17,6 +21,44 @@ const TerrainGenerator = {
         plains: { '-1': '#1F5A2E', '0': '#3F8F3F', '1': '#8FB43A', '2': '#C89B45' },
         mountain: { '1': '#7A7A7A', '2': '#555555', '3': '#333333' }
     },
+
+    /** 四项地形权重（0~100；生成时按总和归一为占比；默认值和「经典山地1」的分布对齐） */
+    WEIGHT_KEYS: ['water', 'plains', 'highlands', 'mountains'],
+    DEFAULT_WEIGHTS: Object.freeze({ water: 8, plains: 82, highlands: 1, mountains: 9, uniform: 35 }),
+
+    /** 可拖拽权重预设（UI 与测试共用；所有预设四项合计 100） */
+    PRESETS: Object.freeze({
+        classic: {
+            label: '经典山地（默认）',
+            weights: { water: 8, plains: 82, highlands: 1, mountains: 9, uniform: 35 }
+        },
+        water: {
+            label: '多水体',
+            weights: { water: 32, plains: 44, highlands: 4, mountains: 20, uniform: 38 }
+        },
+        plains: {
+            label: '多平原',
+            weights: { water: 3, plains: 89, highlands: 5, mountains: 3, uniform: 30 }
+        },
+        highlands: {
+            label: '多高原',
+            weights: { water: 5, plains: 36, highlands: 35, mountains: 24, uniform: 38 }
+        },
+        mountains: {
+            label: '多山地',
+            weights: { water: 6, plains: 32, highlands: 8, mountains: 54, uniform: 35 }
+        },
+        uniform: {
+            label: '均匀型',
+            weights: { water: 12, plains: 54, highlands: 19, mountains: 15, uniform: 100 }
+        }
+    }),
+
+    /** 地图尺寸可选项（随机地图面板/测试共用；也允许 16~96 的自定义尺寸） */
+    SIZE_LIMITS: Object.freeze({
+        minWidth: 32, maxWidth: 72, minHeight: 20, maxHeight: 48,
+        defaultWidth: 50, defaultHeight: 30
+    }),
 
     cell(terrain, height) {
         return { terrain, height };
@@ -40,15 +82,101 @@ const TerrainGenerator = {
         return n;
     },
 
+    /** 读取/合并/限制权重；未知/非数值字段回退默认值。 */
+    resolveWeights(weights) {
+        const src = (weights && typeof weights === 'object') ? weights : {};
+        const out = {};
+        for (const key of this.WEIGHT_KEYS) {
+            const v = Number(src[key]);
+            out[key] = Number.isFinite(v) ? Math.max(0, Math.min(100, v)) : this.DEFAULT_WEIGHTS[key];
+        }
+        const u = Number(src.uniform);
+        out.uniform = Number.isFinite(u) ? Math.max(0, Math.min(100, u)) : this.DEFAULT_WEIGHTS.uniform;
+        if (out.water + out.plains + out.highlands + out.mountains <= 0) {
+            for (const key of this.WEIGHT_KEYS) out[key] = this.DEFAULT_WEIGHTS[key];
+        }
+        return out;
+    },
+
+    /** 取预设权重副本（未知名称回退 classic）。 */
+    getPresetWeights(name) {
+        const preset = this.PRESETS[name] || this.PRESETS.classic;
+        return Object.assign({}, preset.weights);
+    },
+
+    /**
+     * 把原始权重变为安全的目标占比：
+     *  - 水体 ≤ 36%，山地 ≤ 45%，高原 ≤ 40%，平原至少 12%（避免全水/全山无法游玩；
+     *    超出部分回补给平原或按比例压缩）；
+     *  - 低地算在平原内部（约占平原的 5%，上限 4.5%）；
+     *  - 四项占比之和恒为 1。
+     */
+    targetShares(weights) {
+        const w = this.resolveWeights(weights);
+        const sum = w.water + w.plains + w.highlands + w.mountains || 1;
+        let water = w.water / sum;
+        let highlands = w.highlands / sum;
+        let mountains = w.mountains / sum;
+        let plains = w.plains / sum;
+
+        // 上限 + 把超出部分先补给平原
+        const cap = (v, mx) => {
+            if (v > mx) { plains += v - mx; return mx; }
+            return v;
+        };
+        water = cap(water, 0.36);
+        mountains = cap(mountains, 0.45);
+        highlands = cap(highlands, 0.40);
+
+        // 平原至少 12%：不足时按比例压缩三类非平原
+        const minPlains = 0.12;
+        if (plains < minPlains) {
+            const over = plains; // 当前平原
+            const need = minPlains - over;
+            const rest = water + highlands + mountains;
+            if (rest > 0) {
+                const scale = Math.max(0, (rest - need) / rest);
+                water *= scale;
+                highlands *= scale;
+                mountains *= scale;
+            }
+            plains = Math.max(minPlains, 1 - water - highlands - mountains);
+        }
+        // 浮点归一，剩余误差给平原
+        const total = water + highlands + mountains + plains;
+        water /= total; highlands /= total; mountains /= total;
+        plains = Math.max(0, 1 - water - highlands - mountains);
+
+        // 「均匀型」权重 > 40 时，除了提高高频分散度，还逐步把地形构成拉向“均衡构成”：
+        // 水 12% / 平原 54% / 高原 19% / 山地 15%。默认 35 不受影响，保持经典山地1的分布。
+        const uniformBlend = Math.max(0, Math.min(1, (w.uniform - 40) / 60)) * 0.75;
+        if (uniformBlend > 0) {
+            const target = { water: 0.12, plains: 0.54, highlands: 0.19, mountains: 0.15 };
+            water = water * (1 - uniformBlend) + target.water * uniformBlend;
+            highlands = highlands * (1 - uniformBlend) + target.highlands * uniformBlend;
+            mountains = mountains * (1 - uniformBlend) + target.mountains * uniformBlend;
+            plains = Math.max(0.12, 1 - water - highlands - mountains);
+        }
+        const lowlandShare = Math.min(0.045, Math.max(0.008, plains * 0.05));
+        return { water, plains, highlands, mountains, lowlands: lowlandShare, uniform: w.uniform / 100 };
+    },
+
     generate(seed, width, height, options = {}) {
         seed = Number.isFinite(Number(seed)) ? Number(seed) : Math.floor(Math.random() * 1000000);
+        width = Math.max(16, Math.floor(Number(width) || 50));
+        height = Math.max(16, Math.floor(Number(height) || 30));
+        const weights = this.resolveWeights(options.weights || options);
+        const shares = this.targetShares(weights);
+
         const base = this.makeNoise(seed, 0.045, 5, false);
         const warp = this.makeNoise(seed + 101, 0.025, 3, false);
         const ridge = this.makeNoise(seed + 202, 0.04, 4, true);
-        const terrainMap = [];
+        // 均匀型（uniform）混入的高频细颗粒噪声：越高越分散，越低越保留大片自然带
+        const grain = this.makeNoise(seed + 303, 0.16, 3, false);
 
+        const N = width * height;
+        const cells = new Array(N);
         for (let y = 0; y < height; y++) {
-            const row = [];
             for (let x = 0; x < width; x++) {
                 const wx = x + warp.GetNoise(x, y) * 4.5;
                 const wy = y + warp.GetNoise(x + 1000, y + 1000) * 4.5;
@@ -57,21 +185,66 @@ const TerrainGenerator = {
                 const ny = (y / Math.max(1, height - 1)) * 2 - 1;
                 const edge = Math.max(Math.abs(nx), Math.abs(ny));
                 const falloff = 1 - 0.42 * this.smoothstep(0.72, 1.0, edge);
-                const h = this.clamp01(raw * falloff);
-                const ridgeRaw = ridge.GetNoise(x, y);
-
-                let cell;
-                if (h < 0.24) cell = this.cell('water', -2);
-                else if (h < 0.31) cell = this.cell('water', -1);
-                else if (ridgeRaw > 0.38) {
-                    const t = (ridgeRaw - 0.38) / 0.62;
-                    cell = this.cell('mountain', t > 0.62 ? 3 : t > 0.28 ? 2 : 1);
-                } else if (h > 0.62) cell = this.cell('plains', 2);
-                else if (h > 0.49) cell = this.cell('plains', 1);
-                else if (h > 0.37) cell = this.cell('plains', 0);
-                else cell = this.cell('plains', -1);
-                row.push(cell);
+                const hRaw = this.clamp01(raw * falloff);
+                const ridgeNorm = this.clamp01((ridge.GetNoise(x, y) + 1) / 2);
+                const grainNorm = this.clamp01((grain.GetNoise(x, y) + 1) / 2);
+                const mix = 0.62 * shares.uniform;
+                const hScore = this.clamp01(hRaw * (1 - mix) + grainNorm * mix);
+                const mBase = ridgeNorm * 0.58 + hRaw * 0.42;
+                const mScore = this.clamp01(mBase * (1 - mix * 0.72) + grainNorm * mix * 0.72);
+                cells[y * width + x] = { i: y * width + x, x, y, h: hScore, m: mScore };
             }
+        }
+
+        const hAsc = cells.slice().sort((a, b) => a.h - b.h || a.i - b.i);
+        const mAsc = cells.slice().sort((a, b) => b.m - a.m || a.i - b.i);
+        const out = new Array(N).fill(null);
+
+        // 1) 水体：最低海拔的一段；深水/浅水按内部顺序分（约 42% 深水）
+        const waterCount = Math.round(N * shares.water);
+        for (let k = 0; k < waterCount; k++) {
+            const s = hAsc[k];
+            out[s.i] = this.cell('water', k < Math.round(waterCount * 0.42) ? -2 : -1);
+        }
+
+        // 2) 山地：山脊得分最高的一段（排除已分配水体）；高/中山/低山按内部顺序约 14%/24%/62%
+        const mountainCount = Math.round(N * shares.mountains);
+        let mc = 0;
+        for (let k = 0; k < mAsc.length && mc < mountainCount; k++) {
+            const s = mAsc[k];
+            if (out[s.i]) continue;
+            const frac = mc / Math.max(1, mountainCount);
+            out[s.i] = this.cell('mountain', frac < 0.14 ? 3 : (frac < 0.38 ? 2 : 1));
+            mc++;
+        }
+
+        // 3) 高原（高地 height=1 / 丘陵 height=2）：剩余陆地中海拔最高的一段；其中约 30% 为丘陵
+        const highlandCount = Math.round(N * shares.highlands);
+        let hc = 0;
+        for (let k = hAsc.length - 1; k >= 0 && hc < highlandCount; k--) {
+            const s = hAsc[k];
+            if (out[s.i]) continue;
+            out[s.i] = this.cell('plains', hc < Math.round(highlandCount * 0.3) ? 2 : 1);
+            hc++;
+        }
+
+        // 4) 低地：剩余陆地中海拔最低的一段（占平原内部的 lowlands 比例）
+        const lowlandCount = Math.round(N * shares.lowlands);
+        let lc = 0;
+        for (let k = 0; k < hAsc.length && lc < lowlandCount; k++) {
+            const s = hAsc[k];
+            if (out[s.i]) continue;
+            out[s.i] = this.cell('plains', -1);
+            lc++;
+        }
+
+        // 5) 剩余全部为平原（height=0）——默认权重下这是绝对主体（约 7~8 成）
+        for (let i = 0; i < N; i++) if (!out[i]) out[i] = this.cell('plains', 0);
+
+        const terrainMap = [];
+        for (let y = 0; y < height; y++) {
+            const row = [];
+            for (let x = 0; x < width; x++) row.push(out[y * width + x]);
             terrainMap.push(row);
         }
 
@@ -81,10 +254,34 @@ const TerrainGenerator = {
 
         const riverMap = Array.from({ length: height }, () => new Array(width).fill(false));
         const riverDepth = Array.from({ length: height }, () => new Array(width).fill(0));
-        return { seed, terrainMap, riverMap, riverDepth };
+        return { seed, terrainMap, riverMap, riverDepth, weights, shares };
     },
 
-    /** 去掉单格水/山，避免 50×30 低分辨率下的“胡椒点” */
+    /** 统计一张地形图的高度分布（测试/预览工具用；返回计数与百分比） */
+    analyze(terrainMap) {
+        const counts = {};
+        let total = 0;
+        for (const row of terrainMap || []) {
+            for (const c of row || []) {
+                if (!c) continue;
+                const key = `${c.terrain}:${c.height}`;
+                counts[key] = (counts[key] || 0) + 1;
+                total++;
+            }
+        }
+        const percents = {};
+        for (const k of Object.keys(counts)) percents[k] = total ? counts[k] * 100 / total : 0;
+        const highPlains = (counts['plains:1'] || 0) + (counts['plains:2'] || 0);
+        return {
+            counts, percents, total,
+            highPlainsPct: total ? highPlains * 100 / total : 0,
+            plains0Pct: total ? (counts['plains:0'] || 0) * 100 / total : 0,
+            waterPct: total ? ((counts['water:-2'] || 0) + (counts['water:-1'] || 0)) * 100 / total : 0,
+            mountainPct: total ? ((counts['mountain:1'] || 0) + (counts['mountain:2'] || 0) + (counts['mountain:3'] || 0)) * 100 / total : 0
+        };
+    },
+
+    /** 去掉孤立单格水/山，避免低分辨率下的“胡椒点”；只处理四面无同类邻格的单格。 */
     removeSpeckles(terrainMap, width, height) {
         const copy = terrainMap.map(row => row.map(c => ({ ...c })));
         const at = (r, c) => (r >= 0 && r < height && c >= 0 && c < width) ? terrainMap[r][c] : null;
@@ -94,10 +291,10 @@ const TerrainGenerator = {
                 const n = [at(y - 1, x), at(y + 1, x), at(y, x - 1), at(y, x + 1)].filter(Boolean);
                 if (c.terrain === 'mountain') {
                     const same = n.filter(v => v.terrain === 'mountain').length;
-                    if (same < 2) copy[y][x] = this.cell('plains', 1);
+                    if (same < 1) copy[y][x] = this.cell('plains', 0);
                 } else if (c.terrain === 'water') {
                     const same = n.filter(v => v.terrain === 'water').length;
-                    if (same < 2) copy[y][x] = this.cell('plains', 0);
+                    if (same < 1) copy[y][x] = this.cell('plains', 0);
                 }
             }
         }

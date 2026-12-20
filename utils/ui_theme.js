@@ -5,7 +5,7 @@
  * - 选择来源：URL 参数 ?ui=<id>  >  localStorage['wp.uiTheme']  >  parchment（默认 A 羊皮纸战争室）
  * - 切回旧界面：?ui=current 或切到「当前」
  * - A 主题额外挂载动态氛围（余烬粒子 / 烛光 / 视差 / 数值跳动 / 回合脉冲），见 mountAmbient()
- * - 切换：左下角小药丸 / Alt+T 循环 / window.UITheme.set(id)
+ * - 切换：设置面板里的主题选项 / Alt+T 循环 / window.UITheme.set(id)（旧左下角主题药丸已由设置按钮取代）
  * - 必须在 <head> 里引入，早于页面样式生效，避免首屏闪烁
  */
 (function () {
@@ -152,50 +152,23 @@
         return found.id;
     }
 
+    /** 同步设置面板里的主题按钮（旧左下角主题切换器已由设置按钮取代，2026-12-20）。 */
     function render() {
-        var el = document.getElementById('ui-theme-switcher');
+        var el = document.getElementById('ui-settings-panel');
         if (!el) return;
-        el.classList.toggle('collapsed', !expanded);
         var active = current();
         var buttons = el.querySelectorAll('button[data-theme]');
         for (var i = 0; i < buttons.length; i++) {
-            buttons[i].classList.toggle('active', buttons[i].getAttribute('data-theme') === active);
+            var on = buttons[i].getAttribute('data-theme') === active;
+            buttons[i].classList.toggle('active', on);
+            buttons[i].setAttribute('aria-pressed', on ? 'true' : 'false');
         }
     }
 
+    /** 主题模块只负责应用主题与动态氛围；设置按钮/面板由 utils/ui_settings.js 统一生成。 */
     function mount() {
         if (!isRealBrowser()) return;
-        if (document.getElementById('ui-theme-switcher')) { render(); return; }
-        var el = document.createElement('div');
-        el.id = 'ui-theme-switcher';
-        el.className = 'ui-theme-switcher';
-        var html = '<button type="button" class="ui-theme-toggle" id="ui-theme-toggle" title="切换界面主题 (Alt+T)" aria-label="切换界面主题">🎨</button>' +
-            '<span class="label">界面</span>';
-        for (var i = 0; i < THEMES.length; i++) {
-            html += '<button type="button" data-theme="' + THEMES[i].id + '">' + THEMES[i].label + '</button>';
-        }
-        el.innerHTML = html;
-        el.addEventListener('click', function (e) {
-            var t = e.target && e.target.getAttribute && e.target.getAttribute('data-theme');
-            if (t) {
-                apply(t);
-                expanded = false;
-                render();
-                return;
-            }
-            if (e.target && e.target.closest && e.target.closest('#ui-theme-toggle')) {
-                expanded = !expanded;
-                render();
-            }
-        });
-        document.body.appendChild(el);
-        document.addEventListener('click', function (e) {
-            if (!expanded) return;
-            var box = document.getElementById('ui-theme-switcher');
-            if (box && !box.contains(e.target)) { expanded = false; render(); }
-        });
         buildAmbient();
-        render();
         syncAmbient();
     }
 

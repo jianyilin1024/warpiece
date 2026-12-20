@@ -109,7 +109,17 @@
 
         const ctx = {
             width, height,
-            units: () => (api.units ? api.units() : []).filter(alive),
+            units: () => {
+                // 多格单位可能在多个网格格里出现：成员/人数统计按唯一单位去重
+                const seen = new Set();
+                const list = (api.units ? api.units() : []).filter(alive);
+                return list.filter(u => {
+                    const key = u && u.id != null ? String(u.id) : u;
+                    if (seen.has(key)) return false;
+                    seen.add(key);
+                    return true;
+                });
+            },
             get: (r, c) => (r >= 0 && r < height && c >= 0 && c < width ? get(r, c) : null),
             type, player, row, col, dir, heightOf: unitHeight, alive,
             isWater, isHexagram,
@@ -151,6 +161,12 @@
     }
 
     /* ───────────────────────── 候选阵型构建 ───────────────────────── */
+
+    // 多格单位（象兵/床弩）占据多个网格格：不能按格子重复计为一字长蛇成员
+    function isMultiCellUnit(u) {
+        return !!(u && (u.type === 'ballista' || u.type === 'elephant_warrior' ||
+            (Array.isArray(u.occupiedCells) && u.occupiedCells.length > 1)));
+    }
 
     function buildCandidates(ctx) {
         const out = [];
@@ -344,14 +360,23 @@
         for (let r = 0; r < ctx.height - 1; r++) {
             for (let c = 0; c < ctx.width - 1; c++) {
                 const quad = quadCells(r, c);
-                const swords = quad.map(p => ctx.get(p.row, p.col)).filter(u => u && ctx.type(u) === 'sword_warrior');
-                if (swords.length !== 2) continue;
-                const a = swords[0], b = swords[1];
-                if (ctx.row(a) === ctx.row(b) || ctx.col(a) === ctx.col(b)) continue;
-                if (ctx.player(a) !== ctx.player(b)) continue;
-                out.push(makeCandidate(ctx, 'sword_traditional', [a, b], {
-                    direction: dirFromDelta(ctx.row(b) - ctx.row(a), ctx.col(b) - ctx.col(a))
-                }));
+                // 按玩家分组：2×2 内若有敌方剑兵/其他单位（如站在攻击格上）不应把己方两名对角剑兵踢出候选阵型
+                const byPlayer = new Map();
+                for (const p of quad) {
+                    const u = ctx.get(p.row, p.col);
+                    if (!u || ctx.isDead(u) || ctx.type(u) !== 'sword_warrior') continue;
+                    const pl = ctx.player(u);
+                    if (!byPlayer.has(pl)) byPlayer.set(pl, []);
+                    byPlayer.get(pl).push(u);
+                }
+                for (const swords of byPlayer.values()) {
+                    if (swords.length !== 2) continue;
+                    const a = swords[0], b = swords[1];
+                    if (ctx.row(a) === ctx.row(b) || ctx.col(a) === ctx.col(b)) continue;
+                    out.push(makeCandidate(ctx, 'sword_traditional', [a, b], {
+                        direction: dirFromDelta(ctx.row(b) - ctx.row(a), ctx.col(b) - ctx.col(a))
+                    }));
+                }
             }
         }
 
@@ -359,22 +384,29 @@
         for (let r = 0; r < ctx.height - 1; r++) {
             for (let c = 0; c < ctx.width - 1; c++) {
                 const quad = quadCells(r, c);
-                const civs = quad.map(p => ctx.get(p.row, p.col)).filter(u =>
-                    u && ['civilian', 'swift_civilian', 'strong_civilian'].includes(ctx.type(u))
-                );
-                if (civs.length !== 2) continue;
-                const a = civs[0], b = civs[1];
-                if (ctx.row(a) === ctx.row(b) || ctx.col(a) === ctx.col(b)) continue;
-                if (ctx.player(a) !== ctx.player(b)) continue;
-                const ta = ctx.type(a), tb = ctx.type(b);
-                if (ta !== tb && !(new Set([ta, tb]).size === 2 && !ta.includes('strong') && !tb.includes('strong'))) continue;
-                const kinds = [ta, tb].sort();
-                const kind = kinds[0] === kinds[1]
-                    ? (kinds[0] === 'civilian' ? 'civilian_traditional'
-                        : kinds[0] === 'swift_civilian' ? 'swift_civilian_traditional'
-                            : 'strong_civilian_traditional')
-                    : 'mixed_traditional';
-                out.push(makeCandidate(ctx, kind, [a, b], { direction: '' }));
+                // 按玩家分组：敌方单位（甚至敌方民夫）站在 2×2 攻击格内时，不应破坏己方对角民夫的候选阵型
+                const byPlayer = new Map();
+                for (const p of quad) {
+                    const u = ctx.get(p.row, p.col);
+                    if (!u || ctx.isDead(u) || !['civilian', 'swift_civilian', 'strong_civilian'].includes(ctx.type(u))) continue;
+                    const pl = ctx.player(u);
+                    if (!byPlayer.has(pl)) byPlayer.set(pl, []);
+                    byPlayer.get(pl).push(u);
+                }
+                for (const civs of byPlayer.values()) {
+                    if (civs.length !== 2) continue;
+                    const a = civs[0], b = civs[1];
+                    if (ctx.row(a) === ctx.row(b) || ctx.col(a) === ctx.col(b)) continue;
+                    const ta = ctx.type(a), tb = ctx.type(b);
+                    if (ta !== tb && !(new Set([ta, tb]).size === 2 && !ta.includes('strong') && !tb.includes('strong'))) continue;
+                    const kinds = [ta, tb].sort();
+                    const kind = kinds[0] === kinds[1]
+                        ? (kinds[0] === 'civilian' ? 'civilian_traditional'
+                            : kinds[0] === 'swift_civilian' ? 'swift_civilian_traditional'
+                                : 'strong_civilian_traditional')
+                        : 'mixed_traditional';
+                    out.push(makeCandidate(ctx, kind, [a, b], { direction: '' }));
+                }
             }
         }
 
@@ -382,11 +414,12 @@
         const seenLine = new Set();
         for (const unit of all) {
             const u = unit;
+            if (isMultiCellUnit(u)) continue;
             // 横向从最左开始
             let left = ctx.col(u);
             while (left > 0) {
                 const p = ctx.get(ctx.row(u), left - 1);
-                if (p && ctx.player(p) === ctx.player(u) && !ctx.isDead(p) && !ctx.isWater(ctx.row(u), left - 1)) left--;
+                if (p && ctx.player(p) === ctx.player(u) && !ctx.isDead(p) && !isMultiCellUnit(p) && !ctx.isWater(ctx.row(u), left - 1)) left--;
                 else break;
             }
             if (!seenLine.has(`h:${left},${ctx.row(u)}`)) {
@@ -394,7 +427,7 @@
                 let c = left;
                 while (c < ctx.width) {
                     const p = ctx.get(ctx.row(u), c);
-                    if (p && ctx.player(p) === ctx.player(u) && !ctx.isDead(p)) { line.push(p); c++; } else break;
+                    if (p && ctx.player(p) === ctx.player(u) && !ctx.isDead(p) && !isMultiCellUnit(p)) { line.push(p); c++; } else break;
                 }
                 if (line.length >= 3 && line.length <= 5 && sameHeight(ctx, line)) {
                     seenLine.add(`h:${left},${ctx.row(u)}`);
@@ -405,7 +438,7 @@
             let top = ctx.row(u);
             while (top > 0) {
                 const p = ctx.get(top - 1, ctx.col(u));
-                if (p && ctx.player(p) === ctx.player(u) && !ctx.isDead(p) && !ctx.isWater(top - 1, ctx.col(u))) top--;
+                if (p && ctx.player(p) === ctx.player(u) && !ctx.isDead(p) && !isMultiCellUnit(p) && !ctx.isWater(top - 1, ctx.col(u))) top--;
                 else break;
             }
             if (!seenLine.has(`v:${ctx.col(u)},${top}`)) {
@@ -413,7 +446,7 @@
                 let r = top;
                 while (r < ctx.height) {
                     const p = ctx.get(r, ctx.col(u));
-                    if (p && ctx.player(p) === ctx.player(u) && !ctx.isDead(p)) { line.push(p); r++; } else break;
+                    if (p && ctx.player(p) === ctx.player(u) && !ctx.isDead(p) && !isMultiCellUnit(p)) { line.push(p); r++; } else break;
                 }
                 if (line.length >= 3 && line.length <= 5 && sameHeight(ctx, line)) {
                     seenLine.add(`v:${ctx.col(u)},${top}`);
@@ -749,26 +782,46 @@
 
     /* ───────────────────────── 主入口 ───────────────────────── */
 
+    /** 收集当前棋盘上所有合法候选阵型（未做单位独占分配），按优先级/ID 稳定排序；同 ID 去重。 */
+    function collectCandidates(api) {
+        const ctx = context(api);
+        const seen = new Set();
+        const candidates = [];
+        for (const c of buildCandidates(ctx)
+            .filter(c => c && c.members && c.members.length && samePlayer(ctx, c.members))
+            .sort((a, b) => b.priority - a.priority || a.id.localeCompare(b.id))) {
+            if (seen.has(c.id)) continue;
+            seen.add(c.id);
+            computeAttackProfile(ctx, c);
+            candidates.push(c);
+        }
+        candidates.sort((a, b) => (a.player - b.player) || (PRIORITY[b.kind] - PRIORITY[a.kind]) || a.id.localeCompare(b.id));
+        return candidates;
+    }
+
     /**
-     * 检测当前棋盘上的阵型。
+     * 候选阵型模式（主游戏阵型注册表使用）：
+     * 一个单位可以同时属于多个不同方向/不同成员的候选阵型，所有候选阵型都有效；
+     * 单位可拥有来自各候选阵型的多种攻击范围（叠加由调用方处理）。
+     */
+    function detectAllCandidates(api) {
+        return collectCandidates(api);
+    }
+
+    /**
+     * 独占模式（RTS / 旧调用方兼容）：
      * 每个单位只会分到优先级最高的一个阵型（避免同一单位被多个阵型重复计算）。
      */
     function detectAll(api) {
-        const ctx = context(api);
-        const candidates = buildCandidates(ctx)
-            .filter(c => c && c.members && c.members.length && samePlayer(ctx, c.members))
-            .sort((a, b) => b.priority - a.priority || a.id.localeCompare(b.id));
-
+        const candidates = collectCandidates(api);
         const assigned = new Set();
         const formations = [];
         for (const candidate of candidates) {
             const ids = candidate.memberIds;
             if (ids.some(id => assigned.has(id))) continue;
             for (const id of ids) assigned.add(id);
-            computeAttackProfile(ctx, candidate);
             formations.push(candidate);
         }
-        formations.sort((a, b) => (a.player - b.player) || (PRIORITY[b.kind] - PRIORITY[a.kind]) || a.id.localeCompare(b.id));
         return formations;
     }
 
@@ -786,6 +839,7 @@
         KEY: 'warpiece-formation-rules',
         VERSION: 1,
         detectAll,
+        detectAllCandidates,
         getKindMeta,
         dirFromDelta,
         oppositeDir,

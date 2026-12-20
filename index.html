@@ -22,6 +22,8 @@
     <link rel="stylesheet" href="styles/cards.css">
     <link rel="stylesheet" href="styles/training.css">
     <link rel="stylesheet" href="styles/loading.css">
+    <link rel="stylesheet" href="styles/random-map.css">
+    <link rel="stylesheet" href="styles/settings.css">
     <link rel="stylesheet" href="styles/controls.css">
     <link rel="stylesheet" href="styles/messages.css">
     <link rel="stylesheet" href="styles/notices.css">
@@ -47,17 +49,21 @@
     <div class="mode-selection-screen" id="mode-selection-screen" style="display: none;">
         <div class="mode-selection-content">
             <h1 class="mode-title">列王征阵</h1>
-            <h2 class="mode-subtitle">选择游戏模式</h2>
+            <h2 class="mode-subtitle">选择随机地图与游戏模式</h2>
+            <!-- 未读取存档/地图的新对局：随机地图选项（ui/random_map_options.js 生成控件） -->
+            <div id="random-map-panel" class="random-map-panel" aria-label="随机地图设置"></div>
+            <h3 class="mode-choice-title">选择游戏模式</h3>
             <div class="mode-buttons">
+                <button class="mode-button deployment-mode default-mode" id="deployment-mode-btn">
+                    <span class="mode-badge">默认</span>
+                    <span class="mode-icon" aria-hidden="true">♞</span>
+                    <span class="mode-name">排兵布阵模式</span>
+                    <span class="mode-desc">快速对战：自由选兵布阵，直接开打</span>
+                </button>
                 <button class="mode-button standard-mode" id="standard-mode-btn">
                     <span class="mode-icon" aria-hidden="true">♜</span>
-                    <span class="mode-name">标准模式</span>
-                    <span class="mode-desc">经典对战，包含大营、训练营、卡牌系统</span>
-                </button>
-                <button class="mode-button deployment-mode" id="deployment-mode-btn">
-                    <span class="mode-icon" aria-hidden="true">♞</span>
-                    <span class="mode-name">排兵布阵</span>
-                    <span class="mode-desc">自由布阵，无大营，全单位招募</span>
+                    <span class="mode-name">经营模式</span>
+                    <span class="mode-desc">经营成军：大营、训练营、经济与卡牌系统的完整长局</span>
                 </button>
             </div>
         </div>
@@ -232,19 +238,19 @@
         <div class="controls-content">
             <button type="button" class="controls-close" id="controls-close" aria-label="关闭控制说明" title="关闭">×</button>
             <h2>控制说明</h2>
-            <p>使用以下按键移动选中的棋子（每回合可移动两次）:</p>
+            <p>使用以下按键移动选中的棋子（每单位每回合首次移动消耗行动点，之后免费；可移动步数因兵种与状态而异）:</p>
             <div class="keys">
                 <div class="key">Q</div>
                 <div class="key">W</div>
                 <div class="key">E</div>
                 <div class="key">A</div>
-                <div class="key">S</div>
+                <div class="key key-blank">·</div>
                 <div class="key">D</div>
                 <div class="key">Z</div>
                 <div class="key">X</div>
                 <div class="key">C</div>
             </div>
-            <p>注: S键为中心键，按下S键时选中的棋子不会移动；其他键对应8个方向</p>
+            <p>注: Q/W/E/A/D/Z/X/C 对应八个方向；<b>S</b> 不是移动键——用于训练/兵种动作（民夫训练、盾兵立盾/收盾、轻骑兵近战/骑射切换等）；<b>空格</b>：攻击或兵种动作（弓/弩/床弩等）；<b>Ctrl+方向键</b>：原地转向</p>
             <h4>鼠标操作:</h4>
             <p>• 左键拖动: 框选多个单位</p>
             <p>• Ctrl+左键拖动: 拖动地图</p>
@@ -343,6 +349,7 @@
 
     <script src="utils/FastNoiseLite.js"></script>
     <script src="utils/terrain_generator.js"></script>
+    <script src="ui/random_map_options.js"></script>
     <script src="utils/account_session.js"></script>
     <script src="utils/save_file.js"></script>
     <script src="utils/local_save_store.js"></script>
@@ -370,6 +377,8 @@
     <!-- UI 组件 -->
     <script src="ui/display_manager.js"></script>
     <script src="ui/compact_mode.js"></script>
+    <script src="utils/ui_settings.js"></script>
+    <script src="utils/local_auto_resume.js"></script>
     <script src="ui/keyboard_handler.js"></script>
     <script src="ui/mouse_handler.js"></script>
     <script src="ui/overlay_manager.js"></script>

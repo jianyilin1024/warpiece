@@ -12,6 +12,8 @@ class Unit {
         this.formationStatus = false;
         this.turnStartFormationStatus = false;
         this.turnStartFormations = new Map();
+        // 自动攻击单位首次自动攻击后的攻击范围锁定（候选阵型机制；跨当前+下一行动阶段，阵型解散重组后清空）
+        this.autoAttackRangeLock = null;
         this.formations = new Map();
         this.statuses = new Map();
         this.name = '';

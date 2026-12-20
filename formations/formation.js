@@ -3,6 +3,8 @@ class FormationManager {
         this.game = game;
         // 阵型注册表（第一阶段只读）：记录当前场上存在的阵型，供 UI/测试/后续攻击消耗迁移使用
         this.registry = new FormationRegistry(game);
+        // 追踪持有自动攻击范围锁的单位（即使暂时离开网格也要在阵型刷新时校验/清锁）
+        this._autoLockedPieces = new Set();
         
         this.unityFormationTypes = new Set([
             'traditional',
@@ -26,20 +28,13 @@ class FormationManager {
     }
     
     getUnityFormationUnitCount(piece) {
-        if (!piece || !piece.formations || piece.formations.size === 0) {
-            return 0;
+        if (!piece) return 0;
+        // 候选阵型模式：以注册表当前所有包含该单位的阵型为准（取人数最多者）
+        if (this.registry) {
+            const fs = this.getFormationsForPiece(piece.id);
+            if (fs.length > 0) return Math.max(...fs.map(f => f.memberIds.length));
         }
-        
-        let maxUnitCount = 0;
-        
-        for (const [formationId, formationType] of piece.formations) {
-            if (this.unityFormationTypes.has(formationType)) {
-                const unitCount = this.formationUnitCounts[formationType] || 0;
-                maxUnitCount = Math.max(maxUnitCount, unitCount);
-            }
-        }
-        
-        return maxUnitCount;
+        return this.getUnityFormationUnitCountFromFormations(piece.formations);
     }
     
     getUnityFormationUnitCountFromFormations(formations) {
@@ -50,6 +45,12 @@ class FormationManager {
         let maxUnitCount = 0;
         
         for (const [formationId, formationType] of formations) {
+            // 候选阵型快照键：cand:<id>#<成员数>（回合开始快照用这个精确人数，兼容旧档的原始 id+type）
+            const sizeMatch = String(formationId).match(/#(\d+)$/);
+            if (sizeMatch) {
+                maxUnitCount = Math.max(maxUnitCount, Number(sizeMatch[1]) || 0);
+                continue;
+            }
             if (this.unityFormationTypes.has(formationType)) {
                 if (formationType === 'snake_formation') {
                     const positionCount = (formationId.match(/-/g) || []).length;
@@ -230,6 +231,9 @@ class FormationManager {
     // 检查所有阵型并执行攻击（按单位类型独立检测）
     // isForActionPoints: true表示用于行动点核算（回合开始时），false表示用于实时阵型效果检测
     checkAllFormations(player, isForActionPoints = false) {
+        // 候选阵型/自动攻击范围锁依赖当前棋盘上的全部候选阵型；先刷新一次，保证自动攻击发生前注册表是当前的
+        // （也顺便清理已解散/重组阵型的旧自动攻击范围锁）。
+        if (!isForActionPoints) this.refreshRegistry();
         // 为每种单位类型独立检测阵型
         this.checkCivilianFormations(player, isForActionPoints);        // 民夫传统阵型（含执行）
         this.checkStrongCivilianFormations(player, isForActionPoints);  // 健壮民夫阵型（楔形+传统，含执行）
@@ -255,6 +259,7 @@ class FormationManager {
     /** 重建注册表（阵型组成/解散后的权威列表） */
     refreshRegistry() {
         if (this.registry) this.registry.refresh();
+        this._pruneAutoAttackLocks();
         return this.registry;
     }
 
@@ -280,13 +285,232 @@ class FormationManager {
      */
     getMemberAttackRanges(piece) {
         if (!piece) return null;
-        const formation = this.getFormations().find(f => f.hasMember(piece.id));
-        if (!formation) return null;
-        if (formation.unitRangeMode === 'replace') {
-            return (formation.unitAttackRanges[String(piece.id)] || []).map(c => ({ row: c.row, col: c.col }));
+        // 自动攻击单位锁定后：所有攻击范围只保留首次自动攻击选定的那一个范围
+        const lock = this.getAutoAttackLock(piece);
+        if (lock) return lock.cells.map(c => ({ row: c.row, col: c.col }));
+
+        // 候选阵型模式：单位可同时属于多个阵型，把各候选阵型切换后的成员范围叠加（取并集）
+        const formations = this.getFormationsForPiece(piece.id);
+        if (formations.length === 0) return null;
+        const seen = new Set();
+        const merged = [];
+        let hadReplace = false;
+        let hadDisabled = false;
+        for (const formation of formations) {
+            if (formation.unitRangeMode === 'replace') {
+                hadReplace = true;
+                const cells = formation.unitAttackRanges[String(piece.id)] || [];
+                for (const c of cells) {
+                    const k = `${c.row},${c.col}`;
+                    if (seen.has(k)) continue;
+                    seen.add(k);
+                    merged.push({ row: c.row, col: c.col });
+                }
+            } else if (formation.unitRangeMode === 'disabled') {
+                hadDisabled = true;
+            }
         }
-        if (formation.unitRangeMode === 'disabled') return [];
+        if (hadReplace) return merged;
+        if (hadDisabled) return [];
         return null;
+    }
+
+    /** 单位可用的候选阵型攻击选项（多方向/多阵型）；每项含阵型、方向、该单位的攻击格与归属 */
+    getAttackOptionsForPiece(piece) {
+        if (!piece) return [];
+        const out = [];
+        for (const formation of this.getFormationsForPiece(piece.id)) {
+            let cells = [];
+            let formationOwned = false;
+            if (formation.unitRangeMode === 'replace') {
+                cells = formation.unitAttackRanges[String(piece.id)] || [];
+            } else if (formation.unitRangeMode === 'disabled') {
+                cells = formation.formationAttackCells || [];
+                formationOwned = true;
+            }
+            if (!cells.length) continue;
+            out.push({
+                formationId: formation.id,
+                kind: formation.kind,
+                direction: formation.direction || '',
+                cells: cells.map(c => ({ row: c.row, col: c.col })),
+                formationOwned
+            });
+        }
+        return out;
+    }
+
+    /* ───────────── 自动攻击单位：攻击范围锁定（候选阵型机制） ───────────── */
+
+    /** 当前行动阶段序号：P1 回合为偶数（第 r 轮为 2(r-1)），P2 为奇数；每个行动阶段 +1。 */
+    _phaseSerial() {
+        const tm = this.game.turnManager || {};
+        const round = Number(tm.roundNumber) || 1;
+        const current = Number(this.game.playerManager && this.game.playerManager.currentPlayerId) || 1;
+        return (round - 1) * 2 + (current === 2 ? 1 : 0);
+    }
+
+    _autoLockSignatureFor(formations) {
+        return (formations || []).map(f => `${f.id}@${f.direction || ''}`).sort().join('|');
+    }
+
+    /**
+     * 读取单位有效的自动攻击范围锁。无效时清理（并返回 null）：
+     * - 超过有效期：首次自动攻击所在行动阶段 + 下一个行动阶段（当前 S、下一 S+1；S+2 起失效）；
+     * - 阵型解散/重组：当前包含该单位的候选阵型集合（含方向）与锁定时的签名不一致。
+     */
+    getAutoAttackLock(piece) {
+        if (!piece || !piece.autoAttackRangeLock) { if (piece) this._autoLockedPieces.delete(piece); return null; }
+        const lock = piece.autoAttackRangeLock;
+        if (Number(lock.expiresAtPhase) < this._phaseSerial()) {
+            piece.autoAttackRangeLock = null;
+            this._autoLockedPieces.delete(piece);
+            return null;
+        }
+        const currentSig = this._autoLockSignatureFor(this.getFormationsForPiece(piece.id));
+        if (!lock.signature || currentSig !== lock.signature) {
+            piece.autoAttackRangeLock = null;
+            this._autoLockedPieces.delete(piece);
+            return null;
+        }
+        this._autoLockedPieces.add(piece);
+        return lock;
+    }
+
+    /** 锁定某单位的自动攻击范围为指定候选阵型选项；已有有效锁则保持原锁。 */
+    lockAutoAttackRange(piece, option) {
+        if (!piece || !option) return null;
+        const existing = this.getAutoAttackLock(piece);
+        if (existing) { this._autoLockedPieces.add(piece); return existing; }
+        const phase = this._phaseSerial();
+        const lock = {
+            formationId: option.formationId || null,
+            kind: option.kind || null,
+            direction: option.direction || '',
+            cells: (option.cells || []).map(c => ({ row: c.row, col: c.col })),
+            formationOwned: !!option.formationOwned,
+            signature: this._autoLockSignatureFor(this.getFormationsForPiece(piece.id)),
+            createdAtPhase: phase,
+            expiresAtPhase: phase + 1
+        };
+        piece.autoAttackRangeLock = lock;
+        this._autoLockedPieces.add(piece);
+        return lock;
+    }
+
+    /** 取某候选阵型对指定成员的单元攻击选项（未锁定时用于首次自动攻击） */
+    _autoOptionForFormation(piece, formation) {
+        if (!piece || !formation) return null;
+        let cells = [];
+        let formationOwned = false;
+        if (formation.unitRangeMode === 'replace') {
+            cells = formation.unitAttackRanges[String(piece.id)] || [];
+        } else if (formation.unitRangeMode === 'disabled') {
+            cells = formation.formationAttackCells || [];
+            formationOwned = true;
+        }
+        if (!cells.length) return null;
+        return {
+            formationId: formation.id,
+            kind: formation.kind,
+            direction: formation.direction || '',
+            cells: cells.map(c => ({ row: c.row, col: c.col })),
+            formationOwned
+        };
+    }
+
+    /**
+     * 自动攻击组（长矛/剑兵/民夫等）的有效攻击格：
+     * 已锁定的成员只用锁定范围（防止多方向候选阵型在锁定后切换到其他方向），
+     * 未锁定成员使用本次阵型选项的范围；再取并集。
+     */
+    getEffectiveGroupAttackCells(pieces, kind, player) {
+        if (!Array.isArray(pieces) || pieces.length === 0) return null;
+        const formation = this.findFormation(kind, player, pieces);
+        if (!formation) return null;
+        return this.getEffectiveCellsForFormation(formation, pieces);
+    }
+
+    /** 按单位 id 找棋盘上的存活单位（候选阵型成员回查） */
+    _findBoardPieceById(id) {
+        if (id == null) return null;
+        const target = String(id);
+        if (this.game.unitRegistry && typeof this.game.unitRegistry.getById === 'function') {
+            const p = this.game.unitRegistry.getById(target);
+            if (p && !p.isDead) return p;
+        }
+        const grid = this.game.grid || [];
+        for (let r = 0; r < (this.game.gridSizeY || grid.length); r++) {
+            const row = grid[r];
+            if (!Array.isArray(row)) continue;
+            for (let c = 0; c < (this.game.gridSizeX || row.length); c++) {
+                const p = row[c];
+                if (p && !p.isDead && String(p.id) === target) return p;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 阵型归属（formation-owned）攻击的有效格：
+     * 已锁定成员仅当其锁定的就是本阵型时才贡献（并用锁定格）；锁定到其它阵型的成员不贡献；
+     * 未锁定成员贡献本阵型的 formationAttackCells。取并集。
+     */
+    getEffectiveCellsForFormation(formation, memberPieces = null) {
+        if (!formation) return [];
+        const pieces = Array.isArray(memberPieces) ? memberPieces :
+            (formation.memberIds || []).map(id => this._findBoardPieceById(id)).filter(Boolean);
+        const seen = new Set();
+        const out = [];
+        for (const piece of pieces) {
+            const lock = this.getAutoAttackLock(piece);
+            let cells;
+            if (lock) {
+                // 锁定范围只属于首次自动攻击的那个阵型；该单位仍可留在其它候选阵型中，
+                // 但不会把锁定方向贡献给其它阵型（否则 X 形阵会导致 4 个楔形都借中心锁定方向重复攻击）。
+                cells = lock.formationId === formation.id ? lock.cells : [];
+            } else {
+                const option = this._autoOptionForFormation(piece, formation);
+                cells = option ? option.cells : [];
+            }
+            for (const c of cells) {
+                const k = `${c.row},${c.col}`;
+                if (seen.has(k)) continue;
+                seen.add(k);
+                out.push({ row: c.row, col: c.col });
+            }
+        }
+        return out;
+    }
+
+    /** 自动攻击实际发生后：把尚未锁定的成员锁定到本次阵型选项；已有锁保持。 */
+    lockGroupAutoAttack(pieces, kind, player) {
+        if (!Array.isArray(pieces) || pieces.length === 0) return;
+        const formation = this.findFormation(kind, player, pieces);
+        if (!formation) return;
+        for (const piece of pieces) {
+            if (this.getAutoAttackLock(piece)) continue;
+            const option = this._autoOptionForFormation(piece, formation);
+            if (option) this.lockAutoAttackRange(piece, option);
+        }
+    }
+
+    /** 阵型刷新后清理已失效的自动攻击范围锁（解散/重组/过期）。 */
+    _pruneAutoAttackLocks() {
+        const grid = this.game.grid || [];
+        const candidates = new Set(this._autoLockedPieces);
+        for (let r = 0; r < (this.game.gridSizeY || grid.length); r++) {
+            const row = grid[r];
+            if (!Array.isArray(row)) continue;
+            for (let c = 0; c < (this.game.gridSizeX || row.length); c++) {
+                const piece = row[c];
+                if (piece && piece.autoAttackRangeLock) candidates.add(piece);
+            }
+        }
+        for (const piece of candidates) {
+            if (piece && piece.autoAttackRangeLock) this.getAutoAttackLock(piece);
+            else this._autoLockedPieces.delete(piece);
+        }
     }
 
     /** 阵型自身提供的攻击范围；找不到阵型返回 null（调用方走旧的几何兜底） */
@@ -782,7 +1006,7 @@ class FormationManager {
                     // 标记混合阵型攻击红框
                     this.markAttackBox(row, col, 'traditional', 'mixed');
                     // 执行混合阵型攻击
-                    this.executeAttack('traditional', { row, col }, player);
+                    this.executeAttack('traditional', { row, col }, player, 'mixed_traditional');
                 }
             }
         }
@@ -798,7 +1022,7 @@ class FormationManager {
                     // 标记民夫传统攻击红框
                     this.markAttackBox(row, col, 'traditional', 'civilian');
                     // 执行民夫传统攻击
-                    this.executeAttack('traditional', { row, col }, player);
+                    this.executeAttack('traditional', { row, col }, player, 'civilian_traditional');
                 }
             }
         }
@@ -851,7 +1075,7 @@ class FormationManager {
                     if (shouldExecute) {
                         // 标记健壮民夫传统攻击红框
                         this.markAttackBox(row, col, 'traditional', 'strong_civilian');
-                        this.executeAttack('traditional', { row, col }, player);
+                        this.executeAttack('traditional', { row, col }, player, 'strong_civilian_traditional');
                     }
                 }
             }
@@ -868,7 +1092,7 @@ class FormationManager {
                     // 标记迅捷民夫传统攻击红框
                     this.markAttackBox(row, col, 'traditional', 'swift_civilian');
                     // 执行迅捷民夫传统攻击
-                    this.executeAttack('traditional', { row, col }, player);
+                    this.executeAttack('traditional', { row, col }, player, 'swift_civilian_traditional');
                 }
             }
         }
@@ -1152,7 +1376,7 @@ class FormationManager {
                             wedgePositions.add(`${wedgeFormation.missingSide.row},${wedgeFormation.missingSide.col}`);
                         }
                         
-                        this.executeAttack('wedge', wedgeFormation, player);
+                        this.executeAttack('wedge', wedgeFormation, player, 'strong_civilian_wedge');
                     }
                 }
             }
@@ -1182,10 +1406,12 @@ class FormationManager {
     }
     
     // 统一的攻击执行方法
-    executeAttack(attackType, attackData, attackingPlayer) {
+    executeAttack(attackType, attackData, attackingPlayer, kindHint = null) {
         let attackKey;
         let attackPositions = [];
         let attackPower = 8; // 默认攻击力
+        let autoFormation = null;
+        let attackedByFormation = false;
         
         if (attackType === 'wedge') {
             // 楔形攻击
@@ -1258,6 +1484,33 @@ class FormationManager {
             }
         }
         
+        // 民夫/健壮民夫等“阵型归属”自动攻击：候选阵型 + 自动攻击范围锁定（2026-12-20）
+        if (kindHint && this.registry) {
+            const candidates = this.getFormations().filter(f => f.player === attackingPlayer && f.kind === kindHint);
+            if (attackType === 'wedge') {
+                autoFormation = candidates.find(f => f.eye && attackData.center &&
+                    f.eye.row === attackData.center.row && f.eye.col === attackData.center.col) || null;
+            } else if (attackType === 'traditional') {
+                autoFormation = candidates.find(f => {
+                    const cells = f.formationAttackCells || [];
+                    return cells.length > 0 && cells.every(c =>
+                        c.row >= attackData.row && c.row <= attackData.row + 1 &&
+                        c.col >= attackData.col && c.col <= attackData.col + 1);
+                }) || null;
+            }
+            if (autoFormation) {
+                const effective = this.getEffectiveCellsForFormation(autoFormation);
+                // 全员都已锁定到别的阵型 → 本阵型不再贡献自动攻击
+                if (!effective.length) return false;
+                // 没有任何敌方目标 → 不标记已攻击、不锁定（等目标进入有效范围后再触发首次自动攻击）
+                const hasEnemy = attackPositions.some(pos => {
+                    const p = this.game.grid[pos.row] && this.game.grid[pos.row][pos.col];
+                    return p && !p.isDead && p.player !== attackingPlayer;
+                });
+                if (!hasEnemy) return false;
+            }
+        }
+
         // 检查：只有当阵型中 ALL 单位都已攻击过才跳过
         //（已攻击单位 + 未攻击单位组成的阵型仍可攻击，只标记未攻击的那个）
         let allAttackersMarked = true;
@@ -1290,12 +1543,13 @@ class FormationManager {
         
         // ★ 统一委托给 AttackManager
         if (this.game.attackManager && typeof this.game.attackManager.executeFormationAttack === 'function') {
-            this.game.attackManager.executeFormationAttack(attackType, {
+            const managerResult = this.game.attackManager.executeFormationAttack(attackType, {
                 attackKey,
                 attackPositions,
                 attackPower,
                 formationType: null
             }, attackingPlayer);
+            attackedByFormation = managerResult !== false;
         } else {
             // ── 降级路径 ──
             for (const pos of attackPositions) {
@@ -1304,6 +1558,7 @@ class FormationManager {
                     
                     const targetPiece = this.game.grid[pos.row][pos.col];
                     if (!targetPiece || targetPiece.player === attackingPlayer) continue;
+                    attackedByFormation = true;
                     // 检查是否已经攻击过该单位
                     if (this.game.hasAttacked(
                         attackingPlayer, 
@@ -1440,6 +1695,17 @@ class FormationManager {
         }
         
         this.game.emitOperation('attack', { attackType, attackPositions, attackingPlayer });
+
+        // 首次自动攻击实际发生后：本次阵型成员锁定到该阵型范围；已锁定到其它阵型的成员保持原锁
+        if (autoFormation && attackedByFormation) {
+            const members = (autoFormation.memberIds || []).map(id => this._findBoardPieceById(id)).filter(Boolean);
+            for (const member of members) {
+                if (this.getAutoAttackLock(member)) continue;
+                const option = this._autoOptionForFormation(member, autoFormation);
+                if (option) this.lockAutoAttackRange(member, option);
+            }
+        }
+        return attackedByFormation;
     }
     
     applyImpactEffect(attacker, target, targetRow, targetCol, damage) {

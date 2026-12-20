@@ -101,7 +101,10 @@ function requireDeveloperApi(req, res, next) {
 /* ─── 静态文件服务 ─── */
 // 只暴露游戏资源：源码、依赖、录像、脚本与日志不再随静态目录外泄。
 // 必须先解码 + 归一化再判断，否则 /api/x/..%2F..%2Fserver.js 会绕过检查被 express.static 送出。
-const BLOCKED = /^\/(node_modules|\.git|server|replays|tests|tools|scripts|data\/saves|data\/formation-ranges|data\/bugs)\/|^\/(server\.js|package-lock\.json|package\.json|render\.yaml|\.gitignore)$|\.(py|log|bat|vbs|pyc)$/i;
+// 敏感/开发/运维资源不做静态托管：
+//  - data/accounts*（账号库含密码哈希/盐）、data/online-resume-secret（续玩密钥）、docs/、.deploy/、AGENTS.md 等
+//  - data/saves|formation-ranges|bugs、server/、tests/、tools/ 等历史禁区
+const BLOCKED = /^\/(node_modules|\.git|\.deploy|docs|server|replays|tests|tools|scripts|data\/saves|data\/formation-ranges|data\/bugs)(\/|$)|^\/data\/(accounts[^/]*|online-resume-secret)(\/|\.|$)|^\/(server\.js|package-lock\.json|package\.json|render\.yaml|\.gitignore|AGENTS\.md)$|\.(py|log|bat|vbs|pyc)$/i;
 app.use((req, res, next) => {
     let normalized = req.path;
     try {

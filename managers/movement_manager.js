@@ -54,41 +54,25 @@ class MovementManager {
     }
     
     /**
-     * 获取单位移动的行动点消耗
-     * 阵型中的单位消耗会减少
+     * 单位本回合“首次移动”的行动点消耗（规则单一来源）：
+     *  - 不在任何阵型中：1 AP；
+     *  - 在阵型中：1 / x AP，x = 该单位所属的所有回合开始候选阵型中，人数最多那个阵型的单位数。
+     * 仅首次移动收费；后续移动免费（由各调用方的 movedPieces 门禁保证），一鼓作气/同调等例外按原逻辑跳过。
+     * 回合开始阵型快照由 FormationTurnManager.captureCandidateFormationSnapshot() 写入。
      * @param {Object} piece - 单位对象
-     * @returns {number} 行动点消耗
+     * @returns {number} 首次移动行动点消耗
      */
     getActionPointCost(piece) {
+        if (!piece) return 1;
         const gridPiece = this.game.grid[piece.row]?.[piece.col];
         const actualPiece = gridPiece || piece;
-        
-        const formationStatus = actualPiece.turnStartFormationStatus;
+
         const formations = actualPiece.turnStartFormations;
-        
-        if (formationStatus === true && formations && formations.size > 0) {
+        if (actualPiece.turnStartFormationStatus === true && formations && formations.size > 0) {
             const unitCount = this.game.formationManager.getUnityFormationUnitCountFromFormations(formations);
-            const cost = unitCount > 0 ? 1 / unitCount : 1;
-            return cost;
+            if (unitCount > 0) return 1 / unitCount;
         }
-        
-        const isFirstMove = !this.movedPieces.has(piece.id);
-        
-        if (piece.type === 'elephant_warrior') {
-            return isFirstMove ? 4 : 0;
-        }
-        
-        if (piece.type === 'ballista') {
-            return isFirstMove ? 2 : 0;
-        }
-        
-        const isCavalry = piece.type === 'cavalry' || piece.type === 'knight';
-        
-        if (isCavalry && isFirstMove) {
-            return 2;
-        }
-        
-        return isFirstMove ? 1 : 0;
+        return 1;
     }
     
     /**
@@ -539,57 +523,6 @@ class MovementManager {
             
             const targetPiece = this.game.grid[toRow][adjustedToCol];
             if (targetPiece === null || targetPiece?.isDead) {
-                const targetBase = this.game.structureManager.getLocationBase(toRow, adjustedToCol);
-                if (targetBase && targetBase.player !== piece.player) {
-                    if (this.game.structureManager.hasOpponentUnitsInEnemyBase(piece.player)) {
-                        if (this.isDirectionAlreadyCorrect(piece, colDiffForDirection, rowDiffForDirection)) {
-                            return;
-                        }
-                        
-                        if (!this.movedPieces.has(pieceId)) {
-                            const turnCost = this.getActionPointCost(piece);
-                            const currentPoints = this.game.playerManager.getActionPoints(this.game.playerManager.currentPlayerId);
-                            
-                            if (!this.game.chargeForwardActive && currentPoints < turnCost) {
-                                return;
-                            }
-                            
-                            if (!this.game.chargeForwardActive) {
-                                this.game.playerManager.consumeActionPoints(
-                                    this.game.playerManager.currentPlayerId, 
-                                    turnCost
-                                );
-                            }
-                            this.movedPieces.add(pieceId);
-                        }
-                        
-                        this.updatePieceDirection(piece, colDiffForDirection, rowDiffForDirection, piece.row, piece.col);
-                        
-                        const piecesLayer = document.getElementById('pieces-layer');
-                        const pieceElement = piecesLayer.querySelector(`[data-row="${fromRow}"][data-col="${fromCol}"]`);
-                        if (pieceElement) {
-                            this.game.directionArrowManager.createDirectionArrow(pieceElement, piece.direction);
-                        }
-                        
-                        if (!this.pieceMoves[pieceId]) {
-                            this.pieceMoves[pieceId] = 0;
-                        }
-                        this.pieceMoves[pieceId]++;
-                        
-                        this.recordMoveDistance(pieceId, 0);
-                        
-                        this.hasMovedPiece = true;
-                        this.game.updateGameInfo();
-                        
-                        if (this.game.fogOfWarManager) {
-                            this.game.fogOfWarManager.updateFog();
-                        }
-                        
-                        return;
-                    }
-                    return;
-                }
-                
                 const moveCost = this.getActionPointCost(piece);
                 const currentActionPoints = this.game.playerManager.getActionPoints(this.game.playerManager.currentPlayerId);
                 // 本回合是否已经为该单位付过移动点（付过后本回合后续移动免费）
@@ -987,37 +920,13 @@ class MovementManager {
             return;
         }
 
+        // 批量移动 = 逐单位首次移动费用之和（与逐个移动完全一致，不再按阵型/分组去重）：
+        // 未在阵型中每人 1 AP；在阵型中每人 1/x AP（x=所属最大阵型人数，回合开始快照）。
+        // 这同时修复了旧逻辑用 f.id（undefined）去重导致两个独立阵型只收一份费用、分组方式影响 AP 的问题。
         let totalCost = 0;
-        const processedFormations = new Set();
-        
         for (const { piece, isFirstMove } of moveData) {
-            if (!isFirstMove) {
-                continue;
-            }
-            
-            const gridPiece = this.game.grid[piece.row]?.[piece.col];
-            const actualPiece = gridPiece || piece;
-            
-            const formationStatus = actualPiece.turnStartFormationStatus;
-            const formations = actualPiece.turnStartFormations;
-            
-            if (formationStatus === true && formations && formations.size > 0) {
-                const formationKey = Array.from(formations).map(f => f.id).sort().join(',');
-                if (!processedFormations.has(formationKey)) {
-                    const unitCount = this.game.formationManager.getUnityFormationUnitCountFromFormations(formations);
-                    totalCost += unitCount > 0 ? 1 / unitCount : 1;
-                    processedFormations.add(formationKey);
-                }
-                continue;
-            }
-            
-            if (piece.type === 'elephant_warrior') {
-                totalCost += 4;
-            } else if (piece.type === 'ballista' || piece.type === 'cavalry' || piece.type === 'knight') {
-                totalCost += 2;
-            } else {
-                totalCost += 1;
-            }
+            if (!isFirstMove) continue;
+            totalCost += this.getActionPointCost(piece);
         }
 
         const currentPoints = this.game.playerManager.getActionPoints(this.game.playerManager.currentPlayerId);
@@ -1797,13 +1706,6 @@ class MovementManager {
             if (cellContent && cellContent !== piece) {
                 return false;
             }
-            
-            const targetBase = this.game.structureManager.getLocationBase(cell.row, cell.col);
-            if (targetBase && targetBase.player !== piece.player) {
-                if (this.game.structureManager.hasOpponentUnitsInEnemyBase(piece.player)) {
-                    return false;
-                }
-            }
         }
         
         for (const cell of oldOccupiedCells) {
@@ -1985,15 +1887,6 @@ class MovementManager {
                 }
                 
                 targetPieces.push({ piece: cellContent, row: cell.row, col: cell.col });
-            }
-            
-            if (!cellContent) {
-                const targetBase = this.game.structureManager.getLocationBase(cell.row, cell.col);
-                if (targetBase && targetBase.player !== piece.player) {
-                    if (this.game.structureManager.hasOpponentUnitsInEnemyBase(piece.player)) {
-                        return false;
-                    }
-                }
             }
         }
         

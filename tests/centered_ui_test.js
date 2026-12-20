@@ -166,6 +166,73 @@ const GEOM = `(() => {
             assert(pageErrors.length === 0, '页面异常：' + pageErrors.slice(0, 3).join(' | '));
             return `message/sync/controls/training/save/account/victory 均不覆盖中心且不挡中心点击${accountOk === 'ok' ? '；存档面板打开时地图布局不变' : '（当前 AI 回合跳过存档面板）'}`;
         });
+
+        await check('UI3 候选阵型 X 长矛真实界面：选中显示 4 方向 8 格；首次自动攻击后仅显示锁定方向 2 格（候选仍 4 个）', async () => {
+            const out = await evalJS(`(async () => {
+                const g = game;
+                for (let r = 0; r < g.gridSizeY; r++) for (let c = 0; c < g.gridSizeX; c++) g.grid[r][c] = null;
+                g.selectedPiece = null; g.selectedPieces = [];
+                g.playerManager.currentPlayerId = 1;
+                // 动态找一块 3×3 非水空地（当前地图高度可能不平；放好后统一设同高度，保证 X 形四楔形均成立）
+                let origin = null;
+                for (let r = 5; r < g.gridSizeY - 6 && !origin; r++) {
+                    for (let c = 5; c < g.gridSizeX - 6 && !origin; c++) {
+                        if (g.isPreparationPhase && c + 3 >= Math.floor(g.gridSizeX / 2)) continue;
+                        let ok = true;
+                        for (let dr = 0; dr < 3 && ok; dr++) for (let dc = 0; dc < 3; dc++) {
+                            if (g.grid[r + dr] && g.grid[r + dr][c + dc]) { ok = false; break; }
+                            const cell = g.gridManager && g.gridManager.getCellData(r + dr, c + dc);
+                            if (cell && cell.terrainType === 'water') { ok = false; break; }
+                        }
+                        if (ok) origin = [r, c];
+                    }
+                }
+                if (!origin) return { error: 'no 3x3 dry area' };
+                const [or, oc] = origin;
+                const X = [[or, oc], [or, oc + 2], [or + 1, oc + 1], [or + 2, oc], [or + 2, oc + 2]];
+                for (const [r, c] of X) {
+                    if (!g.placePiece(r, c, 1, 'spearman')) return { error: 'place spear ' + r + ',' + c };
+                    g.grid[r][c].height = 0;
+                }
+                const center = g.grid[or + 1][oc + 1];
+                g.formationManager.refreshRegistry();
+                const fs = g.formationManager.getFormationsForPiece(center.id);
+                const upOption = g.formationManager.getAttackOptionsForPiece(center).find(o => o.direction === 'up');
+                if (!upOption || upOption.cells.length !== 2) return { error: 'no up option: ' + JSON.stringify(g.formationManager.getAttackOptionsForPiece(center).map(o => ({ d: o.direction, n: o.cells.length }))) };
+                g.spearmanManager.showAttackIndicators([center]);
+                const readInd = () => [...document.querySelectorAll('.spear-attack')].map(e => e.dataset.row + ',' + e.dataset.col).sort();
+                const ind1 = readInd();
+                // 在中心 up 范围的一个格放 P2 目标（直接放网格，绕开布阵半区入口限制）
+                const targetCell = upOption.cells.find(c => c.row >= 0 && c.row < g.gridSizeY && c.col >= 0 && c.col < g.gridSizeX && !g.grid[c.row][c.col]);
+                if (!targetCell) return { error: 'no target cell in up range' };
+                const EnemyUnit = center.constructor;
+                const enemy = new EnemyUnit(2, targetCell.row, targetCell.col, 'civilian');
+                enemy.id = 'ui3_candidate_target';
+                enemy.health = enemy.maxHealth = 90;
+                g.grid[targetCell.row][targetCell.col] = enemy;
+                g.formationManager.checkAllFormations(1);
+                const lock = center.autoAttackRangeLock;
+                g.spearmanManager.showAttackIndicators([center]);
+                const ind2 = readInd();
+                return {
+                    formations: fs.length, ind1, ind2,
+                    lock: lock ? { direction: lock.direction, cells: lock.cells } : null,
+                    enemyHp: enemy.health,
+                    candidatesAfter: g.formationManager.getFormationsForPiece(center.id).length,
+                    upCells: upOption.cells.map(c => c.row + ',' + c.col).sort()
+                };
+            })()`);
+            assert(out && !out.error, '页面执行失败：' + q(out));
+            assert(out.formations === 4, '中心应属于 4 个候选阵型，实际 ' + out.formations);
+            assert(out.ind1.length === 8, '首次自动攻击前选中应显示 8 个范围格，实际 ' + q(out.ind1));
+            const allOptCells = out.ind1.slice().sort();
+            assert(allOptCells.length === 8 && new Set(allOptCells).size === 8, '8 格范围应互不重复：' + q(allOptCells));
+            assert(out.lock && out.lock.direction === 'up', '首次自动攻击后应锁定 up，实际 ' + q(out.lock));
+            assert(out.enemyHp < 90, '首次自动攻击应命中 up 范围敌人，HP=' + out.enemyHp);
+            assert(out.ind2.length === 2 && q(out.ind2) === q(out.upCells), '锁定后选中应只显示 up 2 格：' + q({ ind2: out.ind2, up: out.upCells }));
+            assert(out.candidatesAfter === 4, '锁定后候选阵型仍应 4 个（仅范围锁定），实际 ' + out.candidatesAfter);
+            return `界面范围 8→2（up：${out.upCells.join(' / ')}）；锁 up；候选仍 4 个`;
+        });
     } finally {
         if (cdp) cdp.close(); try { edge && edge.kill(); } catch (_) {} try { server && server.kill(); } catch (_) {} await sleep(350); try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (_) {}
     }

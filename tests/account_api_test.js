@@ -242,7 +242,13 @@ async function main() {
             const a = await api('/server/accounts.js');
             const b = await api('/server/engine/match.js');
             assert(a.status === 403 && b.status === 403, `应 403，实际 ${a.status}/${b.status}`);
-            return 'server/ 目录已拦截';
+            // 生产安全事故回归：账号库（含 passwordSalt/passwordHash）、续玩密钥、部署/审阅文档不得被静态托管
+            for (const p of ['/data/accounts.json', '/data/accounts-secret', '/data/accounts.json.bak', '/data/online-resume-secret',
+                '/docs/%E9%83%A8%E7%BD%B2%E8%AF%B4%E6%98%8E.md', '/AGENTS.md', '/.deploy/warpiece.service']) {
+                const r = await api(p);
+                assert(r.status === 403, `${p} 应 403，实际 ${r.status}`);
+            }
+            return 'server/、data/accounts*、online-resume-secret、docs/、AGENTS.md、.deploy/ 均已拦截（403）';
         });
 
         let bugId = null;

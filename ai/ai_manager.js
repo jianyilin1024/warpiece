@@ -84,25 +84,27 @@ class AIManager {
     }
 
     _getActionCost(pieceOrInfo) {
-        const type = pieceOrInfo.type;
-        const hasFormation = pieceOrInfo.hasFormation && pieceOrInfo.formations && pieceOrInfo.formations.size > 0;
-
-        if (hasFormation) {
-            let unitCount = 2;
-            const formations = pieceOrInfo.formations;
-            if (formations) {
-                const firstFormation = formations.values().next().value;
-                if (this.game.formationManager) {
-                    const realCount = this.game.formationManager.getUnityFormationUnitCountFromFormations(formations);
-                    if (realCount > 0) unitCount = realCount;
-                }
+        // 与真实引擎保持同一规则：未在阵型中首次移动 1 AP；在阵型中 1/x（x=回合开始所属最大候选阵型人数）。
+        // 优先直接询问移动管理器的回合开始快照；AI 若只拿到单位信息，再回退到其 turnStart* 字段。
+        const g = this.game;
+        if (pieceOrInfo && pieceOrInfo.id != null && g && g.movementManager &&
+            typeof g.movementManager.getActionPointCost === 'function') {
+            let live = null;
+            if (g.unitRegistry && typeof g.unitRegistry.getById === 'function') live = g.unitRegistry.getById(pieceOrInfo.id);
+            if (!live && Array.isArray(g.pieces)) live = g.pieces.find(p => p && p.id === pieceOrInfo.id && !p.isDead);
+            if (!live && Array.isArray(g.grid) && pieceOrInfo.row != null && pieceOrInfo.col != null) {
+                const cell = g.grid[pieceOrInfo.row] && g.grid[pieceOrInfo.row][pieceOrInfo.col];
+                if (cell && cell.id === pieceOrInfo.id) live = cell;
             }
-            return 1 / unitCount;
+            if (live && !live.isDead) return g.movementManager.getActionPointCost(live);
         }
-
-        if (type === 'elephant_warrior') return 4;
-        if (type === 'ballista') return 2;
-        if (type === 'cavalry' || type === 'knight') return 2;
+        const snapshotFormations = pieceOrInfo && pieceOrInfo.turnStartFormations;
+        if (pieceOrInfo && pieceOrInfo.turnStartFormationStatus &&
+            snapshotFormations && snapshotFormations.size > 0 && g.formationManager &&
+            typeof g.formationManager.getUnityFormationUnitCountFromFormations === 'function') {
+            const realCount = g.formationManager.getUnityFormationUnitCountFromFormations(snapshotFormations);
+            if (realCount > 0) return 1 / realCount;
+        }
         return 1;
     }
 
@@ -185,9 +187,14 @@ class AIManager {
     _extractUnitInfo(piece) {
         const hasFormation = piece.formations && piece.formations.size > 0;
         const moveActionCost = this._getActionCost({
+            id: piece.id,
+            row: piece.row,
+            col: piece.col,
             type: piece.type,
             hasFormation,
-            formations: piece.formations
+            formations: piece.formations,
+            turnStartFormationStatus: piece.turnStartFormationStatus,
+            turnStartFormations: piece.turnStartFormations
         });
 
         return {

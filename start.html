@@ -555,6 +555,7 @@
         }
     </style>
     <link rel="stylesheet" href="styles/notices.css">
+    <link rel="stylesheet" href="styles/settings.css">
     <script src="utils/ui_theme.js"></script>
 </head>
 <body>
@@ -701,12 +702,12 @@
                             <label class="form-label">游戏模式</label>
                             <div class="mode-radio-group">
                                 <label class="mode-radio">
-                                    <input type="radio" name="room-mode" value="standard" checked>
-                                    <span class="mode-radio-label">标准模式</span>
+                                    <input type="radio" name="room-mode" value="deployment" checked>
+                                    <span class="mode-radio-label">排兵布阵模式（默认）</span>
                                 </label>
                                 <label class="mode-radio">
-                                    <input type="radio" name="room-mode" value="deployment">
-                                    <span class="mode-radio-label">排兵布阵</span>
+                                    <input type="radio" name="room-mode" value="standard">
+                                    <span class="mode-radio-label">经营模式</span>
                                 </label>
                             </div>
                         </div>
@@ -750,6 +751,8 @@
     </div>
 
     <script src="ui/notice_center.js"></script>
+    <script src="ui/compact_mode.js"></script>
+    <script src="utils/ui_settings.js"></script>
     <script src="managers/save_codec.js?v=2"></script>
     <script src="utils/api_client.js"></script>
     <script src="utils/account_session.js"></script>
@@ -784,6 +787,12 @@
         };
         
         let currentGameMode = null;
+
+        /** 明确要开新局/读别的档时，清掉上一局的“刷新自动续玩”快照（避免刷新模式选择页时恢复成旧局） */
+        function clearLocalAutoResume() {
+            try { sessionStorage.removeItem('wp.autoResume.v1'); } catch (_) { /* ignore */ }
+            try { sessionStorage.removeItem('random_map_options'); } catch (_) { /* ignore */ }
+        }
         
         const modeNames = {
             [GameMode.HOTSEAT]: '热座对战',
@@ -825,7 +834,7 @@
                     if (item.roundNumber) {
                         const detail = document.createElement('div');
                         detail.className = 'modal-item-detail';
-                        let label = '回合 ' + item.roundNumber + (item.gameMode === 'deployment' ? ' · 排兵布阵' : ' · 标准');
+            let label = '回合 ' + item.roundNumber + (item.gameMode === 'deployment' ? ' · 排兵布阵模式' : ' · 经营模式');
                         if (item.gameModeType === 'ai') label += ' · 人机';
                         else if (item.gameModeType === 'ai_vs_ai') label += ' · AI 对战';
                         else if (item.gameModeType === 'hotseat') label += ' · 热座';
@@ -975,6 +984,7 @@
         // 开始新游戏
         document.getElementById('new-game-btn').addEventListener('click', () => {
             // 单机开局前清掉联机残留，免得被当成在线对局
+            clearLocalAutoResume();
             sessionStorage.removeItem('online_room_id');
             sessionStorage.removeItem('online_player_id');
             sessionStorage.removeItem('online_battle_active');
@@ -983,7 +993,8 @@
             if (currentGameMode === GameMode.AI) {
                 sessionStorage.setItem('game_mode', 'ai');
                 sessionStorage.setItem('ai_player', '2');
-                sessionStorage.setItem('game_start_mode', 'deployment');
+            // 2026-12-20：人机新局同样先进入“随机地图设置 + 模式选择”，由玩家决定长宽/权重及排兵布阵/经营
+                sessionStorage.removeItem('game_start_mode');
             } else {
                 sessionStorage.setItem('game_mode', 'hotseat');
                 sessionStorage.removeItem('ai_player');
@@ -1008,6 +1019,7 @@
                 const compact = await LocalSaveStore.load(account.id, item.id);
                 if (!compact) throw new Error('本机存档不存在或已被删除');
                 if (!SaveCodec.validate(compact, 'game_save')) throw new Error('本机存档内容已损坏或类型不正确');
+                clearLocalAutoResume();
                 sessionStorage.setItem('load_save_data', JSON.stringify(compact));
                 applySaveModeToSession(compact);
                 window.location.href = 'index.html?loadFromFile=true';
@@ -1079,8 +1091,8 @@
             try {
                 if (window.WpNotify && typeof window.WpNotify.choose === 'function') {
                     return await window.WpNotify.choose('载入的地图没有预置单位，请选择游戏模式', [
-                        { label: '对战模式', value: 'standard', primary: true },
-                        { label: '排兵布阵', value: 'deployment' },
+                        { label: '排兵布阵模式（默认）', value: 'deployment', primary: true },
+                        { label: '经营模式', value: 'standard' },
                         { label: '取消', value: null }
                     ]);
                 }
@@ -1095,6 +1107,7 @@
                 showModal('选择地图', maps, (item) => {
                     ApiClient.loadMap(item.filename).then(async mapData => {
                         const jsonStr = JSON.stringify(mapData);
+                        clearLocalAutoResume();
                         sessionStorage.setItem('load_map_data', jsonStr);
                         
                         if (currentGameMode === GameMode.AI) {
@@ -1186,7 +1199,7 @@
                 const roundText = d && d.round ? ('第 ' + d.round + ' 回合 · ') : '';
                 document.getElementById('waiting-room-info').innerHTML = `
                     <div>续玩对局: <strong>${String((d && d.mapName) || '').replace(/\.json$/i, '')}</strong></div>
-                    <div>${roundText}模式: ${d && d.mode === 'deployment' ? '排兵布阵' : '标准模式'}</div>
+                <div>${roundText}模式: ${d && d.mode === 'deployment' ? '排兵布阵模式' : '经营模式'}</div>
                     <div>对方也进入在线大厅并点击同一局的「继续上局」后，双方自动进入恢复对局</div>
                     <div style="margin-top:6px;color:#94a3b8;">等待期间本机续玩存档不会删除；可点「取消等待」稍后再试</div>
                 `;
@@ -1228,7 +1241,7 @@
                 document.getElementById('waiting-room-info').innerHTML = `
                     <div>房间号: <strong>${d.roomId}</strong></div>
                     <div>地图: ${mapDisplayName(d.mapName)}</div>
-                    <div>模式: ${d.mode === 'deployment' ? '排兵布阵' : '标准模式'}</div>
+                <div>模式: ${d.mode === 'deployment' ? '排兵布阵模式' : '经营模式'}</div>
                     <div>把房间号发给对手，或让他在左侧房间列表点「加入」</div>
                 `;
             });
@@ -1247,6 +1260,7 @@
                 }
                 try {
                     sessionStorage.setItem('load_map_data', JSON.stringify(data.mapData));
+                    clearLocalAutoResume();
                 } catch (err) {
                     alert('地图数据无法传输：' + err.message);
                     showLobbyMain();
@@ -1327,8 +1341,8 @@
             }
 
             const modeLabels = {
-                'standard': '标准模式',
-                'deployment': '排兵布阵'
+                'standard': '经营模式',
+                'deployment': '排兵布阵模式'
             };
 
             roomsData.forEach(room => {
@@ -1419,7 +1433,7 @@
                 card.dataset.resumeId = rec.resumeId;
                 card.dataset.playerId = String(rec.playerId);
                 const mapLabel = String(rec.mapName || '未知地图').replace(/\.json$/i, '');
-                const modeLabel = rec.mode === 'deployment' ? '排兵布阵' : '标准模式';
+                const modeLabel = rec.mode === 'deployment' ? '排兵布阵模式' : '经营模式';
                 const opp = rec.opponentName ? ('对手：' + rec.opponentName + ' · ') : '';
                 const stateText = rec.state === 'disconnected' ? '已断线保存' : '进行中';
                 const when = formatResumeTime(rec.disconnectedAt || rec.updatedAt || rec.savedAt);
@@ -1576,6 +1590,7 @@
                     }
 
                     sessionStorage.setItem('load_map_data', dataToStore);
+                    clearLocalAutoResume();
 
                     if (currentGameMode === GameMode.AI) {
                         sessionStorage.setItem('game_mode', 'ai');
@@ -1696,6 +1711,7 @@
                     }
 
                     sessionStorage.setItem('load_save_data', text);
+                    clearLocalAutoResume();
                     applySaveModeToSession(meta || {});
                     window.location.href = 'index.html?loadFromFile=true';
                 } catch (err) {

@@ -26,54 +26,54 @@ class AxeWarriorManager extends UnitManager {
         return 'right';
     }
     
-    getAttackTargets(piece) {
-        if (piece.type !== 'axe_warrior') return [];
-        
-        const targets = [];
-        
-        const wedgeDirection = this.getWedgeFormationDirection(piece);
-        
-        if (wedgeDirection) {
-            const offset = this.getDirectionOffset(wedgeDirection);
-            
-            for (let distance = 1; distance <= 2; distance++) {
-                const targetRow = piece.row + offset.row * distance;
-                const targetCol = piece.col + offset.col * distance;
-                
-                if (targetRow >= 0 && targetRow < this.game.gridSizeY &&
-                    targetCol >= 0 && targetCol < this.game.gridSizeX) {
-                    
-                    const targetPiece = this.game.grid[targetRow][targetCol];
-                    if (targetPiece && !targetPiece.isDead && targetPiece.player !== piece.player) {
-                        targets.push({
-                            piece: targetPiece,
-                            row: targetRow,
-                            col: targetCol,
-                            distance: distance
-                        });
-                    }
-                }
-            }
-        } else {
-            const offset = this.getDirectionOffset(piece.direction || 'right');
-            const targetRow = piece.row + offset.row;
-            const targetCol = piece.col + offset.col;
-            
-            if (targetRow >= 0 && targetRow < this.game.gridSizeY &&
-                targetCol >= 0 && targetCol < this.game.gridSizeX) {
-                
-                const targetPiece = this.game.grid[targetRow][targetCol];
-                if (targetPiece && !targetPiece.isDead && targetPiece.player !== piece.player) {
-                    targets.push({
-                        piece: targetPiece,
-                        row: targetRow,
-                        col: targetCol,
-                        distance: 1
-                    });
-                }
+    /**
+     * 战斧兵当前可用攻击格（不筛选目标）：
+     *  - 候选阵型模式：叠加所有包含该单位的 axe_wedge 阵型范围（X 形阵中心 = 4 方向各 2 格）；
+     *  - 若已被自动攻击锁定（战斧本身手动，保留兼容）只取锁定范围；
+     *  - 无阵型：自身朝向面前 1 格。
+     */
+    getAttackRangeCells(piece) {
+        if (!piece || piece.type !== 'axe_warrior') return [];
+        const fm = this.game.formationManager;
+        if (fm && typeof fm.getMemberAttackRanges === 'function') {
+            const ranges = fm.getMemberAttackRanges(piece);
+            if (Array.isArray(ranges) && ranges.length) {
+                return ranges.map(c => ({ row: c.row, col: c.col }));
             }
         }
-        
+        const wedgeDirection = this.getWedgeFormationDirection(piece);
+        if (wedgeDirection) {
+            const offset = this.getDirectionOffset(wedgeDirection);
+            return [1, 2].map(distance => ({
+                row: piece.row + offset.row * distance,
+                col: piece.col + offset.col * distance
+            })).filter(c => c.row >= 0 && c.row < this.game.gridSizeY && c.col >= 0 && c.col < this.game.gridSizeX);
+        }
+        const offset = this.getDirectionOffset(piece.direction || 'right');
+        const targetRow = piece.row + offset.row;
+        const targetCol = piece.col + offset.col;
+        if (targetRow < 0 || targetRow >= this.game.gridSizeY || targetCol < 0 || targetCol >= this.game.gridSizeX) return [];
+        return [{ row: targetRow, col: targetCol }];
+    }
+
+    getAttackTargets(piece) {
+        if (piece.type !== 'axe_warrior') return [];
+        const targets = [];
+        const seen = new Set();
+        for (const cell of this.getAttackRangeCells(piece)) {
+            const key = `${cell.row},${cell.col}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            const targetPiece = this.game.grid[cell.row] && this.game.grid[cell.row][cell.col];
+            if (targetPiece && !targetPiece.isDead && targetPiece.player !== piece.player) {
+                targets.push({
+                    piece: targetPiece,
+                    row: cell.row,
+                    col: cell.col,
+                    distance: Math.max(Math.abs(cell.row - piece.row), Math.abs(cell.col - piece.col))
+                });
+            }
+        }
         return targets;
     }
     
@@ -101,8 +101,10 @@ class AxeWarriorManager extends UnitManager {
         const targets = this.getAttackTargets(piece);
         if (targets.length === 0) return false;
         
-        const wedgeDirection = this.getWedgeFormationDirection(piece);
-        const isInFormation = wedgeDirection !== null;
+        const fm = this.game.formationManager;
+        const hasCandidateWedge = !!(fm && typeof fm.getAttackOptionsForPiece === 'function' &&
+            fm.getAttackOptionsForPiece(piece).some(o => o.kind === 'axe_wedge'));
+        const isInFormation = this.getWedgeFormationDirection(piece) !== null || hasCandidateWedge;
         const attackPower = isInFormation ? (piece.attackPower || 12) : 8;
         
         // 护甲耐久的额外伤害由攻击管线的 _handleAxeWarriorArmorDamage 统一处理
@@ -132,16 +134,13 @@ class AxeWarriorManager extends UnitManager {
         }
 
         const cells = [];
+        const seen = new Set();
         for (const piece of pieces) {
-            const wedgeDirection = this.getWedgeFormationDirection(piece);
-            if (wedgeDirection) {
-                const offset = this.getDirectionOffset(wedgeDirection);
-                for (let distance = 1; distance <= 2; distance++) {
-                    cells.push({ row: piece.row + offset.row * distance, col: piece.col + offset.col * distance });
-                }
-            } else {
-                const offset = this.getDirectionOffset(piece.direction || 'right');
-                cells.push({ row: piece.row + offset.row, col: piece.col + offset.col });
+            for (const c of this.getAttackRangeCells(piece)) {
+                const key = `${c.row},${c.col}`;
+                if (seen.has(key)) continue;
+                seen.add(key);
+                cells.push(c);
             }
         }
         return this.showRangeCells(cells, {

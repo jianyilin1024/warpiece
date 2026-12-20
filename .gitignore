@@ -17,6 +17,7 @@ venv/
 .env.*
 data/accounts.json
 data/accounts-secret
+data/accounts*
 data/online-resume-secret
 data/saves/*
 !data/saves/.gitkeep
@@ -32,17 +33,27 @@ replays/*
 # Local deployment / automation / editor state
 .deploy/
 plugins/
+scripts/
 tunnel_url.txt
 tunnel.log
 server.log
 server_install.log
 *.docx
 *.xlsx
+*.rar
 *.code-workspace
 .vscode/
 .idea/
 .DS_Store
 Thumbs.db
+AGENTS.md
+任务对话全记录.md
+gpt-opencode-go*
 
-# Test run outputs
+# Internal working notes / reports / conversation archive
+docs/协作者评审_*/
+docs/部署说明.md
+docs/测试执行报告_*.md
+docs/对话要求记录.md
 tests/results/
+tests/spike_authoritative.js

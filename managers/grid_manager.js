@@ -78,6 +78,19 @@ class GridManager {
         });
     }
 
+    /** 显示偏好与设置面板共用 localStorage['wp.settings.v1']（Shift 临时显示不写入） */
+    _persistDisplayPrefs() {
+        try {
+            if (typeof localStorage === 'undefined') return;
+            let prefs = {};
+            try { prefs = JSON.parse(localStorage.getItem('wp.settings.v1') || '{}') || {}; } catch (_) { prefs = {}; }
+            prefs.heightNumbers = this.heightDisplayActive === true;
+            prefs.heightEdges = this.showHeightEdges !== false;
+            prefs.gridLines = this.showGridLines !== false;
+            localStorage.setItem('wp.settings.v1', JSON.stringify(prefs));
+        } catch (_) { /* 隐私模式忽略 */ }
+    }
+
     /**
      * 显示高度标签（同时打开“高度数字”设置）
      */
@@ -85,6 +98,7 @@ class GridManager {
         this.heightDisplayActive = true;
         this._setHeightLabelsVisible(true);
         this._syncStylePanel();
+        this._persistDisplayPrefs();
     }
     
     /**
@@ -94,6 +108,7 @@ class GridManager {
         this.heightDisplayActive = false;
         if (!this.shiftHeightActive) this._setHeightLabelsVisible(false);
         this._syncStylePanel();
+        this._persistDisplayPrefs();
     }
 
     /** 切换高度数字显示（保留给旧调用/脚本） */
@@ -107,6 +122,7 @@ class GridManager {
         this.showHeightEdges = !!visible;
         this._applyDisplayOptions();
         this._syncStylePanel();
+        this._persistDisplayPrefs();
     }
 
     /** 格线开关 */
@@ -114,6 +130,7 @@ class GridManager {
         this.showGridLines = !!visible;
         this._applyDisplayOptions();
         this._syncStylePanel();
+        this._persistDisplayPrefs();
     }
 
     /** 高度数字开关 */
@@ -357,12 +374,15 @@ class GridManager {
      * @param {Array} basePositions - 基地位置数组，用于避开地形生成
      * @returns {Object} 包含terrainMap、riverMap、riverDepth的对象
      */
-    generateTerrainMap(seed, basePositions) {
+    generateTerrainMap(seed, basePositions, options = {}) {
         const GRID_WIDTH = this.game.gridSizeX;
         const GRID_HEIGHT = this.game.gridSizeY;
         // 统一使用噪声地形生成器（地图编辑器/运行时同一实现）
         if (typeof TerrainGenerator !== 'undefined') {
-            return TerrainGenerator.generate(seed, GRID_WIDTH, GRID_HEIGHT, { basePositions: basePositions || [] });
+            return TerrainGenerator.generate(seed, GRID_WIDTH, GRID_HEIGHT, {
+                basePositions: basePositions || [],
+                weights: options.weights || (options && options.water != null ? options : undefined)
+            });
         }
         const rng = this.seededRandom(seed);
         
@@ -1295,13 +1315,9 @@ class GridManager {
         const heightLabel = document.createElement('div');
         heightLabel.className = 'height-label';
         heightLabel.textContent = height;
-        heightLabel.style.cssText = [
-            'position:absolute;top:50%;left:50%;',
-            'transform:translate(-50%,-50%);',
-            'font-size:12px;font-weight:bold;color:white;',
-            'text-shadow:1px 1px 2px black,-1px -1px 2px black,1px -1px 2px black,-1px 1px 2px black;',
-            'pointer-events:none;z-index:3;display:' + (this.heightDisplayActive ? 'block' : 'none') + ';'
-        ].join('');
+        // 2026-12-20：高度数字移到格子右下角，去掉深色衬底；小号、低对比，尽量不抢地形与单位的视觉注意力
+        heightLabel.style.cssText = 'position:absolute;right:3px;bottom:1px;left:auto;top:auto;transform:none;' +
+            'pointer-events:none;z-index:3;display:' + (this.heightDisplayActive ? 'block' : 'none') + ';';
         cell.appendChild(heightLabel);
 
         return cell;
@@ -1339,8 +1355,14 @@ class GridManager {
             ];
         }
 
-        const seed = Math.floor(Math.random() * 100000);
-        const { terrainMap, riverMap, riverDepth } = this.generateTerrainMap(seed, basePositions);
+        // 随机地图设置（未读取存档/地图时）：种子/长宽/权重来自模式选择页；默认权重对齐经典山地1
+        const mapOpts = this.game.randomMapOptions || {};
+        const seed = (mapOpts.seed != null && Number.isFinite(Number(mapOpts.seed)))
+            ? Number(mapOpts.seed)
+            : Math.floor(Math.random() * 1000000000);
+        this.game._lastTerrainSeed = seed;
+        this.game._lastTerrainWeights = mapOpts.weights ? Object.assign({}, mapOpts.weights) : null;
+        const { terrainMap, riverMap, riverDepth } = this.generateTerrainMap(seed, basePositions, mapOpts);
 
         const colorCache = this._buildColorCache();
 

@@ -208,19 +208,20 @@ class AttackManager {
         }
         if (anyUnitExists && allMarked) {
             console.log(`[AttackManager] 阵型攻击跳过 → 所有单位均已标记`);
-            return; // 所有单位都已攻击过 → 跳过
+            return false; // 所有单位都已攻击过 → 跳过
         }
 
         // 检查健壮民夫绑定攻击
         if (attackType === 'traditional') {
             const strongCivilianKey = `strong_civilian-${attackKey}`;
             if (this.game.playerManager.hasUsedStrongCivilianAttack(strongCivilianKey)) {
-                return;
+                return false;
             }
         }
 
         // ★ 多格单位去重：同一 piece 只处理一次
         const processedPieces = new Set();
+        let anyTargetHandled = false;
 
         for (const pos of attackPositions) {
             let col = pos.col;
@@ -263,6 +264,7 @@ class AttackManager {
 
             // 记录
             this.recordAttack(attackingPlayer, attackKey, pos.row, pos.col);
+            anyTargetHandled = true;
 
             // ★ 统一死亡处理
             this._checkAndHandleDeath(targetPiece);
@@ -293,6 +295,7 @@ class AttackManager {
             const scKey = `strong_civilian-${attackKey}`;
             this.game.playerManager.recordStrongCivilianAttack(scKey, attackingPlayer);
         }
+        return anyTargetHandled;
     }
 
     // ════════════════════════════════════════════

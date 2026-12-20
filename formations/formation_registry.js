@@ -106,7 +106,9 @@ class FormationRegistry {
         try {
             const rules = this._rules();
             if (!rules) throw new Error('FormationRules 未加载');
-            const descriptors = rules.detectAll(this._adapter());
+            // 主游戏采用候选阵型模式：同一单位可同时参与多个方向/成员的阵型（X 形长矛阵等）
+            const detect = typeof rules.detectAllCandidates === 'function' ? rules.detectAllCandidates : rules.detectAll;
+            const descriptors = detect.call(rules, this._adapter());
             for (const desc of descriptors) {
                 const entry = this._toEntry(desc);
                 this._attachManagerState(entry, desc);
@@ -338,13 +340,20 @@ class FormationRegistry {
 
     _allAlivePieces() {
         const out = [];
+        const seen = new Set();
         const grid = this.game.grid || [];
         for (let row = 0; row < (this.game.gridSizeY || grid.length); row++) {
             const line = grid[row];
             if (!Array.isArray(line)) continue;
             for (let col = 0; col < (this.game.gridSizeX || line.length); col++) {
                 const piece = line[col];
-                if (piece && !piece.isDead) out.push(piece);
+                // 多格单位（象兵/床弩）占据多个网格格；阵型检测按“单位”计，必须按单位 ID 去重
+                if (piece && !piece.isDead) {
+                    const key = piece.id != null ? String(piece.id) : piece;
+                    if (seen.has(key)) continue;
+                    seen.add(key);
+                    out.push(piece);
+                }
             }
         }
         return out;

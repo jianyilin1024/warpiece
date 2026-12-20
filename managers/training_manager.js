@@ -12,6 +12,75 @@ class TrainingManager {
         this.game = game;
         this.trainingWindowOpen = false;
     }
+
+    /**
+     * 训练后真实属性（与 completeTraining 使用同一份 Unit.setUnitProperties / data/units.json 数据源）。
+     * 菜单描述一律由这里生成，避免手写文案与转职后的引擎属性脱节。
+     */
+    getTrainingStats(type) {
+        try {
+            if (typeof Unit === 'undefined' || typeof Unit.setUnitProperties !== 'function') return null;
+            const probe = new Unit(1, 0, 0, 'civilian');
+            Unit.setUnitProperties(probe, type);
+            return {
+                hp: probe.maxHealth != null ? probe.maxHealth : probe.health,
+                atk: probe.attackPower != null ? probe.attackPower : 0,
+                move: probe.moveSpeed != null ? probe.moveSpeed : 0,
+                armor: probe.armor ? (Number(probe.armor.value) || 0) : 0,
+                range: probe.attackRange != null ? probe.attackRange : 0
+            };
+        } catch (_) {
+            return null;
+        }
+    }
+
+    /** 生成训练按钮的统一属性描述：只写真实基础属性 + 稳定的机制说明（不写易失真/条件加成的数值）。 */
+    describeTraining(type) {
+        const stats = this.getTrainingStats(type);
+        const notes = {
+            swift_civilian: ['轻装单位'],
+            thrower_civilian: ['投掷攻击'],
+            strong_civilian: [],
+            sword_warrior: [],
+            spearman: ['楔形阵攻击伤害随移动距离提升'],
+            knight_apprentice: ['需成矢型阵才可攻击'],
+            armor_destroyer: ['破甲6', '灵活攻击'],
+            cavalry: ['可切换近战/骑射形态'],
+            axe_warrior: ['碎甲1'],
+            strongman: ['冲击1'],
+            shield_bearer: ['可立盾防护'],
+            archer: ['远程射击'],
+            crossbowman: ['破甲2', '灵活攻击'],
+            knight: ['自动攻击', '冲锋'],
+            healer: ['可治疗友军'],
+            mage: ['魔法攻击'],
+            ballista: ['大型单位', '上弦后手动瞄准发射']
+        }[type] || [];
+        if (!stats) return notes.join('，');
+        const parts = [`生命值${stats.hp}`];
+        if (stats.atk > 0) parts.push(`攻击力${stats.atk}`);
+        if (stats.armor > 0) parts.push(`护甲${stats.armor}`);
+        if (stats.move > 0) parts.push(`移速${stats.move}`);
+        if (stats.range > 1) parts.push(`射程${stats.range}`);
+        if (notes.length) parts.push(notes.join('，'));
+        return parts.join('，');
+    }
+
+    /** 批量升级面板：所有按钮描述从同一真实属性/说明来源刷新（避免两套文案各自失真）。 */
+    _applyBatchTrainingDescriptions(html) {
+        const typeByKey = {
+            'swift': 'swift_civilian', 'thrower': 'thrower_civilian', 'strong': 'strong_civilian',
+            'sword': 'sword_warrior', 'spear': 'spearman', 'knight-apprentice': 'knight_apprentice',
+            'armor-destroyer': 'armor_destroyer', 'cavalry': 'cavalry', 'axe': 'axe_warrior',
+            'strongman': 'strongman', 'shield': 'shield_bearer', 'archer': 'archer',
+            'crossbowman': 'crossbowman', 'ballista': 'ballista', 'knight': 'knight',
+            'mage': 'mage', 'healer': 'healer'
+        };
+        return html.replace(/(<button id="batch-train-([^"]+)"[\s\S]*?<span class="btn-desc">)[^<]*(<\/span>)/g, (m, pre, key, post) => {
+            const type = typeByKey[key];
+            return type ? pre + this.describeTraining(type) + post : m;
+        });
+    }
     
     /**
      * 处理升级按键事件
@@ -256,6 +325,9 @@ class TrainingManager {
             }
         }
         
+        for (const training of trainings) {
+            training.desc = this.describeTraining(training.type);
+        }
         return trainings;
     }
     
@@ -678,6 +750,8 @@ class TrainingManager {
             optionsHTML = `<p class="training-desc">选中的单位类型不一致，无法批量升级。</p>`;
         }
         
+        // 所有批量按钮描述统一由真实属性生成（与单选/训练后详情同源）
+        optionsHTML = this._applyBatchTrainingDescriptions(optionsHTML);
         selectionWindow.innerHTML = `
             <h3 class="training-title">${title}</h3>
             <p class="training-desc">已选中${selectedCount}个单位</p>

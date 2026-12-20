@@ -59,15 +59,32 @@
     transform: scale(1.05);
 }
 
-/* H 键高度数字：半透明底，保证在草地/土黄上都可读 */
+/* 高度数字（2026-12-20）：当前格右下角、无深色衬底、小号低对比，尽量不抢眼 */
 .cell .height-label {
-    background: rgba(15, 23, 42, 0.62);
-    border-radius: 3px;
-    min-width: 14px;
-    padding: 0 2px;
-    text-align: center;
-    line-height: 15px;
+    position: absolute;
+    right: 3px;
+    bottom: 1px;
+    left: auto;
+    top: auto;
+    transform: none;
+    background: transparent;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    min-width: 0;
+    padding: 0;
+    margin: 0;
+    text-align: right;
+    line-height: 1;
+    font-size: 9px;
+    font-weight: 600;
+    letter-spacing: 0;
+    color: rgba(255, 255, 255, 0.58);
+    text-shadow: 0 1px 1px rgba(0, 0, 0, 0.30);
+    opacity: 0.92;
     z-index: 3;
+    pointer-events: none;
+    user-select: none;
 }
 
 /* 格线：比格子本身稍深；相邻异色格取更暗的那条，只画 1px 且相邻格共用 */

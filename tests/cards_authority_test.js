@@ -152,15 +152,26 @@ function visCount(s) {
     await check('07 光武附体：无 aliveUnits 也不抛错；同步造成范围伤害/击杀；空地图拒绝', async () => {
         const { m, g } = await setup({ hand: ['light_possession'], ap: 15 });
         assert(g.aliveUnits === undefined || g.aliveUnits instanceof Set, '前置：确认 aliveUnits 未初始化情况');
-        const sumHealth = () => {
-            let total = 0;
-            for (let r = 0; r < g.gridSizeY; r++) for (let c = 0; c < g.gridSizeX; c++) {
-                const p = g.grid[r] && g.grid[r][c];
-                if (p && !p.isDead && Number.isFinite(p.health)) total += Math.max(0, p.health);
-            }
-            return total;
-        };
-        const before = sumHealth();
+      const sumHealth = () => {
+        let total = 0;
+        for (let r = 0; r < g.gridSizeY; r++) for (let c = 0; c < g.gridSizeX; c++) {
+          const p = g.grid[r] && g.grid[r][c];
+          if (p && !p.isDead && Number.isFinite(p.health)) total += Math.max(0, p.health);
+        }
+        return total;
+      };
+      // 稳定化：陨石在 7×7 里随机选 25/49 格，目标太少时可能全部落空（约 1% 概率偶发）；
+      // 在候选密集区补一批高血量目标，确保“造成范围伤害”断言稳定可复现（仍走同一张卡/同一结算路径）。
+      const DummyUnit = g.grid[10][30].constructor;
+      for (let i = 0; i < 18; i++) {
+        const r = 7 + Math.floor(i / 6), c = 27 + (i % 6);
+        if (g.grid[r][c]) continue;
+        const u = new DummyUnit(2, r, c, 'civilian');
+        u.id = 'light_possession_dummy_' + i;
+        u.health = u.maxHealth = 30;
+        g.grid[r][c] = u;
+      }
+      const before = sumHealth();
         const r = await play(m, 'light_possession');
         assert(r.ok && r.accepted.cost === 12, '光武附体应成功：' + q({ ok: r.ok, code: r.code, err: r.error }));
         const after = sumHealth();

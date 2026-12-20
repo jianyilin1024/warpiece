@@ -377,13 +377,18 @@ class BattleManager {
             return true;
         }
 
-        const enemyInBase1 = this.checkEnemyInBase(1);
-        const enemyInBase2 = this.checkEnemyInBase(2);
-
-        if (enemyInBase1 >= 2) {
-            game.endGame(2);
-        } else if (enemyInBase2 >= 2) {
+        // 占领空营：P1 的存活单位进入 P2 大营 ≥3（且营内无 P2 守军）→ P1 胜；反向同理。
+        // checkEnemyInBase(player) 返回的是“player 在对方大营中的存活单位数”（多格单位按 ID 去重），
+        // 旧代码把 1 的结果当成守方并反向判胜、且外层阈值 2 与内层 3 不一致。
+        const p1InP2Base = this.checkEnemyInBase(1);
+        const p2InP1Base = this.checkEnemyInBase(2);
+        if (p1InP2Base >= 3) {
             game.endGame(1);
+            return true;
+        }
+        if (p2InP1Base >= 3) {
+            game.endGame(2);
+            return true;
         }
 
         return false;
@@ -431,22 +436,25 @@ class BattleManager {
         const enemyBase = game.structureManager.getBase(enemyPlayer);
         if (!enemyBase) return false;
 
-        let myUnitsCount = 0;
-        let enemyUnitsCount = 0;
+        // 存活单位 ID 去重（象兵/床弩等多格单位会在网格中出现多次，不能按格子数计人）
+        const myUnitIds = new Set();
+        const enemyUnitIds = new Set();
 
         for (let row = enemyBase.startRow; row <= enemyBase.endRow; row++) {
             for (let col = enemyBase.startCol; col <= enemyBase.endCol; col++) {
                 if (row >= 0 && row < game.gridSizeY && col >= 0 && col < game.gridSizeX) {
                     const piece = game.grid[row][col];
-                    if (piece) {
-                        if (piece.player === player) myUnitsCount++;
-                        else enemyUnitsCount++;
+                    if (piece && !piece.isDead) {
+                        if (piece.player === player) myUnitIds.add(String(piece.id));
+                        else enemyUnitIds.add(String(piece.id));
                     }
                 }
             }
         }
 
-        return myUnitsCount >= 3 && enemyUnitsCount === 0 ? myUnitsCount : 0;
+        // 营内仍有守军则不触发占领；返回进攻方存活单位数（阈值统一由调用方/规则层判断为 3）
+        if (enemyUnitIds.size > 0) return 0;
+        return myUnitIds.size;
     }
 
     /**

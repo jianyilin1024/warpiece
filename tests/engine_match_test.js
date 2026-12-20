@@ -726,11 +726,11 @@ async function main() {
             assert(target.health === hp0, '被拒攻击不应扣血');
             const r = await m.applyIntent(1, { type: 'toggleCavalry', from: { row: 14, col: 20 }, mode: 'archer' });
             assert(r.ok && r.accepted && r.accepted.cavalryMode === 'archer' && cav.attackPower === 6, 'toggleCavalry 未接受或攻击力未更新：' + JSON.stringify({ ok: r.ok, code: r.code, acc: r.accepted, power: cav.attackPower }).slice(0, 360));
-            assert(m.actionPoints()[1] === 6, '切骑射应消耗首次移动 2 AP，实际 ' + m.actionPoints()[1]);
+            assert(m.actionPoints()[1] === 7, '切骑射应消耗首次移动 1 AP（未在阵型中首次移动规则），实际 ' + m.actionPoints()[1]);
             const atk = await m.applyIntent(1, { type: 'attack', from: { row: 14, col: 20 }, target: { row: 14, col: 25 } });
             assert(atk.ok && atk.accepted && atk.accepted.damaged && target.health < hp0 && atk.accepted.targetHp === target.health,
                 '切骑射后攻击未命中：' + JSON.stringify({ ok: atk.ok, code: atk.code, acc: atk.accepted, hp: target.health }).slice(0, 400));
-            assert(m.actionPoints()[1] === 5 && atk.events.some(e => e.op === 'attack'), '骑射 AP/事件异常：' + JSON.stringify({ ap: m.actionPoints(), ev: atk.events && atk.events.map(e => e.op) }));
+            assert(m.actionPoints()[1] === 6 && atk.events.some(e => e.op === 'attack'), '骑射 AP/事件异常：' + JSON.stringify({ ap: m.actionPoints(), ev: atk.events && atk.events.map(e => e.op) }));
             const again = await m.applyIntent(1, { type: 'attack', from: { row: 14, col: 20 }, target: { row: 14, col: 25 } });
             assert(!again.ok, '同回合同骑兵不应能射第二次');
             await m.applyIntent(1, { type: 'endTurn' });

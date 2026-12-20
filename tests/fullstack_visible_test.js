@@ -957,9 +957,14 @@ function q(v) { return JSON.stringify(v); }
             await clickText('人机对战');
             await clickText('开始新游戏');
             await waitFor(async () => (await evalJS('location.pathname')) === '/index.html', 25000, 'AI index');
-            await waitGame('typeof game !== "undefined"', 'AI game');
-            await clickText('标准模式');
-            await waitGame('typeof game !== "undefined" && !!game.aiPlayerId && (game.gameMode === "deployment" || game.gameMode === "standard")', 'AI 对局初始化');
+            // 2026-12-20：AI 新局同样先进入“随机地图设置 + 模式选择”，玩家可配长宽/权重并选择标准或布阵
+            await waitFor(async () => await evalJS(`typeof game !== 'undefined' && !!document.getElementById('mode-selection-screen') && getComputedStyle(document.getElementById('mode-selection-screen')).display !== 'none'`), 25000, 'AI 随机地图/模式选择');
+            await sleep(350);
+            const aiRandom = await evalJS(`({ panel: !!document.getElementById('random-map-panel'), width: (document.getElementById('random-map-width') || {}).value, height: (document.getElementById('random-map-height') || {}).value })`);
+            assert(aiRandom.panel && aiRandom.width === '50' && aiRandom.height === '30', 'AI 新局未显示随机地图设置/默认尺寸不对：' + q(aiRandom));
+            // 沿用原有 AI 布阵流程（随机地图设置已在上面验证；AI 布阵分支随后会验证 AI 自动布阵/攻击）
+            await clickText('排兵布阵');
+            await waitGame('typeof game !== "undefined" && !!game.aiPlayerId && game._gameInitialized && game.gameMode === "deployment" && !!game.buildingManager', 'AI 对局初始化');
             const aiMode = await evalJS('game.gameMode');
             if (aiMode === 'deployment') {
                 // AI 排兵布阵：P1 先放一个单位，再跳过准备；P2 由 AI 自动布阵
@@ -1092,7 +1097,8 @@ function q(v) { return JSON.stringify(v); }
                 const bg = () => btn() ? getComputedStyle(btn()).backgroundColor : null;
                 const out = {
                     list: window.UITheme.list().map(t => t.id),
-                    hasSwitcher: !!document.getElementById('ui-theme-switcher'),
+                    hasThemeSwitcher: !!document.getElementById('ui-theme-switcher'),
+                    hasSettingsButton: !!document.getElementById('ui-settings-toggle'),
                     defaultClass: document.documentElement.classList.contains('theme-parchment'),
                     get: window.UITheme.get(),
                     icons: document.querySelectorAll('.menu-icon svg').length
@@ -1115,7 +1121,7 @@ function q(v) { return JSON.stringify(v); }
                 window.UITheme.set('parchment'); await wait(500);
                 return out;
             })()`);
-            assert(data.hasSwitcher, '缺少主题切换器');
+            assert(!data.hasThemeSwitcher && data.hasSettingsButton, '旧主题药丸应已由设置按钮取代：' + q({ old: data.hasThemeSwitcher, settings: data.hasSettingsButton }));
             assert(data.defaultClass && data.get === 'parchment', '默认主题不是 A 羊皮纸：' + q({ c: data.defaultClass, g: data.get }));
             for (const id of ['parchment', 'obsidian', 'retro', 'glass']) {
                 assert(data.list.includes(id), '缺少主题 ' + id + '：' + q(data.list));

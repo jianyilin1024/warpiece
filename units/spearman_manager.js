@@ -260,12 +260,20 @@ class SpearmanManager extends UnitManager {
      * 优先取阵型对象切换后的成员攻击范围（FormationRules/registry 的 unitAttackRanges），
      * 没有注册表时退回楔形几何（正交 3/4 格、斜向 2/3 格）。
      */
-    getMemberAttackCells(piece, group) {
+    getGroupFormationKind(group) {
+        return group && group.isDiagonal ? 'spearman_wedge_diagonal' : 'spearman_wedge';
+    }
+
+    getGroupFormation(piece, group) {
         const fm = this.game.formationManager;
-        if (fm && typeof fm.getMemberAttackRanges === 'function') {
-            const ranges = fm.getMemberAttackRanges(piece);
-            if (Array.isArray(ranges)) return ranges;
-        }
+        if (!fm || typeof fm.findFormation !== 'function') return null;
+        try {
+            return fm.findFormation(this.getGroupFormationKind(group), piece.player, group.pieces);
+        } catch (_) { return null; }
+    }
+
+    /** 旧几何兜底：正交 3/4 格、斜向 2/3 格 */
+    getLegacyGroupMemberCells(piece, group) {
         const direction = (group && group.direction) || piece.direction || 'right';
         const offset = this.getDirectionOffset(direction);
         const distances = (group && group.isDiagonal) ? [2, 3] : [3, 4];
@@ -280,12 +288,59 @@ class SpearmanManager extends UnitManager {
         return cells;
     }
 
+    /**
+     * 自动/阵型组攻击时，该成员在指定楔形组中的有效攻击格：
+     *  - 已锁定自动攻击范围的单位：只使用锁定范围（即使另一个候选阵型方向不同）；
+     *  - 未锁定：使用该组对应候选阵型的成员范围（首次自动攻击触发后再锁定）；
+     *  - 无注册表/无候选阵型：退回旧楔形几何。
+     */
+    getEffectiveGroupMemberCells(piece, group) {
+        const fm = this.game.formationManager;
+        if (fm) {
+            const lock = typeof fm.getAutoAttackLock === 'function' ? fm.getAutoAttackLock(piece) : null;
+            const formation = this.getGroupFormation(piece, group);
+            if (lock && Array.isArray(lock.cells)) {
+                // 锁定范围只对首次自动攻击的那个阵型生效；该单位在其它候选阵型中不贡献攻击格
+                if (!formation || lock.formationId === formation.id) {
+                    return lock.cells.map(c => ({ row: c.row, col: c.col }));
+                }
+                return [];
+            }
+            const ranges = formation && formation.unitAttackRanges && formation.unitAttackRanges[String(piece.id)];
+            // 阵型对象显式把该成员范围切换为空数组时，必须尊重对象（不能回退旧几何）
+            if (formation && formation.unitRangeMode === 'replace' && Array.isArray(ranges)) {
+                return ranges.map(c => ({ row: c.row, col: c.col }));
+            }
+        }
+        return this.getLegacyGroupMemberCells(piece, group);
+    }
+
+    getMemberAttackCells(piece, group) {
+        return this.getEffectiveGroupMemberCells(piece, group);
+    }
+
+    /**
+     * 手动攻击（玩家按空格/右键）可用的全部攻击格：
+     *  - 未锁定：该长矛兵所属所有候选阵型范围的并集（X 形阵中心 = 4 个方向共 8 格）；
+     *  - 已锁定自动攻击范围：仅锁定范围；
+     *  - 无阵型/无注册表：回退旧几何。
+     */
+    getManualAttackCells(piece) {
+        const fm = this.game.formationManager;
+        if (fm && typeof fm.getMemberAttackRanges === 'function') {
+            const ranges = fm.getMemberAttackRanges(piece);
+            if (Array.isArray(ranges)) return ranges.map(c => ({ row: c.row, col: c.col }));
+        }
+        const group = this.findSpearmanWedgeGroups(piece.player).find(g => g.pieces.some(p => p.id === piece.id));
+        return group ? this.getLegacyGroupMemberCells(piece, group) : [];
+    }
+
     getAttackPositions(group) {
         const positions = [];
         const seen = new Set();
 
         for (const piece of group.pieces) {
-            for (const cell of this.getMemberAttackCells(piece, group)) {
+            for (const cell of this.getEffectiveGroupMemberCells(piece, group)) {
                 if (cell.row < 0 || cell.row >= this.game.gridSizeY ||
                     cell.col < 0 || cell.col >= this.game.gridSizeX) continue;
                 const key = `${cell.row},${cell.col}`;
@@ -426,8 +481,9 @@ class SpearmanManager extends UnitManager {
         
         // ★ 使用阵型方向，不是 piece.direction（单位自身朝向可能与阵型方向不同）
         // 攻击格来自阵型对象切换后的成员攻击范围；没有注册表时退回楔形几何
+        // 手动攻击：使用该长矛兵所有候选阵型范围的并集（已锁定时仅锁定范围）
         const targetCells = [];
-        for (const cell of this.getMemberAttackCells(piece, group)) {
+        for (const cell of this.getManualAttackCells(piece)) {
             const targetRow = cell.row;
             const targetCol = cell.col;
 
@@ -474,13 +530,10 @@ class SpearmanManager extends UnitManager {
         if (!group) return null;
         
         const direction = group.direction;
-        const offset = this.getDirectionOffset(direction);
-        const isDiagonal = group.isDiagonal;
-        const distances = isDiagonal ? [2, 3] : [3, 4];  // 对角 2-3，正交 3-4
-        
         const targets = [];
 
-        for (const cell of this.getMemberAttackCells(spearman, group)) {
+        // 手动攻击目标：多方向候选范围并集（自动攻击锁定后仅锁定范围）
+        for (const cell of this.getManualAttackCells(spearman)) {
             const targetRow = cell.row;
             const targetCol = cell.col;
             if (targetRow < 0 || targetRow >= this.game.gridSizeY ||
@@ -683,6 +736,9 @@ class SpearmanManager extends UnitManager {
                 if (this.game.formationManager && this.game.formationManager.markFormationAttack) {
                     this.game.formationManager.markFormationAttack(formationKind, player, group.pieces);
                 }
+                if (this.game.formationManager && typeof this.game.formationManager.lockGroupAutoAttack === 'function') {
+                    this.game.formationManager.lockGroupAutoAttack(group.pieces, formationKind, player);
+                }
                 for (const piece of group.pieces) {
                     this.playAttackAnimation(piece, group.direction);
                 }
@@ -730,6 +786,9 @@ class SpearmanManager extends UnitManager {
             if (this.game.formationManager && this.game.formationManager.markFormationAttack) {
                 this.game.formationManager.markFormationAttack(formationKind, player, group.pieces);
             }
+            if (this.game.formationManager && typeof this.game.formationManager.lockGroupAutoAttack === 'function') {
+                this.game.formationManager.lockGroupAutoAttack(group.pieces, formationKind, player);
+            }
             for (const piece of group.pieces) {
                 this.playAttackAnimation(piece, group.direction);
             }
@@ -746,31 +805,47 @@ class SpearmanManager extends UnitManager {
         }
 
         const player = pieces[0].player;
-        const selectedIds = new Set(pieces.map(p => p.id));
+        const fm = this.game.formationManager;
+        const allGroups = this.findSpearmanWedgeGroups(player);
+        const seen = new Set();
         const cells = [];
-        for (const group of this.findSpearmanWedgeGroups(player)) {
-            const selectedInGroup = group.pieces.filter(p => selectedIds.has(p.id));
-            if (selectedInGroup.length === 0) continue;
+        const style = { backgroundColor: 'rgba(255, 150, 0, 0.35)', border: '2px solid rgba(255, 150, 0, 0.7)' };
+        const addCell = (row, col) => {
+            const key = `${row},${col}`;
+            if (seen.has(key)) return;
+            seen.add(key);
+            cells.push({ row, col, style });
+        };
 
-            // 有盾兵挡在阵前时，展示盾兵实际能护到的格子
-            if (this.hasShieldBearerInPath(group)) {
-                for (const pos of this.getShieldBearerPositions(group)) {
-                    cells.push({ row: pos.row, col: pos.col, style: { backgroundColor: 'rgba(255, 150, 0, 0.3)' } });
+        // 只显示“选中单位自己”的攻击范围（候选阵型并集；自动锁定后仅锁定范围）；
+        // 旧实现会把同阵型其他成员的范围也一并画出，X 形阵选中中心时会混入其它楔形成员的范围。
+        for (const piece of pieces) {
+            if (!piece) continue;
+            const groups = allGroups.filter(g => g.pieces.some(p => p.id === piece.id));
+            const shieldGroups = groups.filter(g => this.hasShieldBearerInPath(g));
+            const normalGroups = groups.filter(g => !shieldGroups.includes(g));
+
+            if (shieldGroups.length > 0) {
+                // 有盾兵挡在阵前时，展示盾兵实际能护到的格子（未挡的阵型组仍展示该单位范围）
+                for (const group of shieldGroups) {
+                    for (const pos of this.getShieldBearerPositions(group)) addCell(pos.row, pos.col);
+                }
+                for (const group of normalGroups) {
+                    for (const cell of this.getEffectiveGroupMemberCells(piece, group)) addCell(cell.row, cell.col);
                 }
                 continue;
             }
 
-            for (const piece of group.pieces) {
-                const isSelected = selectedIds.has(piece.id);
-                for (const cell of this.getMemberAttackCells(piece, group)) {
-                    cells.push({
-                        row: cell.row,
-                        col: cell.col,
-                        // 选中的兵亮色，同阵型其他兵淡色（仅参考）
-                        style: isSelected
-                            ? { backgroundColor: 'rgba(255, 150, 0, 0.35)', border: '2px solid rgba(255, 150, 0, 0.7)' }
-                            : { backgroundColor: 'rgba(255, 150, 0, 0.10)', border: '1px dashed rgba(255, 150, 0, 0.2)' }
-                    });
+            let own = null;
+            if (fm && typeof fm.getMemberAttackRanges === 'function') {
+                const ranges = fm.getMemberAttackRanges(piece);
+                if (Array.isArray(ranges)) own = ranges;
+            }
+            if (Array.isArray(own)) {
+                for (const cell of own) addCell(cell.row, cell.col);
+            } else {
+                for (const group of groups) {
+                    for (const cell of this.getLegacyGroupMemberCells(piece, group)) addCell(cell.row, cell.col);
                 }
             }
         }
@@ -921,6 +996,10 @@ class SpearmanManager extends UnitManager {
         const player = group.pieces[0].player;
         const targetRow = targetPiece.row;
         const targetCol = targetPiece.col;
+        // 首次自动攻击（含回合外迎击）后，本次参与成员锁定到该阵型范围
+        if (this.game.formationManager && typeof this.game.formationManager.lockGroupAutoAttack === 'function') {
+            this.game.formationManager.lockGroupAutoAttack(group.pieces, this.getGroupFormationKind(group), player);
+        }
         
         const attackerMoveDistance = this.game.movementManager.getMoveDistance(group.pieces[0].id);
         

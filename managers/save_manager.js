@@ -292,9 +292,10 @@ class SaveManager {
             damageTaken: piece.damageTaken || 0,
             formationStatus: piece.formationStatus,
             turnStartFormationStatus: piece.turnStartFormationStatus,
-            turnStartFormations: piece.turnStartFormations instanceof Map
-                ? Array.from(piece.turnStartFormations.entries())
-                : (Array.isArray(piece.turnStartFormations) ? piece.turnStartFormations : []),
+  turnStartFormations: piece.turnStartFormations instanceof Map
+  ? Array.from(piece.turnStartFormations.entries())
+  : (Array.isArray(piece.turnStartFormations) ? piece.turnStartFormations : []),
+  autoAttackRangeLock: piece.autoAttackRangeLock ? JSON.parse(JSON.stringify(piece.autoAttackRangeLock)) : null,
             proficiency: piece.proficiency,
             armor: piece.armor ? { ...piece.armor } : null,
             maxArmorDurability: piece.maxArmorDurability != null
@@ -917,7 +918,8 @@ class SaveManager {
         piece.damageTaken = pieceData.damageTaken || 0;
         piece.formationStatus = pieceData.formationStatus;
         piece.turnStartFormationStatus = pieceData.turnStartFormationStatus;
-        piece.turnStartFormations = new Map(pieceData.turnStartFormations || []);
+  piece.turnStartFormations = new Map(pieceData.turnStartFormations || []);
+  piece.autoAttackRangeLock = pieceData.autoAttackRangeLock ? JSON.parse(JSON.stringify(pieceData.autoAttackRangeLock)) : null;
         piece.proficiency = pieceData.proficiency;
         piece.armor = pieceData.armor ? { ...pieceData.armor } : null;
         piece.maxArmorDurability = pieceData.maxArmorDurability != null

@@ -127,6 +127,11 @@ class SwordWarriorManager extends UnitManager {
     
     getAttackPositions(group) {
         const fm = this.game.formationManager;
+        // 候选阵型 + 自动攻击锁定：已锁定成员只用锁定范围，未锁定成员用本阵型范围（取并集）
+        if (fm && typeof fm.getEffectiveGroupAttackCells === 'function') {
+            const effective = fm.getEffectiveGroupAttackCells(group.pieces, 'sword_traditional', group.pieces[0].player);
+            if (Array.isArray(effective)) return effective.map(c => ({ row: c.row, col: c.col }));
+        }
         if (fm && typeof fm.getFormationAttackCells === 'function') {
             const cells = fm.getFormationAttackCells(group.pieces);
             if (Array.isArray(cells)) return cells.map(c => ({ row: c.row, col: c.col }));
@@ -351,6 +356,9 @@ class SwordWarriorManager extends UnitManager {
             if (canReachTarget && this.canGroupAttack(group.id)) {
                 const attacked = this.executeAttack(group, true);
                 if (attacked) {
+                    if (this.game.formationManager && typeof this.game.formationManager.lockGroupAutoAttack === 'function') {
+                        this.game.formationManager.lockGroupAutoAttack(group.pieces, 'sword_traditional', currentPlayer);
+                    }
                     this.playAttackAnimation(group.pieces);
                     return;
                 }
@@ -401,6 +409,9 @@ class SwordWarriorManager extends UnitManager {
                 if (hasTarget) {
                     const attacked = this.executeAttack(group);
                     if (attacked) {
+                        if (this.game.formationManager && typeof this.game.formationManager.lockGroupAutoAttack === 'function') {
+                            this.game.formationManager.lockGroupAutoAttack(group.pieces, 'sword_traditional', player);
+                        }
                         this.playAttackAnimation(group.pieces);
                         anyAttacked = true;
                     }

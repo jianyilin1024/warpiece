@@ -207,7 +207,7 @@ class CDP {
             await sleep(500);
         };
         const shot = async (screenId, themeId) => {
-            await evalJS(`(() => { const s = document.getElementById('ui-theme-switcher'); if (s) s.style.display = 'none'; return true; })()`);
+            await evalJS(`(() => { for (const id of ['ui-theme-switcher','ui-settings-toggle','ui-settings-panel']) { const s = document.getElementById(id); if (s) s.style.display = 'none'; } return true; })()`);
             await sleep(700);
             const r = await cdp.send('Page.captureScreenshot', { format: 'png' });
             const file = path.join(OUT, screenId + '__' + themeId + '.png');

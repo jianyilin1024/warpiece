@@ -3915,9 +3915,12 @@ class Game {
             isWater: (r, c) => this._terrainAt(r, c).type === 'water'
         };
 
-        const descriptors = rules.detectAll(adapter);
-        this._formationDescriptors = descriptors;
-        for (const desc of descriptors) {
+        // 共享规则层同时提供候选阵型（detectAllCandidates）：RTS 保留全部候选描述符供跨引擎规则审计/UI 使用；
+        // 实际战斗分配仍严格沿用 detectAll 的独占结果（与改动前逐项一致），避免候选名单改变旧 RTS 的跳过/回退行为。
+        const detect = typeof rules.detectAllCandidates === 'function' ? rules.detectAllCandidates : rules.detectAll;
+        this._formationDescriptors = detect.call(rules, adapter);
+        const selectedDescriptors = rules.detectAll(adapter);
+        for (const desc of selectedDescriptors) {
             const rtsKind = rtsKindOf[desc.kind];
             if (!rtsKind) continue;   // 投掷者/大力士抛掷等由 RTS 专有系统处理
             const F = RTS_FORMATIONS[rtsKind];

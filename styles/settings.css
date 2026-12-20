@@ -1,0 +1,204 @@
+/* settings.css — 左下角“设置”按钮 + 右侧设置面板（2026-12-20）
+ * 取代旧的 ui-theme-switcher；样式跟随界面主题（parchment 使用皮革/羊皮纸质感，其余主题沿用主题变量）。
+ */
+
+.ui-settings-toggle {
+    position: fixed;
+    left: 14px;
+    bottom: 14px;
+    z-index: 10050;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 36px;
+    padding: 0 13px;
+    border-radius: 999px;
+    border: 1px solid var(--t-line-2, #2b3a52);
+    background: var(--t-panel, #172233);
+    color: var(--t-text, #dbe4f0);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+    font: 12px/1 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+    cursor: pointer;
+    transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.ui-settings-toggle:hover {
+    transform: translateY(-1px);
+    border-color: var(--t-accent, #e6c06d);
+    box-shadow: 0 9px 22px rgba(0, 0, 0, 0.42);
+}
+.ui-settings-toggle:focus-visible { outline: 2px solid #f0d58c; outline-offset: 2px; }
+.ui-settings-toggle .ui-settings-gear { font-size: 16px; line-height: 1; }
+.ui-settings-toggle .ui-settings-label { letter-spacing: 1px; }
+.ui-settings-toggle.active { border-color: var(--t-accent, #e6c06d); }
+
+.ui-settings-panel {
+    --s-text: var(--t-text, #e6eefb);
+    --s-muted: #93a6c2;
+    --s-panel: linear-gradient(180deg, rgba(20, 33, 54, 0.98), rgba(12, 21, 36, 0.98));
+    --s-border: var(--t-line-2, rgba(160, 185, 220, 0.28));
+    --s-line: rgba(160, 185, 220, 0.16);
+    --s-btn-bg: rgba(255, 255, 255, 0.045);
+    --s-btn-hover: rgba(255, 255, 255, 0.10);
+    --s-accent: #f0d58c;
+    --s-active-bg: rgba(240, 213, 140, 0.16);
+    --s-active-border: #f0d58c;
+    --s-shadow: 0 18px 46px rgba(0, 0, 0, 0.46);
+    position: fixed;
+    top: 66px;
+    right: 14px;
+    bottom: 14px;
+    width: 332px;
+    max-width: calc(100vw - 28px);
+    z-index: 10060;
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    border-radius: 12px;
+    border: 1px solid var(--s-border);
+    background: var(--s-panel);
+    color: var(--s-text);
+    box-shadow: var(--s-shadow);
+    font: 13px/1.45 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+    transform: translateX(calc(100% + 28px));
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: transform 0.22s ease, opacity 0.18s ease, visibility 0.18s ease;
+    overflow: hidden;
+}
+.ui-settings-panel.open {
+    transform: translateX(0);
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+}
+.settings-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 14px 16px 11px;
+    border-bottom: 1px solid var(--s-line);
+    flex: 0 0 auto;
+}
+.settings-title { font-size: 16px; font-weight: 700; letter-spacing: 1px; color: var(--s-text); }
+.settings-subtitle { margin-top: 2px; font-size: 11px; color: var(--s-muted); }
+.settings-close {
+    width: 28px; height: 28px; padding: 0; line-height: 1;
+    border-radius: 50%; border: 1px solid var(--s-border);
+    background: transparent; color: var(--s-text);
+    font-size: 18px; cursor: pointer; flex: 0 0 auto;
+}
+.settings-close:hover { background: var(--s-btn-hover); border-color: var(--s-accent); }
+.settings-body {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    padding: 4px 16px 8px;
+    scrollbar-width: thin;
+}
+.settings-section { padding: 10px 0 11px; border-bottom: 1px solid var(--s-line); }
+.settings-section:last-child { border-bottom: none; }
+.settings-section-title {
+    margin: 0 0 7px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+    color: var(--s-accent);
+    opacity: 0.92;
+}
+.settings-check-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 6px 2px;
+    cursor: pointer;
+    border-radius: 6px;
+}
+.settings-check-row:hover { background: var(--s-btn-bg); }
+.settings-check-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.settings-name { font-size: 13px; font-weight: 600; color: var(--s-text); }
+.settings-desc { font-size: 10.5px; line-height: 1.4; color: var(--s-muted); }
+.settings-checkbox {
+    flex: 0 0 auto;
+    width: 17px; height: 17px;
+    accent-color: var(--s-accent);
+    cursor: pointer;
+}
+.settings-checkbox:disabled { cursor: not-allowed; opacity: 0.55; }
+.settings-hint {
+    margin-top: 5px;
+    font-size: 10.5px;
+    line-height: 1.5;
+    color: var(--s-muted);
+}
+.settings-theme-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 7px;
+    margin-bottom: 4px;
+}
+.settings-theme-btn {
+    padding: 8px 8px;
+    border-radius: 7px;
+    border: 1px solid var(--s-border);
+    background: var(--s-btn-bg);
+    color: var(--s-text);
+    font: 12px/1.2 inherit;
+    cursor: pointer;
+    text-align: center;
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+.settings-theme-btn:hover { background: var(--s-btn-hover); border-color: var(--s-accent); }
+.settings-theme-btn.active {
+    background: var(--s-active-bg);
+    border-color: var(--s-active-border);
+    font-weight: 700;
+}
+.settings-foot {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 16px 11px;
+    border-top: 1px solid var(--s-line);
+}
+.settings-reset {
+    padding: 6px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--s-border);
+    background: var(--s-btn-bg);
+    color: var(--s-text);
+    font: 11px/1.2 inherit;
+    cursor: pointer;
+}
+.settings-reset:hover { border-color: var(--s-accent); background: var(--s-btn-hover); }
+.settings-foot-hint { font-size: 10px; color: var(--s-muted); white-space: nowrap; }
+
+/* ── 羊皮纸主题：与旧皮革主题药丸一致的手感 ── */
+html.theme-parchment .ui-settings-toggle {
+    background: linear-gradient(180deg, #efe3c6 0%, #dccba5 100%);
+    border-color: #5a3a1d;
+    color: #2a1a0c;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+html.theme-parchment .ui-settings-toggle:hover { border-color: #9b2c2c; }
+html.theme-parchment .ui-settings-panel {
+    --s-text: #2a1a0c;
+    --s-muted: #6d5536;
+    --s-panel: linear-gradient(180deg, #f2e7cb 0%, #e6d6b2 100%);
+    --s-border: #5a3a1d;
+    --s-line: rgba(90, 58, 29, 0.22);
+    --s-btn-bg: rgba(90, 58, 29, 0.06);
+    --s-btn-hover: rgba(90, 58, 29, 0.12);
+    --s-accent: #8a3a22;
+    --s-active-bg: rgba(155, 44, 44, 0.16);
+    --s-active-border: #9b2c2c;
+    --s-shadow: 0 18px 46px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+@media (max-width: 620px) {
+    .ui-settings-toggle { height: 34px; padding: 0 11px; left: 10px; bottom: 10px; }
+    .ui-settings-panel { top: 52px; right: 8px; bottom: 8px; width: min(332px, calc(100vw - 16px)); }
+}
