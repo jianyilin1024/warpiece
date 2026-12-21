@@ -16,7 +16,7 @@
 选择策略：请求里 ai_strategy → 环境变量 AI_STRATEGY → 默认 'tactical'
   'tactical'（默认，TacticalAI：效用+束搜索+敌方反击预测，失败回退修复版贪心）；
   'greedy' / 'original'（原始 GreedyAI 对照）；'greedy_fixed' / 'improved'（修复版贪心）。
-时间预算：请求 ai_time_budget_ms 或环境变量 AI_TIME_BUDGET_MS（默认 120ms，软上限；搜索按固定节点配额确定性推进）。
+时间预算：请求 ai_time_budget_ms 或环境变量 AI_TIME_BUDGET_MS（默认 800ms，仅极端慢机护栏；搜索按固定 30 节点配额确定性推进，典型决策 100~350ms）。基准/对照用 2000ms 彻底关闭软截断。
 输出: {"action_type":"MOVE","unit_id":"u1","target_row":5,"target_col":4,...}
 """
 import sys
@@ -30,7 +30,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 _cache = {}
 DEFAULT_STRATEGY = 'tactical'
-DEFAULT_TIME_BUDGET_MS = 120.0
+DEFAULT_TIME_BUDGET_MS = 800.0
 
 
 def _load():

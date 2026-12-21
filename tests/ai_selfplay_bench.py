@@ -154,11 +154,14 @@ def create_state(scenario_id, seed, swap=True, round_limit=36, gap=9):
     return state
 
 
-def _make_policy(name, state, budget, weights=None):
+def _make_policy(name, state, budget, weights=None, nodes=None):
     from ai import create_ai
+    kw = {'time_budget_ms': budget}
     if weights:
-        return create_ai(name, state, time_budget_ms=budget, weights=weights)
-    return create_ai(name, state, time_budget_ms=budget)
+        kw['weights'] = weights
+    if nodes and name == 'tactical':
+        kw['node_budget'] = int(nodes)
+    return create_ai(name, state, **kw)
 
 
 def _final_material(state, pid):
@@ -167,14 +170,14 @@ def _final_material(state, pid):
 
 
 def play_one(task):
-    scenario_id, seed, swap, candidate, baseline, budget, round_limit, max_actions, gap, weights = task
+    scenario_id, seed, swap, candidate, baseline, budget, round_limit, max_actions, gap, weights, nodes = task
     from sim.actions import enumerate_actions, apply_action
     try:
         state = create_state(scenario_id, seed, swap, round_limit, gap=gap)
         cand_pid = 2 if swap else 1
         base_pid = 1 if swap else 2
-        cand_policy = _make_policy(candidate, state, budget, weights=weights)
-        base_policy = _make_policy(baseline, state, budget)
+        cand_policy = _make_policy(candidate, state, budget, weights=weights, nodes=nodes)
+        base_policy = _make_policy(baseline, state, budget, nodes=nodes)
 
         decision_times = []
         illegal_cand = 0
@@ -330,6 +333,7 @@ def main():
     ap.add_argument('--gap', type=int, default=9, help='双方初始中心列到中线的距离（越大开局越远，6~15）')
     ap.add_argument('--weights-json', default='', help='覆盖评估权重 JSON，如 {"threat":0.3,"formation":0.2}')
     ap.add_argument('--weights-file', default='', help='从 JSON 文件读取评估权重覆盖')
+    ap.add_argument('--nodes', type=int, default=30, help='TacticalAI 固定搜索节点配额（默认 30；权重搜索可用 12~16 加速筛选）')
     ap.add_argument('--output', default=os.path.join(ROOT, '.out', 'qa', 'ai_benchmark.json'))
     args = ap.parse_args()
 
@@ -348,8 +352,8 @@ def main():
     for k in range(games // 2):
         sc = sc_ids[k % len(sc_ids)]
         seed = args.seed + k
-        tasks.append((sc, seed, False, args.candidate, args.baseline, args.budget, args.round_limit, args.max_actions, args.gap, weights))
-        tasks.append((sc, seed, True, args.candidate, args.baseline, args.budget, args.round_limit, args.max_actions, args.gap, weights))
+        tasks.append((sc, seed, False, args.candidate, args.baseline, args.budget, args.round_limit, args.max_actions, args.gap, weights, args.nodes))
+        tasks.append((sc, seed, True, args.candidate, args.baseline, args.budget, args.round_limit, args.max_actions, args.gap, weights, args.nodes))
     # 固定任务顺序（不依赖进程完成顺序），便于复现
     started = time.time()
     results = []
@@ -376,7 +380,7 @@ def main():
     summary['settings'] = {
         'games': games, 'budget_ms': args.budget, 'seed': args.seed, 'round_limit': args.round_limit,
         'max_actions': args.max_actions, 'scenarios': sc_ids, 'workers': args.workers,
-        'baseline': args.baseline, 'candidate': args.candidate, 'gap': args.gap, 'weights_override': weights,
+        'baseline': args.baseline, 'candidate': args.candidate, 'gap': args.gap, 'weights_override': weights, 'nodes': args.nodes,
     }
     out = {'summary': summary, 'games': results}
     os.makedirs(os.path.dirname(os.path.abspath(args.output)), exist_ok=True)

@@ -20,7 +20,7 @@ from sim.clone import clone_state
 from sim.rules import (get_attack_targets, get_reachable_cells, get_unit_ap_cost,
                        dir_from_delta, dir_to_delta)
 
-from .evaluation import (DEFAULT_WEIGHTS, estimate_attack_damage, evaluate_state,
+from .evaluation import (DEFAULT_WEIGHTS, DEFAULT_PLAYER_WEIGHTS, estimate_attack_damage, evaluate_state,
                          formation_signals, unit_value, get_weights)
 
 DIRS8 = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
@@ -284,9 +284,10 @@ class TacticalAI:
     pick_action(acts, pid) 每次返回**第一个**要执行的动作；后续动作由调用方应用后重新规划。
     """
 
-    def __init__(self, state, time_budget_ms: float = 120.0, max_depth: int = 3,
+    def __init__(self, state, time_budget_ms: float = 800.0, max_depth: int = 3,
                  beam_width: int = 6, branch_limit: int = 10,
-                 enemy_response_actions: int = 2, weights=None, node_budget: int = 30, **kwargs):
+                 enemy_response_actions: int = 2, weights=None, weights_by_player=None,
+                 node_budget: int = 30, **kwargs):
         self.state = state
         self.time_budget_ms = float(time_budget_ms)
         self.max_depth = max(1, int(max_depth))
@@ -294,6 +295,20 @@ class TacticalAI:
         self.branch_limit = max(2, int(branch_limit))
         self.enemy_response_actions = max(0, int(enemy_response_actions))
         self.node_budget = max(6, int(node_budget))
+        # 权重档案：显式单套 weights（对照/搜索）或按先手 P1 / 后手 P2 的 weights_by_player；
+        # 都未提供时使用 evaluation.DEFAULT_PLAYER_WEIGHTS（空则回落 DEFAULT_WEIGHTS）。
+        if isinstance(weights, dict) and any(str(k).upper() in ('P1', 'P2', '1', '2') and isinstance(v, dict) for k, v in weights.items()):
+            wb = {}
+            for k, v in weights.items():
+                kk = str(k).upper().replace('P', '')
+                if kk in ('1', '2') and isinstance(v, dict):
+                    wb[int(kk)] = dict(v)
+            weights_by_player = wb
+            weights = None
+        self._explicit_single = dict(weights) if isinstance(weights, dict) else None
+        self._weights_by_player = None
+        if isinstance(weights_by_player, dict):
+            self._weights_by_player = {int(k): dict(v) for k, v in weights_by_player.items() if isinstance(v, dict)}
         self.weights = get_weights(weights)
         # 默认让搜索统一比较所有方案；prefer_kills=True 时直接确定性补刀（可配置，自对弈默认关闭）
         self.prefer_kills = bool(kwargs.get('prefer_kills', False))
@@ -308,6 +323,7 @@ class TacticalAI:
         acts = acts if acts is not None else enumerate_actions(self.state)
         if not acts:
             return None
+        self._select_weights(pid)
         end_action = next((a for a in acts if a.type == AT.END_TURN), None)
         try:
             budget_s = self.time_budget_ms / 1000.0
@@ -337,6 +353,10 @@ class TacticalAI:
 
             visited = {self._state_key(root, pid)}
             finalists = [(self._heuristic(root, pid), [], root, None)]  # (h, plan, state_after_plan, first_sig)
+            # 根节点每个首动作的“单步实际执行”计划（下一步真实会结算到的局面）。
+            # 深层计划启发式可能更高，但连续执行后可能过度前压/被反击；终评同时比较单步与深层方案，
+            # 避免“深层计划终评更差 → 干脆 END_TURN 不行动”的僵局（优势/残局不追击）。
+            depth0_single: Dict[object, tuple] = {}
             beam = [(root, [])]
             nodes = 0
             emergency = False
@@ -388,6 +408,11 @@ class TacticalAI:
                         sig_first = action_signature(child_plan[0])
                         finalists.append((h, child_plan, child, sig_first))
                         next_level.append((h, child, child_plan))
+                        if depth == 0:
+                            sig0 = action_signature(action)
+                            old0 = depth0_single.get(sig0)
+                            if old0 is None or h > old0[0] + 1e-12:
+                                depth0_single[sig0] = (h, child_plan, child, sig0)
                     if emergency:
                         break
                 if emergency or not next_level:
@@ -414,28 +439,39 @@ class TacticalAI:
                 old = best_by_first.get(sig_first)
                 if old is None or h > old[0] + 1e-12:
                     best_by_first[sig_first] = (h, plan, st, sig_first)
+            # ── 终评池 = 停止 + 每个根首动作的单步真实计划 + 少量启发式最优的深层计划 ──
+            # 单步计划先评估（任何软超时下都完整比较每个首动作的真实一步收益），深层计划随后评估；
+            # 深层计划若在终评胜出，说明连续动作（两步连杀、先组阵再打等）确实优于立即结算。
+            single_entries = []
+            for a in root_cands:
+                sig = action_signature(a)
+                s_ent = depth0_single.get(sig)
+                if s_ent is not None:
+                    single_entries.append(s_ent)
+                else:
+                    try:
+                        c = clone_state(root)
+                        if apply_action(c, a):
+                            single_entries.append((self._heuristic(c, pid), [a], c, sig))
+                    except Exception:
+                        pass
+            deep_entries = []
+            for sig, ent in sorted(best_by_first.items(), key=lambda kv: -kv[1][0]):
+                if ent[1] and len(ent[1]) > 1:
+                    deep_entries.append(ent)
+            deeps_keep = max(0, self.beam_width - 2)
             chosen = []
-            used_sigs = set()
-            for a in root_cands:
-                sig = action_signature(a)
-                ent = best_by_first.get(sig)
-                if ent is not None:
-                    chosen.append(ent)
-                    used_sigs.add(sig)
-            for a in root_cands:
-                sig = action_signature(a)
-                if sig in used_sigs:
-                    continue
-                try:
-                    c = clone_state(root)
-                    if apply_action(c, a):
-                        chosen.append((self._heuristic(c, pid), [a], c, sig))
-                        used_sigs.add(sig)
-                except Exception:
-                    pass
-            chosen.sort(key=lambda x: -x[0])
+            seen_chosen = set()
             stop_h, stop_plan, stop_state, _ = finalists[0]
-            chosen.insert(0, (stop_h, stop_plan, stop_state, None))
+            chosen.append((stop_h, stop_plan, stop_state, None))
+            for ent in single_entries:
+                key = (ent[3], tuple(action_signature(x) for x in ent[1]))
+                if key not in seen_chosen:
+                    chosen.append(ent); seen_chosen.add(key)
+            for ent in deep_entries[:deeps_keep]:
+                key = (ent[3], tuple(action_signature(x) for x in ent[1]))
+                if key not in seen_chosen:
+                    chosen.append(ent); seen_chosen.add(key)
 
             best_final = None  # (score, plan)
             self.last_stats['finalists'] = len(chosen)
@@ -489,6 +525,28 @@ class TacticalAI:
                 return end_action or acts[0]
 
     # ── 启发式 ──
+    def _select_weights(self, pid: int) -> None:
+        """按当前执子方选择权重档案：显式按方 > 显式单套 > 默认按方 > 默认。"""
+        try:
+            ipid = int(pid)
+        except Exception:
+            ipid = 1
+        if self._weights_by_player and ipid in self._weights_by_player:
+            w = dict(DEFAULT_WEIGHTS); w.update(self._weights_by_player[ipid])
+            self.weights = get_weights(w)
+        elif self._explicit_single is not None:
+            self.weights = get_weights(self._explicit_single)
+        else:
+            # 默认：按己方阵容/先后手选择权重档案（profiles.py；显式参数优先）
+            try:
+                from .profiles import weights_for_state
+                w = weights_for_state(self.state, ipid)
+            except Exception:
+                w = dict(DEFAULT_WEIGHTS)
+                if isinstance(DEFAULT_PLAYER_WEIGHTS, dict):
+                    w.update(DEFAULT_PLAYER_WEIGHTS.get(ipid, {}) or {})
+            self.weights = get_weights(w)
+
     def _best_killing_attack(self, state, pid: int, acts):
         """在合法动作中寻找可立即击杀的攻击；按目标价值/关键角色/伤害排序。"""
         try:
@@ -632,6 +690,8 @@ class TacticalAI:
                 if not unit:
                     continue
                 # 只有攻击方向受朝向影响的兵种才值得单独转向；阵型/通用近战/法师/治疗转向不改变目标集合
+                # 仅纳入“转向可立即开启攻击”且收益高的远程/方向兵种；斧兵等近战加入会挤占移动/阵型候选，
+                # 训练集对照显示会降低步战强度（vanguard 12→9 胜），故保持原集合（由移动与阵型/包抄处理近战）。
                 if unit.type_id not in ('archer', 'crossbowman', 'elephant_warrior', 'cavalry', 'thrower_civilian'):
                     continue
                 dr, dc = a.target_row - unit.row, a.target_col - unit.col

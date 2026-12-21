@@ -28,7 +28,7 @@ class WarPieceEnv:
                  deployment_mode: bool = False, use_advanced_ai: bool = True,
                  map_file: Optional[str] = None,
                  ai_players: Optional[Dict[int, str]] = None,
-                 ai_time_budget_ms: float = 120.0, ai_kwargs: Optional[Dict] = None):
+                 ai_time_budget_ms: float = 800.0, ai_kwargs: Optional[Dict] = None):
         self.config = GameConfig.load()
         self.unit_defs = UnitDef.load_all()
         self.formation_defs = FormationDef.load_all()

@@ -686,6 +686,17 @@ def create_ai(name, state, **kwargs):
     key = str(name or 'tactical').strip().lower()
     if key in _ORIGINAL_GREEDY_ALIASES:
         return GreedyAI(state)
+    # 支持按先手/后手分别指定权重档案：{'P1': {...}, 'P2': {...}}（键也可为 1/2）
+    w = kwargs.get('weights')
+    if isinstance(w, dict) and any(str(k).upper() in ('P1', 'P2', '1', '2') and isinstance(v, dict) for k, v in w.items()):
+        wb = {}
+        for k, v in w.items():
+            kk = str(k).upper().replace('P', '')
+            if kk in ('1', '2') and isinstance(v, dict):
+                wb[int(kk)] = dict(v)
+        kwargs = dict(kwargs)
+        kwargs.pop('weights', None)
+        kwargs['weights_by_player'] = wb
     from .search import ImprovedGreedyAI, TacticalAI
     if key in _FIXED_GREEDY_ALIASES:
         return ImprovedGreedyAI(state, **kwargs)

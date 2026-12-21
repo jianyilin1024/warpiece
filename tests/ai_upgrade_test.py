@@ -533,6 +533,66 @@ def test_create_ai_and_fallback():
         check(a is not None and any(a.type == x.type and a.unit_id == x.unit_id and a.target_row == x.target_row and a.target_col == x.target_col for x in acts), f'{name} returned illegal {a}')
 
 
+def test_adaptive_weight_profiles_and_side_weights():
+    """权重档案：按己方阵容/先后手选取；P1/P2 可分别覆盖；显式 weights 优先。"""
+    from ai.profiles import detect_doctrine, profile_name_for, weights_for_state
+    from ai.evaluation import DEFAULT_WEIGHTS
+
+    # 通用（步战/机动/少量单位）：t045
+    gen = flat_state(14, 14)
+    add(gen, 'a', 'axe_warrior', 1, 5, 5)
+    add(gen, 'b', 'knight', 1, 5, 6)
+    check(detect_doctrine(gen, 1) == 'general', 'generic doctrine')
+    check(profile_name_for(gen, 1) == 't045' and profile_name_for(gen, 2) == 't045', 'general profile')
+    check(abs(weights_for_state(gen, 1)['threat'] - 0.45) < 1e-9, 't045 threat')
+
+    # 法师混编（山地）：先手 M4（m4），后手 t045
+    mage = flat_state(14, 14)
+    for i, t in enumerate(['mage', 'cavalry', 'cavalry', 'knight', 'knight', 'axe_warrior', 'axe_warrior', 'archer', 'archer', 'healer']):
+        add(mage, f'm{i}', t, 1, 2 + i, 3)
+    check(detect_doctrine(mage, 1) == 'mage', 'mage doctrine')
+    check(profile_name_for(mage, 1) == 'mountain_p1_m4', 'mage P1 profile')
+    check(profile_name_for(mage, 2) == 't045', 'mage P2 profile')
+    check(abs(weights_for_state(mage, 1)['threat'] - 0.5603) < 1e-9, 'm4 threat')
+
+    # 长矛+骑兵（迷宫）：先手 p1_maze_dm1，后手 p2_maze_m0m1；损失 1 矛/1 骑后仍识别（不中途切档）
+    maze = flat_state(14, 14)
+    for i, t in enumerate(['cavalry', 'cavalry', 'knight', 'axe_warrior', 'axe_warrior', 'spearman', 'spearman', 'spearman', 'archer', 'healer']):
+        add(maze, f'z{i}', t, 1, 2 + i, 3)
+        add(maze, f'w{i}', t, 2, 2 + i, 9)
+    check(detect_doctrine(maze, 1) == 'spear_cav', 'maze doctrine')
+    check(profile_name_for(maze, 1) == 'p1_maze_dm1' and profile_name_for(maze, 2) == 'p2_maze_m0m1', 'maze profiles by side')
+    check(abs(weights_for_state(maze, 1)['threat'] - 0.1634) < 1e-9, 'maze P1 threat')
+    check(abs(weights_for_state(maze, 2)['threat'] - 0.2495) < 1e-9, 'maze P2 threat')
+    maze.players[1].get_unit_by_id('z5').is_dead = True  # 少 1 矛
+    maze.players[1].get_unit_by_id('z0').is_dead = True  # 少 1 骑
+    check(detect_doctrine(maze, 1) == 'spear_cav', 'maze doctrine should persist after losing one spear/cav')
+    # 骑兵全部阵亡 → 回退通用
+    maze.players[1].get_unit_by_id('z1').is_dead = True
+    check(detect_doctrine(maze, 1) == 'general', 'no cavalry -> fallback general')
+
+    # 显式 weights 覆盖档案；weights_by_player 按 pid 选择
+    st = flat_state(12, 12)
+    add(st, 'a', 'axe_warrior', 1, 5, 5)
+    add(st, 'b', 'axe_warrior', 2, 5, 8)
+    ai = create_ai('tactical', st, weights={'threat': 0.777})
+    ai._select_weights(1)
+    check(abs(ai.weights['threat'] - 0.777) < 1e-9, 'explicit weights should override profiles')
+    side = create_ai('tactical', st, weights={'P1': {'threat': 0.611}, 'P2': {'threat': 0.222}})
+    side._select_weights(1); check(abs(side.weights['threat'] - 0.611) < 1e-9, 'P1 side weights')
+    side._select_weights(2); check(abs(side.weights['threat'] - 0.222) < 1e-9, 'P2 side weights')
+    # 未显式指定时，按当前执子方档案（构造 P2 迷宫局面）
+    maze2 = flat_state(14, 14)
+    for i, t in enumerate(['cavalry', 'cavalry', 'spearman', 'spearman', 'spearman', 'axe_warrior', 'archer', 'healer']):
+        add(maze2, f'q{i}', t, 2, 2 + i, 3)
+    auto = create_ai('tactical', maze2)
+    auto._select_weights(2)
+    check(abs(auto.weights['threat'] - 0.2495) < 1e-9, 'auto P2 maze profile')
+    # 档案权重仍完整包含全部默认键
+    for k in DEFAULT_WEIGHTS:
+        check(k in auto.weights, f'missing weight key {k}')
+
+
 def main():
     tests = [(k, v) for k, v in sorted(globals().items()) if k.startswith('test_') and callable(v)]
     passed = 0

@@ -27,6 +27,14 @@ DEFAULT_WEIGHTS = {
     'objective': 0.50,
 }
 
+# 先手（P1）/后手（P2）权重档案（2026-12-22 权重搜索轮）：不同阵营在“先动/后动”下的
+# 攻防节奏不同，可分别覆盖 DEFAULT_WEIGHTS 中的项；空字典表示沿用 DEFAULT_WEIGHTS。
+# 显式传入的 weights / weights_by_player 优先于这里，便于对照实验与回归。
+DEFAULT_PLAYER_WEIGHTS = {
+    1: {},
+    2: {},
+}
+
 _ROLE_BONUS = {
     'healer': 9.0,
     'mage': 9.0,
