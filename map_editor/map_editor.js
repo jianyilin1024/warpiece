@@ -653,6 +653,7 @@ function showSaveMapModal() {
                placeholder="输入地图名称" value="${defaultName}">
         <div class="save-modal-buttons">
             <button class="save-modal-btn confirm" id="confirm-map-save">保存到服务器</button>
+            <button class="save-modal-btn success" id="confirm-map-archive" title="保存到当前账号的本机存档库（可在主菜单「存档库」里找到并用于新对局）">保存到本机存档库</button>
             <button class="save-modal-btn success" id="confirm-map-download">下载到本地</button>
             <button class="save-modal-btn cancel" id="cancel-map-save">取消</button>
         </div>
@@ -663,6 +664,7 @@ function showSaveMapModal() {
     
     const saveNameInput = modal.querySelector('#map-save-name');
     const confirmBtn = modal.querySelector('#confirm-map-save');
+    const archiveBtn = modal.querySelector('#confirm-map-archive');
     const downloadBtn = modal.querySelector('#confirm-map-download');
     const cancelBtn = modal.querySelector('#cancel-map-save');
     
@@ -692,8 +694,19 @@ function showSaveMapModal() {
         downloadMapToLocal(saveName);
         closeModal();
     };
+
+    const doSaveArchive = async () => {
+        const saveName = saveNameInput.value.trim();
+        if (!saveName) {
+            alert('请输入地图名称！');
+            return;
+        }
+        const ok = await saveMapToArchive(saveName);
+        if (ok) closeModal();
+    };
     
     confirmBtn.addEventListener('click', doSaveServer);
+    archiveBtn.addEventListener('click', doSaveArchive);
     downloadBtn.addEventListener('click', doDownload);
     cancelBtn.addEventListener('click', closeModal);
     
@@ -726,6 +739,40 @@ function saveMapToFile(saveName) {
     }).catch(err => {
         alert('保存地图失败: ' + err.message);
     });
+}
+
+/** 保存地图到当前账号的本机存档库（2026-12-21 存档库合并地图/存档）。
+ *  主菜单「存档库」会按地图文件夹展示；同一张地图（地形指纹相同）只保留一个地图文件夹，
+ *  共用这张地图的存档也会归到一起。需先在主菜单登录账号。 */
+async function saveMapToArchive(saveName) {
+    const account = (window.AccountSession && typeof AccountSession.current === 'function') ? AccountSession.current() : null;
+    if (!account || !account.id) {
+        alert('请先在主菜单登录账号，再将地图保存到本机存档库。\n（也可以点「保存到服务器」作为公共地图，或「下载到本地」保存为文件。）');
+        return false;
+    }
+    if (!window.LocalArchiveStore) {
+        alert('本机存档库模块未加载，无法保存地图。');
+        return false;
+    }
+    try {
+        const compact = SaveCodec.mapToCompact({
+            name: saveName,
+            width: GRID_WIDTH,
+            height: GRID_HEIGHT,
+            cells: mapData,
+            units: placedUnits
+        });
+        const meta = await LocalArchiveStore.saveMap(account.id, {
+            name: saveName,
+            compact,
+            accountUsername: account.username || ''
+        });
+        alert(`地图 "${saveName}" 已保存到本机存档库（@${account.username}）。\n可在主菜单「存档库」中查看，并用它开始新对局；共用这张地图的存档会自动归在同一个地图文件夹里。`);
+        return true;
+    } catch (err) {
+        alert('保存地图到本机存档库失败: ' + (err && err.message || err));
+        return false;
+    }
 }
 
 function downloadMapToLocal(saveName) {

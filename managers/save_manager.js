@@ -145,6 +145,8 @@ class SaveManager {
             aiVersusAi: !!this.game.aiVersusAi,
             gridSizeX: this.game.gridSizeX,
             gridSizeY: this.game.gridSizeY,
+            // 地图名称（用于存档库按“地图文件夹”归档；旧存档无该字段时按地形指纹分组）
+            mapName: this.game.mapName || '',
             currentPlayer: this.game.playerManager.currentPlayerId,
             roundNumber: this.game.turnManager.roundNumber,
             isDaytime: this.game.turnManager.isDaytime,
@@ -504,6 +506,7 @@ class SaveManager {
         }
         this.game.gridSizeX = saveData.gridSizeX || 20;
         this.game.gridSizeY = saveData.gridSizeY || 20;
+        this.game.mapName = saveData.mapName || '';
         
         this.game.gridManager.setGridData(saveData.grid || []);
         

@@ -6,6 +6,7 @@
     <link rel="icon" type="image/jpeg" href="images/ui/emblem.jpg">
     <title>列王征阵</title>
     <link rel="stylesheet" href="styles/start-screen.css">
+    <link rel="stylesheet" href="styles/archive.css">
     <style>
         /* 屏幕切换基础样式 */
         .screen {
@@ -642,16 +643,13 @@
                     <span>开始新游戏</span>
                 </button>
                 <button class="mode-option-btn" id="load-save-btn">
-                    <span>读取存档</span>
+                    <span>存档库</span>
                 </button>
-                <button class="mode-option-btn" id="load-local-save-btn">
+                <button class="mode-option-btn" id="load-local-save-btn" title="将其他玩家的存档文件导入到本机。">
                     <span>导入存档文件</span>
                 </button>
-                <button class="mode-option-btn" id="load-map-btn">
-                    <span>读取地图</span>
-                </button>
-                <button class="mode-option-btn" id="load-local-map-btn">
-                    <span>本地地图</span>
+                <button class="mode-option-btn" id="load-local-map-btn" title="将地图文件导入到本机存档库，可直接用于开始新对局。">
+                    <span>导入地图文件</span>
                 </button>
             </div>
             
@@ -659,7 +657,7 @@
         </div>
     </div>
 
-    <input type="file" id="load-local-map-file" style="display:none" accept=".json,.txt,.warpiecemap" onchange="handleLoadLocalMapFile(event)">
+    <input type="file" id="load-local-map-file" style="display:none" accept=".json,.txt,.warpiecemap,.warpiecemap.json" onchange="handleLoadLocalMapFile(event)">
     <input type="file" id="load-local-save-file" style="display:none" accept=".json,.txt,.warpiece.json" onchange="handleLoadLocalSaveFile(event)">
 
     <!-- ═══════════════════════════════════════════════════════════════
@@ -745,6 +743,15 @@
                 <button class="modal-close" id="modal-close">✕</button>
             </div>
             <div class="modal-body">
+                <div class="archive-toolbar" id="archive-toolbar" style="display:none;">
+                    <div class="archive-toolbar-row">
+                        <button type="button" class="archive-tool-btn" id="archive-import-save-btn" title="将其他玩家的存档文件导入到本机。">导入存档文件</button>
+                        <button type="button" class="archive-tool-btn" id="archive-import-map-btn" title="将地图文件导入到本机存档库，可直接用于开始新对局。">导入地图文件</button>
+                        <button type="button" class="archive-tool-btn" id="archive-draw-map-btn" title="打开地图绘制；画好的地图可在保存时选择“保存到本机存档库”">地图绘制</button>
+                    </div>
+                    <div class="archive-summary" id="archive-summary"></div>
+                    <div class="archive-status" id="archive-status" role="status"></div>
+                </div>
                 <div class="modal-list" id="modal-list"></div>
             </div>
         </div>
@@ -759,6 +766,9 @@
     <script src="utils/save_file.js"></script>
     <script src="utils/local_save_store.js"></script>
     <script src="utils/online_resume_store.js"></script>
+    <script src="utils/archive_model.js"></script>
+    <script src="utils/local_archive_store.js"></script>
+    <script src="ui/archive_library.js"></script>
     <script src="managers/online_battle.js"></script>
     <script>
         // ═══════════════════════════════════════════════════════════════
@@ -810,6 +820,10 @@
 
         function showModal(title, items, onSelect, emptyText, options) {
             const opts = options || {};
+            // 普通列表弹窗：隐藏存档库工具条，避免与旧选择列表混用
+            modalOverlay.classList.remove('archive-mode');
+            const archiveToolbar = document.getElementById('archive-toolbar');
+            if (archiveToolbar) archiveToolbar.style.display = 'none';
             modalTitle.textContent = title;
             modalList.innerHTML = '';
 
@@ -905,7 +919,9 @@
         }
 
         function closeModal() {
-            modalOverlay.classList.remove('active');
+            modalOverlay.classList.remove('active', 'archive-mode');
+            const archiveToolbar = document.getElementById('archive-toolbar');
+            if (archiveToolbar) archiveToolbar.style.display = 'none';
         }
 
         modalClose.addEventListener('click', closeModal);
@@ -1003,7 +1019,9 @@
             window.location.href = 'index.html';
         });
         
-        // 读取存档：按当前登录账号读取“本机浏览器”存档库（IndexedDB / localStorage），不访问服务器
+        // ── 存档库：合并存档与地图，按地图文件夹管理（2026-12-21）────────────────
+        // 存档行仍保持旧 .modal-item 结构（读取/导出/删除按钮、@username 标题、.modal-empty 空态），
+        // 地图文件夹用 .archive-folder / .archive-map-* 渲染；数据整理见 utils/archive_model.js。
         let localSaveModalOpening = false;
         async function promptLocalSaveLogin(message) {
             alert(message);
@@ -1013,7 +1031,7 @@
             try {
                 const current = window.AccountSession ? AccountSession.current() : null;
                 if (!current || String(current.id) !== String(account.id)) {
-                    alert('账号已切换，请重新打开「读取存档」。');
+                    alert('账号已切换，请重新打开「存档库」。');
                     return;
                 }
                 const compact = await LocalSaveStore.load(account.id, item.id);
@@ -1027,64 +1045,11 @@
                 alert('加载本机存档失败: ' + err.message);
             }
         }
-        async function openLocalSaveModal() {
-            if (localSaveModalOpening) return;
-            const account = window.AccountSession ? AccountSession.current() : null;
-            if (!account || !account.id) {
-                await promptLocalSaveLogin('请先登录账号后再读取存档：存档按账号保存在本机浏览器，不保存在服务器。');
-                return;
-            }
-            if (!window.LocalSaveStore) {
-                alert('本机存档模块未加载，无法读取存档。');
-                return;
-            }
-            localSaveModalOpening = true;
-            try {
-                const saves = await LocalSaveStore.list(account.id);
-                showModal(`选择存档（@${account.username} · 本机）`, saves,
-                    (item) => { loadLocalSaveForAccount(account, item); },
-                    `@${account.username} 在本机还没有存档：先开始游戏，在游戏里点「存档」即可保存到本机`,
-                    {
-                        selectText: '读取',
-                        onExport: async (item) => {
-                            const current = window.AccountSession ? AccountSession.current() : null;
-                            if (!current || String(current.id) !== String(account.id)) {
-                                alert('账号已切换，请重新打开「读取存档」。');
-                                return;
-                            }
-                            try {
-                                const compact = await LocalSaveStore.load(account.id, item.id);
-                                if (!compact) throw new Error('本机存档不存在或已被删除');
-                                SaveFile.downloadCompact(compact, item.name);
-                            } catch (err) {
-                                alert('导出存档失败: ' + err.message);
-                            }
-                        },
-                        onDelete: async (item) => {
-                            const current = window.AccountSession ? AccountSession.current() : null;
-                            if (!current || String(current.id) !== String(account.id)) {
-                                alert('账号已切换，请重新打开「读取存档」。');
-                                return;
-                            }
-                            const okDelete = (typeof window.wpAskConfirm === 'function')
-                                ? await window.wpAskConfirm(`确定删除 @${account.username} 的本机存档「${item.name}」吗？\n删除后不可恢复（建议先「导出」备份）。`)
-                                : confirm(`确定删除 @${account.username} 的本机存档「${item.name}」吗？\n删除后不可恢复（建议先「导出」备份）。`);
-                            if (!okDelete) return;
-                            try {
-                                await LocalSaveStore.delete(account.id, item.id);
-                                await openLocalSaveModal();
-                            } catch (err) {
-                                alert('删除本机存档失败: ' + err.message);
-                            }
-                        }
-                    });
-            } catch (err) {
-                alert('读取本机存档列表失败: ' + err.message);
-            } finally {
-                localSaveModalOpening = false;
-            }
+        async function openArchiveModal(opts) {
+            if (!window.ArchiveLibrary) { alert('存档库模块未加载'); return; }
+            await ArchiveLibrary.open(opts || {});
         }
-        document.getElementById('load-save-btn').addEventListener('click', openLocalSaveModal);
+        document.getElementById('load-save-btn').addEventListener('click', () => openArchiveModal());
 
         // 导入无预置单位的地图时选择模式：非阻塞角落选择卡（旧原生 prompt 居中阻塞已移除）
         async function chooseImportedMapMode() {
@@ -1099,48 +1064,60 @@
             } catch (_) { /* fallthrough */ }
             return null;
         }
-        
-        // 读取地图
-        document.getElementById('load-map-btn').addEventListener('click', async () => {
-            try {
-                const maps = await ApiClient.listMaps();
-                showModal('选择地图', maps, (item) => {
-                    ApiClient.loadMap(item.filename).then(async mapData => {
-                        const jsonStr = JSON.stringify(mapData);
-                        clearLocalAutoResume();
-                        sessionStorage.setItem('load_map_data', jsonStr);
-                        
-                        if (currentGameMode === GameMode.AI) {
-                            sessionStorage.setItem('game_mode', 'ai');
-                            sessionStorage.setItem('ai_player', '2');
-                        } else {
-                            sessionStorage.setItem('game_mode', 'hotseat');
-                            sessionStorage.removeItem('ai_player');
-                        }
 
-                        const hasUnits = mapData.u && mapData.u.length > 0;
-                        if (hasUnits) {
-                            sessionStorage.setItem('load_map_mode', 'deployment');
-                            window.location.href = 'index.html?loadMapFromFile=true';
-                        } else {
-                            const chosenMode = await chooseImportedMapMode();
-                            if (chosenMode === 'standard' || chosenMode === 'deployment') {
-                                sessionStorage.setItem('load_map_mode', chosenMode);
-                                window.location.href = 'index.html?loadMapFromFile=true';
-                            } else {
-                                sessionStorage.removeItem('load_map_data');
-                                sessionStorage.removeItem('game_mode');
-                                sessionStorage.removeItem('ai_player');
-                            }
-                        }
-                    }).catch(err => {
-                        alert('加载地图失败: ' + err.message);
-                    });
-                }, '服务器上没有找到地图');
+        // 用一张地图（公共地图 / 本机地图 / 存档共用地图的紧凑对象）开始新对局
+        async function startGameWithMapCompact(compact, sourceName) {
+            if (!compact || typeof compact !== 'object' || !compact.g) { alert('加载地图失败: 地图数据无效'); return; }
+            try {
+                clearLocalAutoResume();
+                try {
+                    sessionStorage.removeItem('load_save_data');
+                    sessionStorage.removeItem('online_room_id');
+                    sessionStorage.removeItem('online_player_id');
+                    sessionStorage.removeItem('online_battle_active');
+                } catch (_) { /* ignore */ }
+                sessionStorage.setItem('load_map_data', JSON.stringify(compact));
+                if (sourceName) sessionStorage.setItem('load_map_name', String(sourceName));
+                else sessionStorage.removeItem('load_map_name');
+                if (currentGameMode === GameMode.AI) {
+                    sessionStorage.setItem('game_mode', 'ai');
+                    sessionStorage.setItem('ai_player', '2');
+                } else {
+                    sessionStorage.setItem('game_mode', 'hotseat');
+                    sessionStorage.removeItem('ai_player');
+                }
+                const hasUnits = !!(compact.u && compact.u.length > 0);
+                if (hasUnits) {
+                    sessionStorage.setItem('load_map_mode', 'deployment');
+                    window.location.href = 'index.html?loadMapFromFile=true';
+                    return;
+                }
+                const chosenMode = await chooseImportedMapMode();
+                if (chosenMode === 'standard' || chosenMode === 'deployment') {
+                    sessionStorage.setItem('load_map_mode', chosenMode);
+                    window.location.href = 'index.html?loadMapFromFile=true';
+                } else {
+                    sessionStorage.removeItem('load_map_data');
+                    sessionStorage.removeItem('load_map_mode');
+                    sessionStorage.removeItem('load_map_name');
+                    sessionStorage.removeItem('game_mode');
+                    sessionStorage.removeItem('ai_player');
+                }
             } catch (err) {
-                alert('获取地图列表失败: ' + err.message);
+                alert('加载地图失败: ' + err.message);
             }
-        });
+        }
+
+        // 存档库模块回调：打开时自动读取本机存档/本机地图 + 公共地图
+        if (window.ArchiveLibrary && typeof ArchiveLibrary.init === 'function') {
+            ArchiveLibrary.init({
+                onImportSave: () => { const el = document.getElementById('load-local-save-file'); if (el) el.click(); },
+                onImportMap: () => { const el = document.getElementById('load-local-map-file'); if (el) el.click(); },
+                onOpenMapEditor: () => { window.location.href = 'map_editor/index.html'; },
+                onLoadSave: (account, saveMeta) => { loadLocalSaveForAccount(account, saveMeta); },
+                onUseMap: (folder) => { startGameWithMapCompact(folder.compact, folder.name); }
+            });
+        }
 
         // ═══════════════════════════════════════════════════════════════
         // 在线对战大厅逻辑
@@ -1542,84 +1519,48 @@
             showLobbyMain();
         });
 
+        /* ── 导入地图文件（.warpiecemap.json / 地图紧凑·展开 JSON / base64）──────────────
+         * 已登录：写入本机存档库（按地图指纹归入/创建地图文件夹），并重新打开存档库展示；
+         * 未登录：保持旧版直接读取地图开始新局（不写入账号存档库）。
+         */
         document.getElementById('load-local-map-btn').addEventListener('click', () => {
-            document.getElementById('load-local-map-file').click();
+            const input = document.getElementById('load-local-map-file');
+            if (input) input.click();
         });
 
         window.handleLoadLocalMapFile = function(e) {
-            const file = e.target.files[0];
+            const file = e.target.files && e.target.files[0];
             if (!file) return;
-
             const reader = new FileReader();
             reader.onload = async (event) => {
                 try {
-                    const fileContent = event.target.result;
-                    const format = SaveCodec.detectFormatFromFilename(file.name);
-
-                    let dataToStore, hasUnits;
-                    if (format === 'base64') {
-                        const decoded = SaveCodec.decode(fileContent, 'base64');
-                        const recompacted = SaveCodec.mapToCompact({
-                            name: decoded.name || 'imported',
-                            width: decoded.width,
-                            height: decoded.height,
-                            cells: decoded.cells,
-                            units: decoded.units || []
+                    const parsed = ArchiveModel.parseArchiveText(String(event.target.result || ''), file.name);
+                    if (parsed.kind !== 'map') {
+                        throw new Error('这是存档文件，不是地图（请用「导入存档文件」）');
+                    }
+                    const account = window.AccountSession ? AccountSession.current() : null;
+                    if (account && account.id && window.LocalArchiveStore) {
+                        const meta = await LocalArchiveStore.saveMap(account.id, {
+                            name: parsed.name,
+                            compact: parsed.compact,
+                            accountUsername: account.username || ''
                         });
-                        dataToStore = JSON.stringify(recompacted);
-                        hasUnits = decoded.units && decoded.units.length > 0;
+                        await openArchiveModal({
+                            highlightSignature: meta.signature || parsed.signature,
+                            status: '已导入地图「' + (meta.name || parsed.name) + '」到本机存档库 — 点「用此地图开新局」即可使用'
+                        });
                     } else {
-                        const raw = JSON.parse(fileContent);
-                        if (String(raw._v) === '3.0' || String(raw._v) === '2.0') {
-                            dataToStore = fileContent;
-                            hasUnits = raw.u && raw.u.length > 0;
-                        } else if (raw.cells) {
-                            const recompacted = SaveCodec.mapToCompact({
-                                name: raw.name || 'imported',
-                                width: raw.width || raw.cells[0].length,
-                                height: raw.height || raw.cells.length,
-                                cells: raw.cells,
-                                units: raw.units || []
-                            });
-                            dataToStore = JSON.stringify(recompacted);
-                            hasUnits = raw.units && raw.units.length > 0;
-                        } else {
-                            dataToStore = fileContent;
-                            hasUnits = false;
-                        }
-                    }
-
-                    sessionStorage.setItem('load_map_data', dataToStore);
-                    clearLocalAutoResume();
-
-                    if (currentGameMode === GameMode.AI) {
-                        sessionStorage.setItem('game_mode', 'ai');
-                        sessionStorage.setItem('ai_player', '2');
-                    } else {
-                        sessionStorage.setItem('game_mode', 'hotseat');
-                        sessionStorage.removeItem('ai_player');
-                    }
-
-                    if (hasUnits) {
-                        sessionStorage.setItem('load_map_mode', 'deployment');
-                        window.location.href = 'index.html?loadMapFromFile=true';
-                    } else {
-                        const chosenMode = await chooseImportedMapMode();
-                        if (chosenMode === 'standard' || chosenMode === 'deployment') {
-                            sessionStorage.setItem('load_map_mode', chosenMode);
-                            window.location.href = 'index.html?loadMapFromFile=true';
-                        } else {
-                            sessionStorage.removeItem('load_map_data');
-                            sessionStorage.removeItem('game_mode');
-                            sessionStorage.removeItem('ai_player');
-                        }
+                        // 未登录游客：不进入账号存档库，直接按旧方式读取地图开新局
+                        await startGameWithMapCompact(parsed.compact, parsed.name);
                     }
                 } catch (err) {
-                    alert('加载本地地图失败: ' + err.message);
+                    alert('导入地图失败: ' + err.message);
+                } finally {
+                    e.target.value = '';
                 }
             };
+            reader.onerror = () => { e.target.value = ''; alert('读取文件失败'); };
             reader.readAsText(file);
-            e.target.value = '';
         };
 
         /* ── 读档时把「对局模式」同步到 sessionStorage ──
@@ -1661,58 +1602,48 @@
             }
         }
 
-        /* ── 导入本地存档文件（下载的 .warpiece.json / 旧 base64 存档都能读） ── */
+        /* ── 导入存档文件（将其他玩家的存档文件导入到本机）─────────────────────────────
+         * 支持紧凑 JSON / 旧 base64 / 旧展开格式；地图文件请用「导入地图文件」。
+         * 已登录：先写入当前账号的本机存档库（同名自动加“（导入 N）”，不覆盖原档），
+         *         随后立即直接读取该文件进入对局（保持旧版的“导入即继续玩”）；刷新/下次可在存档库找到。
+         * 未登录：不写入账号库，仅直接读取进入对局（旧行为）。
+         */
         document.getElementById('load-local-save-btn').addEventListener('click', () => {
-            document.getElementById('load-local-save-file').click();
+            const input = document.getElementById('load-local-save-file');
+            if (input) input.click();
         });
 
         window.handleLoadLocalSaveFile = function(e) {
             const file = e.target.files && e.target.files[0];
             if (!file) return;
             const reader = new FileReader();
-            reader.onload = (event) => {
+            reader.onload = async (event) => {
                 try {
-                    const text = String(event.target.result || '').trim();
-                    if (!text) throw new Error('文件是空的');
-
-                    // 注意：主菜单页没有加载 Unit 等游戏类，**不能**在这里 SaveCodec.decode
-                    //（fromCompact 会 new Unit() → ReferenceError: Unit is not defined）。
-                    // 这里只做「结构识别」，把文件原文交给 index.html 的读档逻辑去解码。
-                    let meta = null;          // 仅用于读模式（紧凑/展开格式里有 gt/aip）
-                    if (text.startsWith('{') || text.startsWith('[')) {
-                        let parsed = null;
-                        try { parsed = JSON.parse(text); } catch (_) { throw new Error('JSON 解析失败'); }
-                        if (parsed && parsed.type === 'map_editor_save') {
-                            throw new Error('这是地图文件，不是游戏存档（请用“本地地图”）');
-                        }
-                        const v = parsed && typeof parsed === 'object' ? String(parsed._v || '') : '';
-                        if (v === '3.0' || v === '2.0') {
-                            if (!SaveCodec.validate(parsed, 'game_save')) throw new Error('存档内容不完整（缺少网格或尺寸）');
-                            meta = parsed;                         // 紧凑格式
-                        } else if (parsed && parsed.type !== 'map_editor_save' && SaveCodec.validate(parsed, 'game_save')) {
-                            meta = parsed;                         // 展开格式（旧导出/手改文件）
-                        } else {
-                            throw new Error('不是有效的存档文件');
-                        }
-                    } else if (/^[A-Za-z0-9+/=\s]+$/.test(text)) {
-                        // 旧 base64 存档：先在这里解出紧凑 JSON 做类型/完整性校验（不需要 Unit 类）
-                        let parsed = null;
-                        try {
-                            const bin = atob(text.replace(/\s+/g, ''));
-                            const bytes = Uint8Array.from(bin, ch => ch.charCodeAt(0));
-                            parsed = JSON.parse(new TextDecoder().decode(bytes));
-                        } catch (_) { throw new Error('base64 存档损坏或不是合法 JSON'); }
-                        if (!parsed || parsed.type === 'map_editor_save' || !SaveCodec.validate(parsed, 'game_save')) {
-                            throw new Error('不是有效的游戏存档（base64 内容校验失败）');
-                        }
-                        meta = parsed;
-                    } else {
-                        throw new Error('不是有效的存档文件');
+                    const text = String(event.target.result || '');
+                    const parsed = ArchiveModel.parseArchiveText(text, file.name);
+                    if (parsed.kind !== 'save') {
+                        throw new Error('这是地图文件，不是游戏存档（请用「导入地图文件」）');
                     }
-
-                    sessionStorage.setItem('load_save_data', text);
+                    // 已登录 → 先入库（同名不覆盖原档；旧展开格式无法在开始页无 Unit 重编码，不写入本机库）
+                    const account = window.AccountSession ? AccountSession.current() : null;
+                    if (account && account.id && parsed.compact && window.LocalSaveStore) {
+                        try {
+                            const existing = await LocalSaveStore.list(account.id);
+                            const storedName = ArchiveModel.uniqueSaveName((existing || []).map(x => x.name), parsed.name || '导入存档');
+                            const storedCompact = Object.assign({}, parsed.compact, { n: storedName });
+                            await LocalSaveStore.save(account.id, {
+                                name: storedName,
+                                compact: storedCompact,
+                                accountUsername: account.username || ''
+                            });
+                        } catch (storeErr) {
+                            // 写入本机库失败不阻断“读取这份文件继续玩”；仅提示/记录
+                            console.warn('[Archive] 导入存档写入本机存档库失败（仍直接读取该文件）:', storeErr && storeErr.message);
+                        }
+                    }
                     clearLocalAutoResume();
-                    applySaveModeToSession(meta || {});
+                    sessionStorage.setItem('load_save_data', parsed.loadText || text);
+                    applySaveModeToSession(parsed.raw || parsed.compact || {});
                     window.location.href = 'index.html?loadFromFile=true';
                 } catch (err) {
                     alert('导入存档失败: ' + err.message);
@@ -1720,7 +1651,7 @@
                     e.target.value = '';
                 }
             };
-            reader.onerror = () => alert('读取文件失败');
+            reader.onerror = () => { e.target.value = ''; alert('读取文件失败'); };
             reader.readAsText(file);
         };
     </script>

@@ -33,6 +33,25 @@
         setTimeout(() => { try { URL.revokeObjectURL(url); } catch (_) { /* ignore */ } }, 60000);
         return filename;
     }
-    root.SaveFile = { safeBase, downloadCompact };
+    /** 地图文件下载：.warpiecemap.json（与存档的 .warpiece.json 区分；两者内容都是紧凑 JSON，可互相导入识别） */
+    function downloadMap(compact, mapName) {
+        if (typeof document === 'undefined' || typeof Blob === 'undefined' || typeof URL === 'undefined') {
+            throw new Error('当前环境不支持文件下载');
+        }
+        const json = JSON.stringify(compact, null, 2);
+        const blob = new Blob([json], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const filename = safeBase(mapName || '地图') + '.warpiecemap.json';
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        a.style.display = 'none';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => { try { URL.revokeObjectURL(url); } catch (_) { /* ignore */ } }, 60000);
+        return filename;
+    }
+    root.SaveFile = { safeBase, downloadCompact, downloadMap };
     if (typeof module !== 'undefined' && module.exports) module.exports = root.SaveFile;
 })(typeof window !== 'undefined' ? window : globalThis);

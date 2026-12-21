@@ -1,0 +1,229 @@
+/* archive.css — 存档库（合并存档与地图；地图文件夹）2026-12-21 */
+
+#modal-overlay.archive-mode {
+    width: min(600px, calc(100vw - 36px));
+}
+#modal-overlay.archive-mode .modal-content {
+    max-height: 100%;
+}
+#modal-overlay.archive-mode .modal-body {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-top: 12px;
+}
+
+/* 顶部工具条 */
+.archive-toolbar {
+    flex: 0 0 auto;
+    padding-bottom: 9px;
+    border-bottom: 1px dashed var(--border-color, rgba(90, 58, 29, 0.4));
+}
+.archive-toolbar-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    align-items: center;
+}
+.archive-tool-btn {
+    padding: 6px 10px;
+    border: 1px solid var(--border-color, #5a3a1d);
+    border-radius: 5px;
+    background: var(--light-bg, #e8d9ba);
+    color: var(--text-primary, #2a1a0c);
+    font: 600 12px/1.3 "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
+    cursor: pointer;
+    transition: transform 0.12s ease, filter 0.12s ease, background 0.12s ease;
+}
+.archive-tool-btn:hover { filter: brightness(1.06); transform: translateY(-1px); }
+.archive-tool-btn:active { transform: translateY(0); }
+.archive-tool-btn[title] { cursor: help; }
+.archive-summary {
+    margin-top: 7px;
+    font-size: 11.5px;
+    line-height: 1.45;
+    color: var(--text-secondary, #6d5536);
+}
+.archive-status {
+    display: none;
+    margin-top: 6px;
+    padding: 5px 8px;
+    border-radius: 4px;
+    background: rgba(46, 125, 50, 0.14);
+    border-left: 3px solid #2e7d32;
+    color: var(--text-primary, #2a1a0c);
+    font-size: 12px;
+    line-height: 1.45;
+    word-break: break-word;
+}
+
+/* 地图文件夹卡片 */
+.archive-folder {
+    border: 1px solid var(--border-color, #5a3a1d);
+    border-radius: 7px;
+    background: var(--card-bg, #f1e5c9);
+    overflow: hidden;
+    transition: box-shadow 0.18s ease, border-color 0.18s ease;
+}
+.archive-folder.highlight {
+    border-color: var(--primary-green, #2e7d32);
+    box-shadow: 0 0 0 2px rgba(46, 125, 50, 0.35), 0 6px 18px rgba(0, 0, 0, 0.22);
+}
+.archive-folder-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    padding: 10px 11px;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.30), rgba(0, 0, 0, 0.03));
+    border-bottom: 1px solid var(--border-color, rgba(90, 58, 29, 0.25));
+}
+.archive-folder.map-only .archive-folder-head { border-bottom: none; }
+.archive-map-icon {
+    flex: 0 0 auto;
+    width: 30px;
+    height: 30px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 6px;
+    font-size: 17px;
+    background: rgba(46, 90, 140, 0.14);
+    border: 1px solid rgba(46, 90, 140, 0.28);
+}
+.archive-map-info { flex: 1 1 auto; min-width: 0; }
+.archive-map-title-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.archive-map-name {
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1.35;
+    color: var(--text-primary, #2a1a0c);
+    word-break: break-word;
+}
+.archive-map-meta {
+    margin-top: 2px;
+    font-size: 11.5px;
+    line-height: 1.45;
+    color: var(--text-secondary, #6d5536);
+    word-break: break-word;
+}
+.archive-map-actions {
+    flex: 0 0 auto;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 5px;
+    max-width: 190px;
+}
+.archive-map-btn {
+    padding: 5px 8px;
+    border-radius: 4px;
+    border: 1px solid var(--border-color, #5a3a1d);
+    background: var(--light-bg, #e8d9ba);
+    color: var(--text-primary, #2a1a0c);
+    font: 600 11px/1.3 "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.archive-map-btn:hover { filter: brightness(1.07); transform: translateY(-1px); }
+.archive-map-btn.primary {
+    background: #2f5d8a;
+    border-color: #1f3f60;
+    color: #fff;
+}
+.archive-map-btn.danger {
+    background: transparent;
+    color: #a33a2a;
+    border-color: rgba(163, 58, 42, 0.55);
+}
+
+/* 类型徽标：地图 / 存档一眼区分 */
+.archive-kind-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    min-width: 36px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1.55;
+    letter-spacing: 1px;
+    border: 1px solid transparent;
+    vertical-align: middle;
+}
+.archive-kind-badge.map {
+    background: rgba(46, 90, 140, 0.16);
+    border-color: rgba(46, 90, 140, 0.45);
+    color: #264f79;
+}
+.archive-kind-badge.save {
+    background: rgba(46, 125, 50, 0.14);
+    border-color: rgba(46, 125, 50, 0.45);
+    color: #256b2a;
+}
+
+/* 文件夹里的存档列表 */
+.archive-folder-saves {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 10px 10px;
+}
+.archive-folder .modal-item {
+    padding: 8px 10px;
+    border-radius: 5px;
+    border: 1px solid var(--border-color, rgba(90, 58, 29, 0.32));
+    background: rgba(255, 255, 255, 0.24);
+    align-items: flex-start;
+}
+.archive-folder .modal-item:hover { background: rgba(255, 255, 255, 0.42); }
+.archive-save-head {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.archive-save-head .modal-item-name {
+    margin-bottom: 0;
+    font-size: 14px;
+    line-height: 1.35;
+    word-break: break-word;
+}
+.archive-folder .modal-item-detail { margin-top: 3px; font-size: 12px; }
+.archive-folder .modal-item-date { font-size: 11px; }
+.archive-folder .modal-item-actions { margin-left: 8px; gap: 5px; }
+.archive-folder .modal-item-btn { padding: 4px 9px; font-size: 12px; }
+.archive-folder-empty {
+    padding: 8px 4px 3px;
+    text-align: center;
+    font-size: 11.5px;
+    line-height: 1.5;
+    color: var(--text-muted, #7b6548);
+}
+.archive-empty {
+    padding: 18px 12px;
+    text-align: center;
+    color: var(--text-muted, #7b6548);
+    font-size: 13px;
+    line-height: 1.6;
+    border: 1px dashed var(--border-color, rgba(90, 58, 29, 0.35));
+    border-radius: 6px;
+}
+#modal-overlay.archive-mode .modal-empty {
+    padding: 14px 12px;
+    text-align: left;
+    font-size: 12.5px;
+    line-height: 1.55;
+    border: 1px dashed var(--border-color, rgba(90, 58, 29, 0.35));
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.2);
+    margin-bottom: 2px;
+}
+
+@media (max-width: 720px) {
+    .archive-folder-head { flex-wrap: wrap; }
+    .archive-map-actions { max-width: none; width: 100%; justify-content: flex-start; padding-left: 39px; }
+    .archive-folder .modal-item { flex-wrap: wrap; }
+    .archive-folder .modal-item-actions { margin-left: 0; width: 100%; justify-content: flex-start; padding-top: 5px; }
+}

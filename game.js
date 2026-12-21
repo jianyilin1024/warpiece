@@ -199,6 +199,7 @@ class WarPieceGame {
                             this.saveManager.applySaveData(saveData);
                             this.loadedFromSave = true;
                             sessionStorage.removeItem('load_save_data');
+                            sessionStorage.removeItem('load_map_name');
                             this.skipModeSelection = true;
                         } catch (e) {
                             console.error('加载存档失败:', e);
@@ -224,8 +225,11 @@ class WarPieceGame {
                             this.gridSizeY = mapData.height;
                             this.gridManager.setGridData(mapData.cells);
                             this.pendingMapData = mapData;
+                            // 优先用发起读取时传入的地图名（存档库文件夹名）；旧流程没有时用地图文件内名称
+                            this.mapName = String(sessionStorage.getItem('load_map_name') || mapData.name || '').trim();
                             sessionStorage.removeItem('load_map_data');
                             sessionStorage.removeItem('load_map_mode');
+                            sessionStorage.removeItem('load_map_name');
                         
                             if (mapMode === 'standard' || mapMode === 'deployment') {
                                 this.gameMode = mapMode;
@@ -383,6 +387,17 @@ class WarPieceGame {
         } else {
             this.randomMapOptions = null;
         }
+        // 2026-12-21：记录本局所用地图名称（存档库按地图文件夹归档；随存档 mn 字段保存）
+        try {
+            const presetLabels = { classic: '经典山地', water: '多水体', plains: '多平原', highlands: '多高原', mountains: '多山地', uniform: '均匀型' };
+            if (randomOpts) {
+                const seedNum = Math.abs(Number(randomOpts.seed) || 0) % 10000;
+                this.mapName = '随机地图 · ' + (presetLabels[randomOpts.preset] || '自定义') + ' #' + String(seedNum).padStart(4, '0');
+            } else {
+                this.mapName = '随机地图';
+            }
+            sessionStorage.removeItem('load_map_name');
+        } catch (_) { /* ignore */ }
         // 明确开始新随机对局：清掉上一局的刷新恢复快照（之后由本局自动保存覆盖）
         try {
             if (window.LocalAutoResume && typeof window.LocalAutoResume.clear === 'function') window.LocalAutoResume.clear();

@@ -146,6 +146,50 @@ class SaveCodec {
         return 'latest';
     }
 
+    /**
+     * 计算“同一张地图”的指纹（2026-12-21）：宽高 + 地形/高度序列的 FNV-1a 哈希。
+     * 存档（game_save）与地图（map_editor_save）只要格子地形/高度一致即得到同一 signature；
+     * 用于存档库按地图文件夹分组（多个存档共用同一张地图）、去重与匹配公共/本机地图。
+     * 无法解析时返回 ''（调用方应跳过或单独归档）。
+     */
+    static mapSignature(compact) {
+        if (!compact || typeof compact !== 'object' || typeof compact.g !== 'string') return '';
+        const w = Number(compact.w), h = Number(compact.h);
+        if (!(w > 0 && h > 0) || w * h > 250000) return '';
+        let raw;
+        try {
+            raw = String(compact._v) === '2.0' ? this.rleV2Decode(compact.g) : this.rleDecode(compact.g);
+        } catch (_) { return ''; }
+        if (!raw || raw.length !== w * h) return '';
+        let hash = 0x811c9dc5;
+        for (let i = 0; i < raw.length; i++) {
+            hash ^= (raw.charCodeAt(i) - 48) & 0xff;
+            hash = Math.imul(hash, 0x01000193) >>> 0;
+        }
+        return 'm_' + w + 'x' + h + '_' + hash.toString(16).padStart(8, '0');
+    }
+
+    /**
+     * 从存档/地图紧凑对象提取“可独立使用/导出”的地图紧凑对象（map_editor_save）。
+     * 存档 → 只取地形/高度（不带单位，避免把对局单位当成地图预置单位）；
+     * 地图 → 保留预置单位；可选 name 覆盖显示名。
+     */
+    static extractMapCompact(compact, name) {
+        if (!compact || typeof compact !== 'object' || typeof compact.g !== 'string') return null;
+        const w = Number(compact.w), h = Number(compact.h);
+        if (!(w > 0 && h > 0)) return null;
+        const out = {
+            _v: String(compact._v || '3.0'),
+            type: 'map_editor_save',
+            n: String(name || compact.n || '地图'),
+            w, h, g: compact.g
+        };
+        if (compact.type === 'map_editor_save' && Array.isArray(compact.u) && compact.u.length) {
+            try { out.u = JSON.parse(JSON.stringify(compact.u)); } catch (_) { /* ignore */ }
+        }
+        return out;
+    }
+
     /* ──────── 混合 RLE ────────
      * 自描述编码：第一个字母决定模式
      *   a-i (0-8): 字母=地形类型，后续数字=重复次数（v3.0风格）
@@ -512,6 +556,9 @@ class SaveCodec {
         c.h = saveData.gridSizeY || 30;
 
         if (saveData.name) c.n = saveData.name;
+        // 2026-12-21：记录存档所用地图名称（mn = map name），存档库文件夹可按地图名展示/归档；
+        // 旧存档没有该字段时仍可正常读取（按内嵌地形指纹分组）。
+        if (saveData.mapName) c.mn = String(saveData.mapName).slice(0, 120);
         if (saveData.gameMode && saveData.gameMode !== 'standard') c.m = saveData.gameMode;
         if (saveData.gameModeType) c.gt = saveData.gameModeType;
         if (saveData.aiPlayerId != null) c.aip = saveData.aiPlayerId;
@@ -645,6 +692,7 @@ class SaveCodec {
             version: '1.0',
             timestamp: Date.now(),
             name: c.n || '',
+            mapName: c.mn || '',
             gameMode: c.m || 'standard',
             gameModeType: c.gt || null,
             aiPlayerId: c.aip !== undefined ? c.aip : null,
