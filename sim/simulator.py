@@ -27,7 +27,8 @@ class WarPieceEnv:
     def __init__(self, render: bool = False, recorder: Optional['ReplayRecorder'] = None,
                  deployment_mode: bool = False, use_advanced_ai: bool = True,
                  map_file: Optional[str] = None,
-                 ai_players: Optional[Dict[int, str]] = None):
+                 ai_players: Optional[Dict[int, str]] = None,
+                 ai_time_budget_ms: float = 120.0, ai_kwargs: Optional[Dict] = None):
         self.config = GameConfig.load()
         self.unit_defs = UnitDef.load_all()
         self.formation_defs = FormationDef.load_all()
@@ -43,6 +44,8 @@ class WarPieceEnv:
         self._battle_move_limit = {}
         self._map_file = map_file
         self._ai_players = ai_players or {}  # {1: 'greedy', 2: 'advanced'}
+        self._ai_time_budget_ms = float(ai_time_budget_ms)
+        self._ai_kwargs = dict(ai_kwargs or {})
 
     def reset(self) -> np.ndarray:
         """重置游戏，返回初始观察。"""
@@ -201,13 +204,69 @@ class WarPieceEnv:
             self._ai_apply(action)
 
     def _ai_battle(self, acts, pid):
-        """战斗阶段 AI：GreedyAI fast path。"""
-        from ai import GreedyAI
-        if not hasattr(self, '_greedy_ai') or self._greedy_ai is None:
-            self._greedy_ai = GreedyAI(self.state)
+        """战斗阶段 AI：按 ai_players[pid] 分派（默认原始 GreedyAI fast path）。
+
+        策略名：greedy/original（原始贪心）；greedy_fixed/improved（修复版贪心）；
+        tactical/advanced（TacticalAI：效用+束搜索+反击预测）。
+        """
+        from ai import GreedyAI, create_ai
+        name = None
+        if isinstance(self._ai_players, dict):
+            name = self._ai_players.get(pid, self._ai_players.get(str(pid)))
+        name = str(name or 'greedy').strip().lower()
+        if name in ('greedy', 'original', 'original_greedy'):
+            if not hasattr(self, '_greedy_ai') or self._greedy_ai is None:
+                self._greedy_ai = GreedyAI(self.state)
+            else:
+                self._greedy_ai.state = self.state
+            self._ai_battle_full_turn_fast(self._greedy_ai, pid)
+            return
+        # 新算法：逐动作调用 pick_action（与真实 JS 桥接每步请求一次一致）
+        kwargs = dict(self._ai_kwargs)
+        if name in ('greedy_fixed', 'fixed_greedy', 'improved', 'improved_greedy', 'fixed'):
+            ai = create_ai('greedy_fixed', self.state, **kwargs)
         else:
-            self._greedy_ai.state = self.state
-        self._ai_battle_full_turn_fast(self._greedy_ai, pid)
+            kwargs.setdefault('time_budget_ms', self._ai_time_budget_ms)
+            ai = create_ai('tactical', self.state, **kwargs)
+        self._ai_battle_generic(ai, pid)
+
+    def _ai_battle_generic(self, ai, pid: int, max_actions: int = 80):
+        """通用 AI 回合执行：每次只让 AI 返回第一个动作，执行后重新枚举/重新规划，直到 END_TURN。"""
+        from .actions import Action, ActionType as AT
+        from .rules import COMBAT_LOG  # noqa: F401
+        ended = False
+        for _ in range(max_actions):
+            if self.state.get_winner() is not None:
+                return
+            if self.state.phase != 'battle' or self.state.current_player != pid:
+                return
+            acts = enumerate_actions(self.state)
+            if not acts:
+                break
+            end_action = next((a for a in acts if a.type == AT.END_TURN), None)
+            try:
+                action = ai.pick_action(acts, pid)
+            except Exception:
+                action = end_action
+            if action is None or action.type == AT.END_TURN:
+                if end_action is not None:
+                    self._ai_apply(end_action)
+                ended = True
+                return
+            ok = self._ai_apply(action)
+            if not ok:
+                break
+            # 某些动作（治疗/回合结束）后胜者可能已确定
+            if self.state.get_winner() is not None:
+                return
+        if not ended:
+            end_action = None
+            for a in enumerate_actions(self.state):
+                if a.type == AT.END_TURN:
+                    end_action = a
+                    break
+            if end_action is not None and self.state.phase == 'battle' and self.state.current_player == pid:
+                self._ai_apply(end_action)
 
     def _ai_battle_full_turn_fast(self, ai, pid):
         """快速模式：一次处理整个回合，逐单位决策。

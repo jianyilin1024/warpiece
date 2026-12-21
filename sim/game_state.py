@@ -47,6 +47,12 @@ class GameState:
         self.is_daytime: bool = True
         self._unit_counter: int = 0
         self.bases: Dict[int, dict] = {}
+        # 2026-12-21：搜索分支隔离——阵型攻击次数/战斗日志随状态保存（不再用模块全局计数）
+        self.formation_attack_counts: Dict[str, int] = {}
+        self.combat_log: List[dict] = []
+        self.formation_attack_log: List[dict] = []
+        self.log_to_global: bool = True  # 仅正常对局/旧脚本写模块级 COMBAT_LOG；搜索克隆置 False
+        self.allow_base_upgrade: bool = True  # 桥接时按 JS 客户端真实可升级条件设置
 
         self._init_bases()
 
@@ -243,8 +249,8 @@ class GameState:
         self.current_player = 2 if prev == 1 else 1
         # P2 回合结束 = 一轮完，重置阵型攻击计数
         if prev == 2:
-            from .formations import reset_formation_attack_counts
-            reset_formation_attack_counts()
+            # 阵型攻击次数按 GameState 隔离（搜索分支互不污染）
+            self.formation_attack_counts.clear()
         player = self.players[self.current_player]
         increment = self.get_ap_increment()
         limit = self.get_ap_limit()
@@ -276,8 +282,7 @@ class GameState:
     def _start_battle_phase(self):
         self.phase = 'battle'
         self.current_player = 1
-        from .formations import reset_formation_attack_counts
-        reset_formation_attack_counts()
+        self.formation_attack_counts.clear()
         increment = self.get_ap_increment()
         limit = self.get_ap_limit()
         p1 = self.players[1]
@@ -347,7 +352,7 @@ class GameState:
         channels = []
 
         # 0: 地形
-        terrain_map = {'plain': 0, 'water': 1, 'mountain': 2, 'highland': 3, 'lowland': 4}
+        terrain_map = {'plain': 0, 'plains': 0, 'water': 1, 'mountain': 2, 'highland': 3, 'lowland': 4}
         ch_terrain = np.zeros((H, W), dtype=np.float32)
         for r in range(H):
             for c in range(W):

@@ -375,139 +375,237 @@ class TurnManager {
     }
 
     async _executePythonAITurn(playerId) {
-        // (log removed));
+        // 2026-12-21：补齐 Python AI 的合法动作执行：MOVE/ATTACK/DEPLOY（原有）+ ROTATE/HEAL/MODE/SHIELD/UPGRADE；
+        // 动作失败计数，避免桥返回非法动作时循环请求 50 次；所有动作仍由真实管理器/客户端规则裁定。
+        const g = this.game;
         try {
             const maxActions = 50;
-            for (let i = 0; i < maxActions; i++) {
-                // 每轮都确认「还是这个 AI 的回合」，否则立刻停手（AI 不能替玩家下命令）
-                if (this.game.playerManager.currentPlayerId !== playerId) break;
-                const stateData = await this.game._collectAIBridgeState(playerId);
-                const action = await this.game._requestAIAction(stateData);
-                if (!action) break;
-                
-                const { action_type, unit_id, target_row, target_col, deploy_type } = action;
-                if (action_type === 'END_TURN' || action_type === 'NOOP') break;
-                
-                // 查找单位
-                let piece = null;
-                let fromRow = -1, fromCol = -1;
-                if (unit_id) {
-                    for (let r = 0; r < this.game.gridSizeY && !piece; r++) {
-                        for (let c = 0; c < this.game.gridSizeX && !piece; c++) {
-                            const p = this.game.grid[r][c];
-                            if (p && (p.id === unit_id || p.uid === unit_id) && !p.isDead) {
-                                piece = p;
-                                fromRow = r; fromCol = c;
-                            }
-                        }
+            let stalled = 0;
+            const sleepMs = (ms) => new Promise(r => setTimeout(r, ms));
+
+            const findPiece = (unitId) => {
+                if (!unitId) return null;
+                try {
+                    if (g.unitRegistry && typeof g.unitRegistry.getById === 'function') {
+                        const p = g.unitRegistry.getById(unitId);
+                        if (p && !p.isDead && p.player === playerId) return p;
+                    }
+                } catch (_) { /* ignore */ }
+                for (let r = 0; r < g.gridSizeY; r++) {
+                    for (let c = 0; c < g.gridSizeX; c++) {
+                        const p = g.grid[r] && g.grid[r][c];
+                        if (p && !p.isDead && p.player === playerId && (String(p.id) === String(unitId) || String(p.uid) === String(unitId))) return p;
                     }
                 }
-                // 只允许操作自己（AI）的单位，避免桥返回歧义时把玩家单位走掉
-                if (piece && piece.player !== playerId) piece = null;
-                
-                if (action_type === 'MOVE' && piece) {
-                    // 使用移动管理器单步移动
-                    if (this.game.movementManager && fromRow >= 0 && fromCol >= 0) {
+                return null;
+            };
+
+            const executeUpgradeBase = () => {
+                try {
+                    const sm = g.structureManager;
+                    const base = sm && typeof sm.getBase === 'function' ? sm.getBase(playerId) : null;
+                    if (!base) return false;
+                    if ((Number(base.level) || 1) >= (Number(base.maxLevel) || 2)) return false;
+                    const roundNo = g.turnManager ? Number(g.turnManager.roundNumber) || 1 : 1;
+                    const cost = (Math.floor((roundNo - 1) / 24) + 1) >= 2 ? 256 : 128;
+                    const own = g.playerManager && g.playerManager.players ? g.playerManager.players[playerId] : null;
+                    const unitCount = own && Array.isArray(own.units) ? own.units.filter(u => u && !u.isDead).length : 0;
+                    if (unitCount < 32) return false;
+                    if (g.playerManager.getGold(playerId) < cost) return false;
+                    if (!g.playerManager.consumeGold(playerId, cost)) return false;
+                    // 与 building_manager.handleUpgradeSelect 的 2 级大营效果一致（不弹 alert）
+                    base.level = Math.min(2, Number(base.maxLevel) || 2);
+                    base.maxHealth = (Number(base.maxHealth) || 128) + 32;
+                    base.health = Math.min((Number(base.health) || 0) + 32, base.maxHealth);
+                    base.unitLimit = 64;
+                    base.actionPointBonus = 4;
+                    base.trainingCampBonus = 2;
+                    try {
+                        if (g.healthBarController && typeof g.healthBarController.updateBaseHealthBar === 'function') g.healthBarController.updateBaseHealthBar(playerId);
+                        if (sm && typeof sm.updateBaseUpgradeDisplay === 'function') sm.updateBaseUpgradeDisplay(base);
+                        if (typeof g.updateGameInfo === 'function') g.updateGameInfo();
+                        if (typeof g._recordAction === 'function') g._recordAction('UPGRADE', null, -1, -1);
+                    } catch (_) { /* ignore */ }
+                    return true;
+                } catch (e) {
+                    console.warn('[AI] 执行 UPGRADE 失败:', e && e.message);
+                    return false;
+                }
+            };
+
+            for (let i = 0; i < maxActions; i++) {
+                // 每轮都确认「还是这个 AI 的回合」，否则立刻停手（AI 不能替玩家下命令）
+                if (g.playerManager.currentPlayerId !== playerId) break;
+                const stateData = await g._collectAIBridgeState(playerId);
+                const action = await g._requestAIAction(stateData);
+                if (!action) break;
+
+                const { action_type, unit_id, target_row, target_col, deploy_type, target_unit_id } = action;
+                if (action_type === 'END_TURN' || action_type === 'NOOP') break;
+
+                const piece = unit_id ? findPiece(unit_id) : null;
+                const fromRow = piece ? piece.row : -1;
+                const fromCol = piece ? piece.col : -1;
+                let ok = false;
+
+                if (action_type === 'MOVE') {
+                    if (piece && g.movementManager && fromRow >= 0) {
+                        const beforeR = piece.row, beforeC = piece.col;
                         this._logAIAction('MOVE', piece, target_row, target_col);
-                        this.game.movementManager.movePiece(fromRow, fromCol, target_row, target_col);
-                        
-                        // 加速时跳过动画延迟
-                        if (!this.game.aiAccelerated) {
-                            const spd = this.game.aiSpeedMultiplier || 1;
-                            await new Promise(r => setTimeout(r, 200 * spd));
+                        try { g.movementManager.movePiece(fromRow, fromCol, target_row, target_col); } catch (e) { console.warn('[AI] MOVE 执行失败:', e && e.message); }
+                        ok = !!(piece.row !== beforeR || piece.col !== beforeC);
+                        if (ok && !g.aiAccelerated) {
+                            const spd = g.aiSpeedMultiplier || 1;
+                            await sleepMs(200 * spd);
                         }
                     }
-                } else if (action_type === 'ATTACK' && piece && target_row >= 0) {
-                    // 每个 AI 单位每回合最多攻击一次
-                    if (this.game.aiAttackedUnits && this.game.aiAttackedUnits.has(piece.id)) {
-                        continue;
-                    }
-                    // 触发攻击
-                    const target = this.game.grid[target_row][target_col];
-                    if (target && !target.isDead && target.player !== piece.player) {
-                        // 调试：记录AI攻击信息
-                        this._logAIAction('ATTACK', piece, target_row, target_col, target);
-                        
-                        // 更新单位方向指向目标
-                        const dr = target_row - fromRow;
-                        const dc = target_col - fromCol;
-                        if (this.game.movementManager) {
-                            this.game.movementManager.updatePieceDirection(piece, dc, dr, fromRow, fromCol);
-                        }
-                        
-                        // ★ 与人类玩家一致：走 keyboardHandler.executeUnitAttack，
-                        // 由兵种管理器判定射程/方向/冷却/攻击次数；象兵不会再用通用伤害绕过规则。
-                        let attacked = false;
-                        if (this.game.keyboardHandler && typeof this.game.keyboardHandler.executeUnitAttack === 'function') {
-                            attacked = this.game.keyboardHandler.executeUnitAttack(piece);
-                        }
-                        // 有专属兵种管理器的单位（尤其象兵）必须由管理器判定；
-                        // 管理器返回 false 表示当前不能攻击，不能再用通用伤害兜底（否则会绕过践踏/射程/次数规则）。
-                        const dedicatedAttackTypes = new Set([
-                            'archer', 'crossbowman', 'cavalry', 'ballista', 'elephant_warrior',
-                            'mage', 'healer', 'thrower', 'strongman', 'spearman', 'sword_warrior',
-                            'axe_warrior', 'armor_destroyer', 'knight', 'knight_apprentice', 'shield_bearer'
-                        ]);
-                        if (!attacked && !dedicatedAttackTypes.has(piece.type) &&
-                            this.game.attackManager && typeof this.game.attackManager.executeAttack === 'function') {
-                            // 降级兜底：只在管理器不支持时使用
-                            this.game.attackManager.executeAttack(piece, [{ row: target_row, col: target_col }], {
-                                baseDamage: piece.attackPower || piece.damage || 6,
-                                isRangedAttack: piece.attackRange > 1 || false,
-                                axeWarriorAttack: piece.type === 'axe_warrior'
-                            });
-                            this.game.checkAndHandleDeath(target_row, target_col);
-                            attacked = true;
-                        }
-                        if (attacked) {
-                            this.game.aiAttackedUnits.add(piece.id);
-                            if (this.game.aiAttackLog) this.game.aiAttackLog.push({ unitId: piece.id, type: piece.type, mode: piece.lastElephantAttackType || null, targetRow: target_row, targetCol: target_col, at: new Date().toISOString() });
-                            // 雾战中 AI 从视野外开火时短暂暴露攻击者，避免玩家只看到掉血却找不到敌人
-                            if (this.game.fogOfWarManager && this.game.fogOfWarManager.revealTemporarily) {
-                                this.game.fogOfWarManager.revealTemporarily(piece.row, piece.col, 2200);
+                } else if (action_type === 'ATTACK') {
+                    if (piece && target_row >= 0 && target_col >= 0) {
+                        if (g.aiAttackedUnits && g.aiAttackedUnits.has(piece.id)) {
+                            ok = false; // 已攻击过：不再重复执行，由 stalled 兜底退出
+                        } else {
+                            const target = g.grid[target_row] && g.grid[target_row][target_col];
+                            if (target && !target.isDead && target.player !== piece.player) {
+                                this._logAIAction('ATTACK', piece, target_row, target_col, target);
+                                // 更新单位方向指向目标（保持与人类/旧桥一致；队列中的攻击按朝向判定）
+                                const dr = target_row - piece.row;
+                                const dc = target_col - piece.col;
+                                if (g.movementManager && typeof g.movementManager.updatePieceDirection === 'function') {
+                                    g.movementManager.updatePieceDirection(piece, dc, dr, piece.row, piece.col);
+                                }
+                                let attacked = false;
+                                if (g.keyboardHandler && typeof g.keyboardHandler.executeUnitAttack === 'function') {
+                                    attacked = g.keyboardHandler.executeUnitAttack(piece);
+                                }
+                                // 有专属兵种管理器的单位必须由管理器判定，不能绕过
+                                const dedicatedAttackTypes = new Set([
+                                    'archer', 'crossbowman', 'cavalry', 'ballista', 'elephant_warrior',
+                                    'mage', 'healer', 'thrower', 'strongman', 'spearman', 'sword_warrior',
+                                    'axe_warrior', 'armor_destroyer', 'knight', 'knight_apprentice', 'shield_bearer'
+                                ]);
+                                if (!attacked && !dedicatedAttackTypes.has(piece.type) &&
+                                    g.attackManager && typeof g.attackManager.executeAttack === 'function') {
+                                    g.attackManager.executeAttack(piece, [{ row: target_row, col: target_col }], {
+                                        baseDamage: piece.attackPower || piece.damage || 6,
+                                        isRangedAttack: piece.attackRange > 1 || false,
+                                        axeWarriorAttack: piece.type === 'axe_warrior'
+                                    });
+                                    if (typeof g.checkAndHandleDeath === 'function') g.checkAndHandleDeath(target_row, target_col);
+                                    attacked = true;
+                                }
+                                if (attacked) {
+                                    ok = true;
+                                    if (g.aiAttackedUnits) g.aiAttackedUnits.add(piece.id);
+                                    try { g.playerManager.recordUnitAttack(piece.id); } catch (_) { /* ignore */ }
+                                    if (g.aiAttackLog) g.aiAttackLog.push({ unitId: piece.id, type: piece.type, mode: piece.lastElephantAttackType || null, targetRow: target_row, targetCol: target_col, at: new Date().toISOString() });
+                                    // 雾战中 AI 从视野外开火时短暂暴露攻击者，避免玩家只看到掉血却找不到敌人
+                                    if (g.fogOfWarManager && g.fogOfWarManager.revealTemporarily) {
+                                        g.fogOfWarManager.revealTemporarily(piece.row, piece.col, 2200);
+                                    }
+                                    if (typeof g.checkAndHandleDeath === 'function') g.checkAndHandleDeath(target_row, target_col);
+                                    if (g._recordAction) g._recordAction('ATTACK', unit_id, target_row, target_col);
+                                    if (g.checkGameEnd) g.checkGameEnd();
+                                    if (!g.aiAccelerated) {
+                                        const spd = g.aiSpeedMultiplier || 1;
+                                        await sleepMs(300 * spd);
+                                    }
+                                }
                             }
-                            this.game.checkAndHandleDeath(target_row, target_col);
-                        }
-                        
-                        // 记录回放
-                        if (attacked && this.game._recordAction) {
-                            this.game._recordAction('ATTACK', unit_id, target_row, target_col);
-                        }
-                        // 加速时跳过动画延迟
-                        if (!this.game.aiAccelerated) {
-                            const spd = this.game.aiSpeedMultiplier || 1;
-                            await new Promise(r => setTimeout(r, 300 * spd));
-                        }
-                        
-                        // AI 攻击后检测胜负
-                        if (attacked && this.game.checkGameEnd) {
-                            this.game.checkGameEnd();
                         }
                     }
-                } else if (action_type === 'DEPLOY' && target_row >= 0 && deploy_type) {
-                    if (typeof this.game.placePiece === 'function') {
-                        const placed = this.game.placePiece(target_row, target_col, playerId, deploy_type);
-                        if (placed && this.game._recordAction) {
-                            this.game._recordAction('DEPLOY', null, target_row, target_col, deploy_type);
-                        }
-                        if (!this.game.aiAccelerated) {
-                            const spd = this.game.aiSpeedMultiplier || 1;
-                            await new Promise(r => setTimeout(r, 100 * spd));
+                } else if (action_type === 'DEPLOY') {
+                    if (target_row >= 0 && target_col >= 0 && deploy_type && typeof g.placePiece === 'function') {
+                        const placed = g.placePiece(target_row, target_col, playerId, deploy_type);
+                        if (placed) {
+                            ok = true;
+                            if (g._recordAction) g._recordAction('DEPLOY', null, target_row, target_col, deploy_type);
+                            if (!g.aiAccelerated) {
+                                const spd = g.aiSpeedMultiplier || 1;
+                                await sleepMs(100 * spd);
+                            }
                         }
                     }
+                } else if (action_type === 'ROTATE') {
+                    // 原地转向：与玩家 Ctrl+方向键一致，走 movementManager.changeDirection——
+                    // 受 speed 剩余移动次数限制，首次转向按首次移动扣 AP（不是免费无限转向）；
+                    // 象兵转向重算占据格由管理器校验。
+                    if (piece && target_row >= 0 && target_col >= 0) {
+                        const dr = target_row - piece.row;
+                        const dc = target_col - piece.col;
+                        if (dr !== 0 || dc !== 0) {
+                            const dirs = { '0,1': 'right', '0,-1': 'left', '1,0': 'down', '-1,0': 'up', '1,1': 'down-right', '-1,-1': 'up-left', '1,-1': 'down-left', '-1,1': 'up-right' };
+                            const dirName = dirs[(dr > 0 ? 1 : dr < 0 ? -1 : 0) + ',' + (dc > 0 ? 1 : dc < 0 ? -1 : 0)];
+                            if (dirName && g.movementManager && typeof g.movementManager.changeDirection === 'function') {
+                                try { ok = !!g.movementManager.changeDirection(piece, dirName); } catch (e) { console.warn('[AI] ROTATE 执行失败:', e && e.message); ok = false; }
+                            } else if (dirName && g.movementManager && typeof g.movementManager.updatePieceDirection === 'function') {
+                                // 兼容无 changeDirection 的极简测试桩
+                                const oldDir = piece.direction;
+                                g.movementManager.updatePieceDirection(piece, dc, dr, piece.row, piece.col);
+                                ok = piece.direction !== oldDir || piece.direction === dirName;
+                            }
+                            if (ok && g._recordAction) g._recordAction('ROTATE', unit_id, target_row, target_col);
+                            if (ok && !g.aiAccelerated) await sleepMs(40);
+                        }
+                    }
+                } else if (action_type === 'HEAL') {
+                    // 治疗师：按目标单位/坐标选择目标，走 HealerManager.executeAttack（扣 1 AP、冷却、治疗 6）
+                    if (piece && g.healerManager && piece.type === 'healer' && typeof g.healerManager.executeAttack === 'function') {
+                        let targetPiece = target_unit_id ? findPiece(target_unit_id) : null;
+                        if (!targetPiece && target_row >= 0 && target_col >= 0) targetPiece = g.grid[target_row] && g.grid[target_row][target_col];
+                        // findPiece 只查己方；治疗目标必为己方
+                        if (targetPiece && targetPiece.player === playerId && !targetPiece.isDead) {
+                            let chosen = null;
+                            try {
+                                const targets = g.healerManager.getHealerTargets(piece) || [];
+                                chosen = targets.find(t => t && (t.piece === targetPiece || (t.row === targetPiece.row && t.col === targetPiece.col))) || null;
+                            } catch (_) { chosen = null; }
+                            if (chosen) {
+                                g.healerManager.executeAttack(piece, [chosen]);
+                                ok = true;
+                                if (g.aiAttackedUnits) g.aiAttackedUnits.add(piece.id);
+                                if (g._recordAction) g._recordAction('HEAL', unit_id, targetPiece.row, targetPiece.col);
+                                // 治疗弹道在动画回调中落血（最长 ~300ms），等待其生效后再请求下一步
+                                await sleepMs(g.aiAccelerated ? 330 : 380);
+                            }
+                        }
+                    }
+                } else if (action_type === 'MODE') {
+                    // 骑兵切换近战/骑射形态（走真实 CavalryManager：扣首移 AP/步数，不绕过限制）
+                    if (piece && piece.type === 'cavalry' && g.cavalryManager && typeof g.cavalryManager.toggleCavalryMode === 'function') {
+                        try { ok = !!g.cavalryManager.toggleCavalryMode(piece); } catch (e) { console.warn('[AI] MODE 执行失败:', e && e.message); ok = false; }
+                        if (ok && g._recordAction) g._recordAction('MODE', unit_id, target_row, target_col);
+                    }
+                } else if (action_type === 'SHIELD') {
+                    // 盾兵举盾/收盾（走真实 ShieldBearerManager；每回合一次）
+                    if (piece && piece.type === 'shield_bearer' && g.shieldBearerManager && typeof g.shieldBearerManager.toggleShieldMode === 'function') {
+                        try { ok = !!g.shieldBearerManager.toggleShieldMode(piece); } catch (e) { console.warn('[AI] SHIELD 执行失败:', e && e.message); ok = false; }
+                        if (ok) {
+                            if (g.aiAttackedUnits) g.aiAttackedUnits.add(piece.id);
+                            if (g._recordAction) g._recordAction('SHIELD', unit_id, target_row, target_col);
+                        }
+                    }
+                } else if (action_type === 'UPGRADE') {
+                    ok = executeUpgradeBase();
+                }
+
+                if (ok) stalled = 0;
+                else {
+                    stalled += 1;
+                    // 桥返回了无法执行的动作：连续 2 次失败即结束本回合（避免死循环请求）
+                    if (stalled >= 2) break;
                 }
             }
             // ★ 阵型攻击检测（Python AI 路径也需要）
-            if (this.game.battleManager && typeof this.game.battleManager.checkForAttacks === 'function') {
-                this.game.battleManager.checkForAttacks();
-            } else if (this.game.formationManager) {
-                this.game.formationManager.checkAllFormations(playerId);
+            if (g.battleManager && typeof g.battleManager.checkForAttacks === 'function') {
+                g.battleManager.checkForAttacks();
+            } else if (g.formationManager) {
+                g.formationManager.checkAllFormations(playerId);
             }
         } catch (error) {
             console.error('[AI] Python AI 桥接出错:', error);
         }
     }
-    
+
     async _executeLegacyAITurn(playerId) {
         try {
             // 阶段1: 移动单位（移动中会触发各单位管理器的攻击API）

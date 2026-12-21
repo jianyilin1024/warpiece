@@ -21,7 +21,7 @@ from .game_state import GameState
 from .rules import (
     get_reachable_cells, get_attack_targets,
     get_healer_targets, resolve_attack, can_attack, move_unit,
-    dir_from_delta,
+    dir_from_delta, get_unit_ap_cost,
 )
 
 
@@ -70,20 +70,23 @@ def enumerate_actions(state: GameState) -> List[Action]:
             continue
 
         # 移动（每回合可移动多步，受 speed 限制）
-        if unit.moves_this_turn < unit.speed:
+        # 2026-12-21 修复：已攻击 / 攻击过盾牌的单位不能再移动；这些非法动作不再枚举。
+        can_move_after_attack = not unit.has_attacked and not getattr(unit, 'attacked_shield_this_turn', False)
+        if can_move_after_attack and unit.moves_this_turn < unit.speed:
             reachable = get_reachable_cells(state, unit)
             for r, c in reachable:
                 actions.append(Action(ActionType.MOVE, unit.uid, r, c))
 
         # 转向（不移动地改变方向）
-        for dr, dc in [(-1,-1),(-1,0),(-1,1),(0,-1),(0,1),(1,-1),(1,0),(1,1)]:
-            nr, nc = unit.row + dr, unit.col + dc
-            if not state.is_in_bounds(nr, nc):
-                continue
-            old_dir = unit.direction or 'right'
-            new_dir = dir_from_delta(dr, dc)
-            if new_dir != old_dir:
-                actions.append(Action(ActionType.ROTATE, unit.uid, nr, nc))
+        if can_move_after_attack and unit.moves_this_turn < unit.speed:
+            for dr, dc in [(-1,-1),(-1,0),(-1,1),(0,-1),(0,1),(1,-1),(1,0),(1,1)]:
+                nr, nc = unit.row + dr, unit.col + dc
+                if not state.is_in_bounds(nr, nc):
+                    continue
+                old_dir = unit.direction or 'right'
+                new_dir = dir_from_delta(dr, dc)
+                if new_dir != old_dir:
+                    actions.append(Action(ActionType.ROTATE, unit.uid, nr, nc))
 
         # 攻击 / 治疗
         if not unit.has_attacked:
@@ -99,16 +102,16 @@ def enumerate_actions(state: GameState) -> List[Action]:
                     actions.append(Action(ActionType.ATTACK, unit.uid, r, c))
 
         # 骑兵切换形态
-        if unit.type_id == 'cavalry' and not unit.has_attacked:
+        if unit.type_id == 'cavalry' and not unit.has_attacked and unit.moves_this_turn < unit.speed:
             actions.append(Action(ActionType.MODE, unit.uid))
 
         # 盾兵切换模式
-        if unit.type_id == 'shield_bearer' and not unit.has_attacked:
+        if unit.type_id == 'shield_bearer' and not unit.has_attacked and not getattr(unit, 'used_shield_this_turn', False):
             actions.append(Action(ActionType.SHIELD, unit.uid))
 
     # 升级大营（仅在基地时可用）
     base = state.bases.get(state.current_player)
-    if base and base['level'] < base['max_level']:
+    if getattr(state, 'allow_base_upgrade', True) and base and base['level'] < base['max_level']:
         cost = state.config.upgrade_cost_day1 if state.round <= 1 else state.config.upgrade_cost_after_day1
         if player.can_afford(cost):
             actions.append(Action(ActionType.UPGRADE))
@@ -146,6 +149,10 @@ def _prep_actions(state: GameState) -> List[Action]:
 
 def apply_action(state: GameState, action: Action) -> bool:
     """执行动作，修改 state。"""
+    # 任何动作前递增状态版本：攻击目标/阵型检测缓存随版本隔离失效
+    state._state_version = getattr(state, '_state_version', 0) + 1
+    if action is None:
+        return False
     if action.type == ActionType.END_TURN:
         state.end_turn()
         return True
@@ -167,17 +174,28 @@ def apply_action(state: GameState, action: Action) -> bool:
         return move_unit(state, unit, action.target_row, action.target_col)
 
     if action.type == ActionType.MODE:
-        # 切换骑兵形态
-        if unit.type_id == 'cavalry':
-            unit.cavalry_mode = 'archer' if unit.cavalry_mode == 'melee' else 'melee'
-            unit.has_attacked = True
-            return True
-        return False
+        # 切换骑兵形态：按 JS cavalry_manager.toggleCavalryMode 语义——
+        # 未移动过按首次移动扣 AP 并计 1 步；不直接封锁本回合攻击（可切远程/近战）。
+        if unit.type_id != 'cavalry' or unit.has_attacked:
+            return False
+        max_moves = unit.speed + getattr(unit, 'extra_moves', 0)
+        if unit.moves_this_turn >= max_moves:
+            return False
+        cost = get_unit_ap_cost(unit, state)
+        pobj = state.players[unit.player]
+        if pobj.action_points < cost - 1e-9:
+            return False
+        pobj.action_points = max(0.0, pobj.action_points - cost)
+        unit.cavalry_mode = 'archer' if unit.cavalry_mode == 'melee' else 'melee'
+        unit.moves_this_turn += 1
+        unit.has_moved = True
+        return True
 
     if action.type == ActionType.SHIELD:
         if unit.type_id == 'shield_bearer' and unit.shield_mode != 'broken':
             unit.shield_mode = 'erected' if unit.shield_mode == 'raised' else 'raised'
             unit.has_attacked = True
+            unit.used_shield_this_turn = True
             return True
         return False
 
@@ -187,19 +205,45 @@ def apply_action(state: GameState, action: Action) -> bool:
         target = state.get_current_player_obj().get_unit_by_id(action.target_unit_id)
         if target is None or target.hp >= target.max_hp:
             return False
-        heal_amt = 4
+        # 与 JS healer_manager.executeAttack 对齐：1 AP、治疗 6
+        pobj = state.players[unit.player]
+        if pobj.action_points < 1.0 - 1e-9:
+            return False
+        pobj.action_points = max(0.0, pobj.action_points - 1.0)
+        heal_amt = 6
         target.hp = min(target.max_hp, target.hp + heal_amt)
         unit.has_attacked = True
         return True
 
     if action.type == ActionType.ROTATE:
-        # 转向不移动：设置单位面向目标方位
+        # 转向不移动：设置单位面向目标方位；与 JS movementManager.changeDirection 对齐——
+        # 占用一次移动次数（受 speed 限制），首次转向按首次移动扣 AP（不是免费无限转向）。
+        if unit.has_attacked or getattr(unit, 'attacked_shield_this_turn', False) or unit.moves_this_turn >= unit.speed:
+            return False
         dr = action.target_row - unit.row
         dc = action.target_col - unit.col
         if dr == 0 and dc == 0:
             return False
         from .rules import dir_from_delta
-        unit.direction = dir_from_delta(dr, dc)
+        new_dir = dir_from_delta(dr, dc)
+        if new_dir == unit.direction:
+            return False
+        cost = get_unit_ap_cost(unit, state)
+        pobj = state.players[unit.player]
+        if cost > 0 and pobj.action_points < cost - 1e-9:
+            return False
+        if unit.type_id == 'elephant_warrior':
+            nr, nc = unit.row + dr, unit.col + dc
+            if not state.is_in_bounds(nr, nc):
+                return False
+            occ = state.get_unit_at(nr, nc)
+            if occ and occ.uid != unit.uid and occ.alive:
+                return False
+        if cost > 0:
+            pobj.action_points = max(0.0, pobj.action_points - cost)
+        unit.direction = new_dir
+        unit.moves_this_turn += 1
+        unit.has_moved = True
         return True
 
     if action.type == ActionType.ATTACK:
@@ -221,7 +265,7 @@ def apply_action(state: GameState, action: Action) -> bool:
             from .formations import get_unit_formation, record_formation_attack
             fm = get_unit_formation(state, unit)
             if fm:
-                record_formation_attack(unit.player, state.round, fm['id'])
+                record_formation_attack(unit.player, state.round, fm['id'], state)
         # 冷却
         if unit.attack_cooldown > 0:
             unit.current_cooldown = unit.attack_cooldown

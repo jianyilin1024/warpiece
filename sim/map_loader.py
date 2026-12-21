@@ -18,10 +18,10 @@ from .unit import Unit
 TERRAIN_MAP = {
     'a': ('water', -2),
     'b': ('water', -1),
-    'c': ('plain', -1),   # 低地
-    'd': ('plain', 0),    # 平原
-    'e': ('plain', 1),    # 高地
-    'f': ('plain', 2),    # 丘陵
+    'c': ('plains', -1),   # 低地
+    'd': ('plains', 0),    # 平原
+    'e': ('plains', 1),    # 高地
+    'f': ('plains', 2),    # 丘陵
     'g': ('mountain', 1),
     'h': ('mountain', 2),
     'i': ('mountain', 3),
@@ -44,7 +44,7 @@ def decode_grid(encoded: str, w: int, h: int) -> Grid:
             break
         row = i // w
         col = i % w
-        terrain_type, height = TERRAIN_MAP.get(idx, ('plain', 0))
+        terrain_type, height = TERRAIN_MAP.get(idx, ('plains', 0))
         grid.set_terrain(row, col, terrain_type, height)
     
     return grid
@@ -114,6 +114,10 @@ def load_map(filepath: str) -> dict:
 def apply_map_to_state(state: GameState, map_data: dict, unit_defs: dict = None):
     """将地图数据应用到 GameState。"""
     # 替换网格
+    if hasattr(state, 'config'):
+        grid = map_data['grid']
+        state.config.grid_width = getattr(grid, 'width', state.config.grid_width)
+        state.config.grid_height = getattr(grid, 'height', state.config.grid_height)
     state.grid = map_data['grid']
     
     # 清除现有玩家单位
@@ -150,7 +154,7 @@ def apply_map_to_state(state: GameState, map_data: dict, unit_defs: dict = None)
     state.player2_ready = True
     
     from .formations import reset_formation_attack_counts
-    reset_formation_attack_counts()
+    reset_formation_attack_counts(state)
 
 
 def _default_unit_def(type_id: str):

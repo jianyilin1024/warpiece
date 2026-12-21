@@ -15,9 +15,23 @@ from .unit import Unit
 FORMATION_ATTACK_LOG = []  # [{unit_type, formation_id, round, pid, killed_unit_type, killed_pid}]
 
 
+def _formation_cache_store(state):
+    """随 GameState 版本隔离的阵型检测缓存（搜索/评估同局面反复检测去重）。"""
+    ver = getattr(state, '_state_version', 0)
+    cache = getattr(state, '_formation_cache', None)
+    if cache is None or getattr(state, '_formation_cache_ver', None) != ver:
+        cache = {}
+        try:
+            state._formation_cache = cache
+            state._formation_cache_ver = ver
+        except Exception:
+            return None
+    return cache
+
+
 # ─── 阵型检测 ───
 
-def find_diagonal_formations(state: GameState, pid: int, unit_type: str) -> List[dict]:
+def _find_diagonal_formations_uncached(state: GameState, pid: int, unit_type: str) -> List[dict]:
     """
     传统 2×2 对角线阵型检测。
     返回 [{id, pieces: [u1,u2], start_row, start_col, row_dir, col_dir}, ...]
@@ -88,7 +102,18 @@ def find_diagonal_formations(state: GameState, pid: int, unit_type: str) -> List
     return formations
 
 
-def find_wedge_formations(state: GameState, pid: int, unit_type: str = None) -> List[dict]:
+def find_diagonal_formations(state: GameState, pid: int, unit_type: str) -> List[dict]:
+    cache = _formation_cache_store(state)
+    key = ('diag', pid, unit_type)
+    if cache is not None and key in cache:
+        return cache[key]
+    res = _find_diagonal_formations_uncached(state, pid, unit_type)
+    if cache is not None:
+        cache[key] = res
+    return res
+
+
+def _find_wedge_formations_uncached(state: GameState, pid: int, unit_type: str = None) -> List[dict]:
     """
     楔形阵型检测（8 方向，含对角）。
     对每个空格检查周围 8 格中 ≥3 个同类型己方单位。
@@ -175,7 +200,18 @@ def find_wedge_formations(state: GameState, pid: int, unit_type: str = None) -> 
     return formations
 
 
-def find_snake_formations(state: GameState, pid: int, unit_type: str) -> List[dict]:
+def find_wedge_formations(state: GameState, pid: int, unit_type: str = None) -> List[dict]:
+    cache = _formation_cache_store(state)
+    key = ('wedge', pid, unit_type or '')
+    if cache is not None and key in cache:
+        return cache[key]
+    res = _find_wedge_formations_uncached(state, pid, unit_type)
+    if cache is not None:
+        cache[key] = res
+    return res
+
+
+def _find_snake_formations_uncached(state: GameState, pid: int, unit_type: str) -> List[dict]:
     """
     一字长蛇阵检测：3~5 个同类型单位在同一行或列连续相邻。
     返回 [{id: 'archer_snake', pieces: [...], direction: 'horizontal'|'vertical',
@@ -239,6 +275,17 @@ def find_snake_formations(state: GameState, pid: int, unit_type: str) -> List[di
             })
 
     return formations
+
+
+def find_snake_formations(state: GameState, pid: int, unit_type: str) -> List[dict]:
+    cache = _formation_cache_store(state)
+    key = ('snake', pid, unit_type)
+    if cache is not None and key in cache:
+        return cache[key]
+    res = _find_snake_formations_uncached(state, pid, unit_type)
+    if cache is not None:
+        cache[key] = res
+    return res
 
 
 # ─── 攻击范围计算 ───
@@ -390,21 +437,32 @@ def get_formation_damage(formation: dict, unit_type: str) -> int:
     return 8
 
 
-# 剑士阵型攻击次数跟踪（每回合最多 2 次）
-_formation_attack_counts = {}  # {(pid, round, fid): count}
+# 剑士阵型攻击次数跟踪（每回合最多 2 次）。
+# 2026-12-21：搜索/分支模拟必须各自隔离 → 计数挂在 GameState.formation_attack_counts；
+# 模块级字典仅作为未传 state 的旧 API 兜底（不再被模拟器主流程使用）。
+_formation_attack_counts = {}  # legacy fallback {(pid, round, fid): count}
 
 def _get_attack_key(pid: int, round_num: int, fid: str) -> str:
     return f'{pid}_{round_num}_{fid}'
 
-def can_formation_attack(pid: int, round_num: int, fid: str, max_attacks: int = 2) -> bool:
+def _count_store(state=None):
+    if state is not None and hasattr(state, 'formation_attack_counts'):
+        return state.formation_attack_counts
+    return _formation_attack_counts
+
+
+def can_formation_attack(pid: int, round_num: int, fid: str, max_attacks: int = 2,
+                         state=None) -> bool:
     """检查阵型本回合是否还能攻击。"""
     key = _get_attack_key(pid, round_num, fid)
-    return _formation_attack_counts.get(key, 0) < max_attacks
+    return _count_store(state).get(key, 0) < max_attacks
 
-def record_formation_attack(pid: int, round_num: int, fid: str):
+
+def record_formation_attack(pid: int, round_num: int, fid: str, state=None):
     """记录一次阵型攻击。"""
     key = _get_attack_key(pid, round_num, fid)
-    _formation_attack_counts[key] = _formation_attack_counts.get(key, 0) + 1
+    store = _count_store(state)
+    store[key] = store.get(key, 0) + 1
     # 日志：推断兵种类型（fid 格式 "sword_warrior_traditional_u_u" 或 "axe_warrior_wedge_..."）
     if '_traditional_' in fid:
         unit_type = fid.split('_traditional_')[0]
@@ -412,16 +470,24 @@ def record_formation_attack(pid: int, round_num: int, fid: str):
         unit_type = fid.split('_wedge_')[0]
     else:
         unit_type = fid.split('_')[0] if '_' in fid else 'unknown'
-    FORMATION_ATTACK_LOG.append({
+    entry = {
         'pid': pid,
         'round': round_num,
         'formation_id': fid,
         'unit_type': unit_type,
-    })
+    }
+    if state is not None and hasattr(state, 'formation_attack_log'):
+        state.formation_attack_log.append(dict(entry))
+    if state is None or getattr(state, 'log_to_global', True):
+        FORMATION_ATTACK_LOG.append(entry)
 
-def reset_formation_attack_counts():
+
+def reset_formation_attack_counts(state=None):
     """回合结束时清空（由 game_state 调用）。"""
-    _formation_attack_counts.clear()
+    if state is not None and hasattr(state, 'formation_attack_counts'):
+        state.formation_attack_counts.clear()
+    if state is None:
+        _formation_attack_counts.clear()
 
 
 def get_formation_attack_targets(state: GameState, pid: int) -> List[Tuple[int, int, str]]:
@@ -442,7 +508,7 @@ def get_formation_attack_targets(state: GameState, pid: int) -> List[Tuple[int, 
         formations = find_diagonal_formations(state, pid, unit_type)
         for fm in formations:
             # 剑士有攻击次数限制
-            if 'sword_warrior' in fm['id'] and not can_formation_attack(pid, rnd, fm['id'], 2):
+            if 'sword_warrior' in fm['id'] and not can_formation_attack(pid, rnd, fm['id'], 2, state):
                 continue
             positions = get_formation_attack_positions(fm, state)
             for r, c in positions:

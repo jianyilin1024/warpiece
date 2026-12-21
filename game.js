@@ -1795,48 +1795,241 @@ class WarPieceGame {
         }
     }
 
+    /**
+     * 收集 AI 桥接状态（2026-12-21 修复版）：
+     * - 地形/高度完整传给 Python（grid_data）；宽高显式传 grid_width/grid_height；
+     * - 单位从 unitRegistry 收集并按 id 去重（多格单位不再重复计数）；缺 registry 时遍历 grid 也按 id 去重；
+     * - 传真实已攻击状态（aiAttackedUnits / attackedUnits / 兵种标记 / 冷却），避免 AI 选择已攻击单位再动；
+     * - 战争迷雾：只把 AI 当前视野内的敌军交给 Python（computeFogGridFor(pid)），不利用隐藏敌人实时位置；
+     * - 传首移 AP/回合开始阵型人数/金币等，使 Python 模拟器 AP 与真实对局一致。
+     */
     async _collectAIBridgeState(playerId) {
         // 显式传 pid：AI 回合里必须按「排队的 AI 玩家」取状态，
         // 不能读实时的 currentPlayerId（中途被玩家操作改掉时会把玩家方单位喂给 AI）
         const pid = (playerId === 1 || playerId === 2) ? playerId : this.playerManager.currentPlayerId;
-        const enemyPid = pid === 1 ? 2 : 1;
-        const units = [];
-        for (let r = 0; r < this.gridSizeY; r++) {
-            for (let c = 0; c < this.gridSizeX; c++) {
-                const p = this.grid[r][c];
-                if (p && !p.isDead) {
-                    const armorVal = p.armor ? p.armor.value : 0;
-                    const armorDur = p.armor ? p.armor.durability : 0;
-                    units.push({
-                        uid: p.id || p.uid,
-                        type: p.type,
-                        player: p.player,
-                        row: r, col: c,
-                        hp: p.health || 10,
-                        max_hp: p.maxHealth || p.getMaxHealth() || 10,
-                        damage: p.attackPower || 6,
-                        speed: p.moveSpeed || p.speed || 2,
-                        attack_range: p.attackRange || p.attack_range || 1,
-                        armor_value: armorVal,
-                        armor_durability: armorDur,
-                        moves_this_turn: p.movesThisTurn || 0,
-                        has_attacked: p.hasAttacked || false,
-                        direction: p.direction || (p.player === 1 ? 'right' : 'left'),
-                    });
+        const gx = Number(this.gridSizeX) || 50;
+        const gy = Number(this.gridSizeY) || 30;
+        const pm = this.playerManager;
+        const mm = this.movementManager;
+
+        // 1) 地形/高度（每格至少 {terrainType,height}；保留 states 无必要）
+        const gridData = [];
+        for (let r = 0; r < gy; r++) {
+            const row = [];
+            for (let c = 0; c < gx; c++) {
+                let cell = null;
+                try { cell = (this.gridManager && typeof this.gridManager.getCellData === 'function') ? this.gridManager.getCellData(r, c) : null; } catch (_) { cell = null; }
+                row.push({
+                    terrainType: (cell && cell.terrainType) || 'plains',
+                    height: (cell && typeof cell.height === 'number') ? cell.height : 0
+                });
+            }
+            gridData.push(row);
+        }
+
+        // 2) 战争迷雾可见格（仅对 AI 当前玩家；未开启/无迷雾时返回 null = 全可见）
+        let fogGrid = null;
+        try {
+            const fog = this.fogOfWarManager;
+            if (fog && fog.fogEnabled !== false && !this.isPreparationPhase && typeof fog.computeFogGridFor === 'function') {
+                fogGrid = fog.computeFogGridFor(pid);
+            }
+        } catch (_) { fogGrid = null; }
+        const isEnemyVisible = (u) => {
+            if (!u || u.player === pid) return true;
+            if (!fogGrid) return true;
+            try {
+                const idx = Number(u.row) * gx + Number(u.col);
+                return fogGrid[idx] === 1;
+            } catch (_) { return true; }
+        };
+
+        // 3) 单位去重收集：优先 unitRegistry；否则按 grid 扫描并用 id 去重（首个锚点）
+        const seen = new Map();
+        const collect = (u) => {
+            if (!u || u.isDead || u.health <= 0) return;
+            const key = String(u.id || u.uid || '');
+            if (!key || seen.has(key)) return;
+            seen.set(key, u);
+        };
+        if (this.unitRegistry && typeof this.unitRegistry.getAll === 'function') {
+            for (const u of this.unitRegistry.getAll()) collect(u);
+        } else {
+            for (let r = 0; r < gy; r++) {
+                for (let c = 0; c < gx; c++) {
+                    const p = this.grid && this.grid[r] ? this.grid[r][c] : null;
+                    if (p) collect(p);
                 }
             }
         }
+
+        const attackedByAi = this.aiAttackedUnits;
+        const isUnitAttacked = (u) => {
+            const id = String(u.id || u.uid || '');
+            if (u.hasAttacked || u.attackedShieldThisTurn) return true;
+            if (attackedByAi && attackedByAi.has(id)) return true;
+            if (u.attacksThisTurn > 0) return true;
+            if (u.type === 'elephant_warrior' && u.elephantHasAttackedThisTurn) return true;
+            if (u.type === 'ballista' && (u.ballistaHasAttackedThisTurn || u.ballistaSpacePressedThisTurn)) return true;
+            try {
+                if (pm && typeof pm.hasUnitAttacked === 'function' && (pm.hasUnitAttacked(id) || pm.hasUnitAttacked(String(id)))) return true;
+            } catch (_) { /* ignore */ }
+            // 兵种管理器本回合使用标记（治疗/骑兵/盾兵/弓弩等）
+            try {
+                const mgrByType = {
+                    healer: this.healerManager, cavalry: this.cavalryManager,
+                    shield_bearer: this.shieldBearerManager, archer: this.archerManager,
+                    crossbowman: this.crossbowmanManager, mage: this.mageManager,
+                    ballista: this.ballistaManager, elephant_warrior: this.elephantWarriorManager,
+                    thrower: this.throwerManager, strongman: this.strongmanManager,
+                    sword_warrior: this.swordWarriorManager, spearman: this.spearmanManager,
+                    axe_warrior: this.axeWarriorManager, armor_destroyer: this.armorDestroyerManager,
+                    knight: this.knightManager, knight_apprentice: this.knightApprenticeManager
+                };
+                const mgr = mgrByType[u.type];
+                if (mgr && mgr.usedThisTurn && typeof mgr.usedThisTurn.has === 'function' && mgr.usedThisTurn.has(id)) return true;
+            } catch (_) { /* ignore */ }
+            return false;
+        };
+        const maxTurnStartFormationSize = (u) => {
+            let best = 0;
+            try {
+                const tsf = u.turnStartFormations;
+                if (tsf && typeof tsf.forEach === 'function') {
+                    tsf.forEach((val, key) => {
+                        const m = /#(\d+)/.exec(String(key));
+                        if (m) best = Math.max(best, Number(m[1]) || 0);
+                    });
+                }
+            } catch (_) { /* ignore */ }
+            return best;
+        };
+        const cooldownOf = (u) => {
+            const cand = [u.currentCooldown, u.ballistaCurrentCooldown, u.mageCurrentCooldown, u.healerCurrentCooldown, u.crossbowmanCurrentCooldown];
+            for (const v of cand) if (typeof v === 'number' && v > 0) return v;
+            return 0;
+        };
+        const attackCooldownOf = (u) => {
+            const cand = [u.attackCooldown, u.ballistaAttackCooldown, u.mageAttackCooldown, u.healerAttackCooldown];
+            for (const v of cand) if (typeof v === 'number' && v > 0) return v;
+            return 0;
+        };
+
+        const units = [];
+        for (const u of seen.values()) {
+            if (!isEnemyVisible(u)) continue;
+            let unitHeight = (typeof u.height === 'number') ? u.height : null;
+            if (unitHeight === null) {
+                try { const cd = this.gridManager && this.gridManager.getCellData(u.row, u.col); unitHeight = cd && typeof cd.height === 'number' ? cd.height : 0; } catch (_) { unitHeight = 0; }
+            }
+            const armorVal = u.armor ? (Number(u.armor.value) || 0) : 0;
+            const armorDur = u.armor && Number.isFinite(Number(u.armor.durability)) ? Number(u.armor.durability) : 0;
+            let firstMoveCost = 1.0;
+            try {
+                if (mm && typeof mm.getActionPointCost === 'function') {
+                    const c = Number(mm.getActionPointCost(u));
+                    if (Number.isFinite(c) && c >= 0) firstMoveCost = c;
+                }
+            } catch (_) { firstMoveCost = 1.0; }
+            let movesThisTurn = Number(u.movesThisTurn) || 0;
+            try {
+                if (mm && typeof mm.getPieceMoves === 'function') movesThisTurn = Math.max(movesThisTurn, Number(mm.getPieceMoves(u.id)) || 0);
+                else if (mm && mm.pieceMoves && u.id in mm.pieceMoves) movesThisTurn = Math.max(movesThisTurn, Number(mm.pieceMoves[u.id]) || 0);
+            } catch (_) { /* ignore */ }
+            let statuses = {};
+            try {
+                if (u.statuses && typeof u.statuses.forEach === 'function') {
+                    u.statuses.forEach((val, key) => { statuses[String(key).toLowerCase()] = true; });
+                } else if (u.statuses && typeof u.statuses === 'object') {
+                    for (const k of Object.keys(u.statuses)) statuses[String(k).toLowerCase()] = true;
+                }
+            } catch (_) { statuses = {}; }
+            const occ = [];
+            try {
+                if (Array.isArray(u.occupiedCells)) {
+                    for (const cell of u.occupiedCells) if (cell && typeof cell.row === 'number' && typeof cell.col === 'number') occ.push({ row: cell.row, col: cell.col });
+                }
+                if (occ.length === 0) occ.push({ row: u.row, col: u.col });
+            } catch (_) { occ.push({ row: u.row, col: u.col }); }
+
+            units.push({
+                uid: String(u.id || u.uid),
+                type: u.type,
+                player: u.player,
+                row: u.row,
+                col: u.col,
+                hp: Number(u.health) || 0,
+                max_hp: Number(u.maxHealth) || (typeof u.getMaxHealth === 'function' ? Number(u.getMaxHealth()) : Number(u.health)) || 1,
+                damage: Number(u.attackPower) || 0,
+                speed: Number(u.moveSpeed) || 0,
+                attack_range: Number(u.attackRange) || 1,
+                armor_value: armorVal,
+                armor_durability: armorDur,
+                penetration: Number(u.armorPenetration) || 0,
+                armor_penetration: Number(u.armorPenetration) || 0,
+                armor_break: Number(u.armorBreak) || 0,
+                impact: Number(u.impact) || 0,
+                magic_attack: !!u.magicAttack,
+                flexible_attack: !!u.flexibleAttack,
+                first_attack_immunity: !!u.firstAttackImmunity,
+                shield_mode: u.shieldMode || 'raised',
+                cavalry_mode: u.cavalryMode || 'melee',
+                direction: u.direction || (u.player === 1 ? 'right' : 'left'),
+                height: unitHeight,
+                moves_this_turn: movesThisTurn,
+                has_moved: movesThisTurn > 0 || !!u.hasMoved,
+                has_attacked: isUnitAttacked(u),
+                attacked_shield_this_turn: !!u.attackedShieldThisTurn,
+                current_cooldown: cooldownOf(u),
+                attack_cooldown: attackCooldownOf(u),
+                first_move_ap_cost: firstMoveCost,
+                turn_start_formation_size: maxTurnStartFormationSize(u),
+                occupied_cells: occ,
+                statuses
+            });
+        }
+
+        // 4) 基础/升级条件（仅当 JS 真实客户端可升级时才允许 Python 枚举 UPGRADE）
+        let canUpgradeBase = false;
+        let baseLevels = {};
+        try {
+            const sm = this.structureManager;
+            if (sm && typeof sm.getBase === 'function') {
+                for (const p of [1, 2]) {
+                    const b = sm.getBase(p);
+                    if (b) baseLevels[p] = { level: Number(b.level) || 1, maxLevel: Number(b.maxLevel) || 2 };
+                }
+                const b = sm.getBase(pid);
+                const roundNo = this.turnManager ? Number(this.turnManager.roundNumber) || 1 : 1;
+                const day = Math.floor((roundNo - 1) / 24) + 1;
+                const cost = day >= 2 ? 256 : 128;
+                const unitCount = (pm && pm.players && pm.players[pid] && pm.players[pid].units ? pm.players[pid].units.filter(x => x && !x.isDead).length : 0);
+                canUpgradeBase = !!(b && (Number(b.level) || 1) < (Number(b.maxLevel) || 2) && unitCount >= 32 && pm.getGold(pid) >= cost);
+            }
+        } catch (_) { canUpgradeBase = false; }
+
+        let goldP1 = 0, goldP2 = 0;
+        try {
+            goldP1 = pm ? Number(pm.getGold(1)) || 0 : 0;
+            goldP2 = pm ? Number(pm.getGold(2)) || 0 : 0;
+        } catch (_) { /* ignore */ }
+
         return {
             player_id: pid,
             round: this.turnManager ? this.turnManager.roundNumber : 1,
-            grid_width: this.gridSizeX,
-            grid_height: this.gridSizeY,
-            action_points_p1: this.playerManager.getActionPoints(1),
-            action_points_p2: this.playerManager.getActionPoints(2),
-            units,
+            grid_width: gx,
+            grid_height: gy,
+            grid_data: gridData,
+            action_points_p1: pm ? pm.getActionPoints(1) : 8,
+            action_points_p2: pm ? pm.getActionPoints(2) : 8,
+            gold_p1: goldP1,
+            gold_p2: goldP2,
+            can_upgrade_base: canUpgradeBase,
+            base_levels: baseLevels,
+            units
         };
     }
-    
+
     // 处理招募援兵按钮点击
     
     setupEventListeners() {

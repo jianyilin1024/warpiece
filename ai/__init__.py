@@ -220,6 +220,7 @@ class GreedyAI:
             for a in acts[:8]:
                 old_r, old_c = unit.row, unit.col
                 unit.row, unit.col = a.target_row, a.target_col
+                self.state._state_version = getattr(self.state, '_state_version', 0) + 1
                 targets = get_attack_targets(self.state, unit)
                 max_dmg = 0
                 can_kill = False
@@ -233,6 +234,7 @@ class GreedyAI:
                     threat = self._estimate_threat_value(target, pid)
                     best_threat = max(best_threat, threat)
                 unit.row, unit.col = old_r, old_c
+                self.state._state_version = getattr(self.state, '_state_version', 0) + 1
 
                 if max_dmg > 0:
                     score = (100000 if can_kill else 0) + best_threat * 100 + max_dmg * 50
@@ -266,6 +268,7 @@ class GreedyAI:
             if new_dir == old_dir:
                 continue
             unit.direction = new_dir
+            self.state._state_version = getattr(self.state, '_state_version', 0) + 1
             targets = get_attack_targets(self.state, unit)
             max_dmg = 0
             can_kill = False
@@ -275,6 +278,7 @@ class GreedyAI:
                     can_kill = True
                 max_dmg = max(max_dmg, dmg)
             unit.direction = old_dir
+            self.state._state_version = getattr(self.state, '_state_version', 0) + 1
 
             if max_dmg > 0:
                 score = (100000 if can_kill else 0) + max_dmg * 100
@@ -417,8 +421,10 @@ class GreedyAI:
                 continue
             old_dir = unit.direction
             unit.direction = new_dir
+            self.state._state_version = getattr(self.state, '_state_version', 0) + 1
             targets = get_attack_targets(self.state, unit)
             unit.direction = old_dir
+            self.state._state_version = getattr(self.state, '_state_version', 0) + 1
             if targets:
                 nr = unit.row + (1 if dr > 0 else (-1 if dr < 0 else 0))
                 nc = unit.col + (1 if dc > 0 else (-1 if dc < 0 else 0))
@@ -508,6 +514,7 @@ class GreedyAI:
                 if check_atk:
                     old_r, old_c = unit.row, unit.col
                     unit.row, unit.col = r, c
+                    self.state._state_version = getattr(self.state, '_state_version', 0) + 1
                     targets = get_attack_targets(self.state, unit)
                     max_dmg = 0
                     can_kill = False
@@ -517,6 +524,7 @@ class GreedyAI:
                             can_kill = True
                         max_dmg = max(max_dmg, dmg)
                     unit.row, unit.col = old_r, old_c
+                    self.state._state_version = getattr(self.state, '_state_version', 0) + 1
                     if max_dmg > 0:
                         atk_score = (100000 if can_kill else 0) + max_dmg * 100
                         if atk_score > score:
@@ -658,3 +666,30 @@ class GreedyAI:
 # ═══════════════════════════════════════════════════════════════════
 #  综合贪心 AI v2 — 战损比最大化
 # ═══════════════════════════════════════════════════════════════════
+
+
+# ═══════════════════════════════════════════════════════════════════
+#  AI 注册表（2026-12-21）：原始贪心 / 修复版贪心 / 战术 AI（默认）
+# ═══════════════════════════════════════════════════════════════════
+_ORIGINAL_GREEDY_ALIASES = ('greedy', 'original', 'original_greedy', 'greedy_original')
+_FIXED_GREEDY_ALIASES = ('greedy_fixed', 'fixed_greedy', 'improved_greedy', 'improved', 'fixed')
+_TACTICAL_ALIASES = ('tactical', 'advanced', 'tactical_v3', 'default')
+
+
+def create_ai(name, state, **kwargs):
+    """按名称创建 AI 实例。
+
+    - greedy / original：原始 GreedyAI（保留为对照组，代码逻辑不改；仅共享已修复的合法动作枚举/状态隔离）；
+    - greedy_fixed / improved_greedy：ImprovedGreedyAI（修复后的贪心对照）；
+    - tactical（默认）：TacticalAI（效用 + 束搜索 + 反击预测）。
+    """
+    key = str(name or 'tactical').strip().lower()
+    if key in _ORIGINAL_GREEDY_ALIASES:
+        return GreedyAI(state)
+    from .search import ImprovedGreedyAI, TacticalAI
+    if key in _FIXED_GREEDY_ALIASES:
+        return ImprovedGreedyAI(state, **kwargs)
+    return TacticalAI(state, **kwargs)
+
+# 顶层导出（供 from ai import TacticalAI / ImprovedGreedyAI 使用；search 内对 GreedyAI 采用延迟导入）
+from .search import TacticalAI, ImprovedGreedyAI  # noqa: E402

@@ -62,10 +62,21 @@ def dir_from_delta(dr: int, dc: int) -> str:
 def get_reachable_cells(state: GameState, unit: Unit) -> List[Tuple[int, int]]:
     """逐格移动：返回相邻 8 格（含斜向）中可到达的格子。
     已移动过的步数（moves_this_turn）计入 speed 限制。"""
+    # 2026-12-21 修复：已攻击/攻击过盾牌（非弓弩）后不能再移动（与 move_unit/JS 规则一致）；
+    # 眩晕、立盾也不可移动；这些非法动作不再进入合法动作列表，避免 AI 选择执行必败的动作。
     if not unit.alive or unit.moves_this_turn >= unit.speed:
+        return []
+    if unit.has_attacked or getattr(unit, 'attacked_shield_this_turn', False):
+        return []
+    if unit.type_id == 'shield_bearer' and getattr(unit, 'shield_mode', 'raised') == 'erected':
+        return []
+    if 'stunned' in (getattr(unit, 'statuses', {}) or {}):
         return []
     result = []
     for dr, dc in DIRS_8:
+        if unit.type_id == 'knight' and unit.direction:
+            if (dr, dc) != dir_to_delta(unit.direction):
+                continue
         nr, nc = unit.row + dr, unit.col + dc
         if not state.is_in_bounds(nr, nc):
             continue
@@ -137,19 +148,17 @@ def move_unit(state: GameState, unit: Unit, tr: int, tc: int) -> bool:
     if mates and not all_can_move:
         return False
 
-    # 扣除 AP
-    if unit.type_id == 'elephant_warrior':
-        consumed = consume_ap(state, unit)
-        if consumed == 0.0:
-            return False
-    elif unit.moves_this_turn == 0:
-        consumed = consume_ap(state, unit)
-        if consumed == 0.0:
-            return False
     # 骑士只能沿朝向方向移动
     if unit.type_id in ('knight',) and unit.direction:
         if (dr, dc) != dir_to_delta(unit.direction):
             return False
+    # 首次移动扣 AP（其余移动免费；2026-12-21 与 GAME_RULES 1.1 一致：所有兵种统一，不再对象兵/骑兵/床弩特例）
+    ap_cost = get_unit_ap_cost(unit, state)
+    if ap_cost > 0:
+        player_obj = state.players[unit.player]
+        if player_obj.action_points < ap_cost - 1e-9:
+            return False
+        player_obj.action_points = max(0.0, player_obj.action_points - ap_cost)
 
     # 移动主单位
     unit.row, unit.col = tr, tc
@@ -458,7 +467,7 @@ def _get_unit_formations(state: GameState, pid: int, unit_type: str) -> list:
     return result
 
 
-def get_attack_targets(state: GameState, unit: Unit) -> List[Tuple[int, int, Unit]]:
+def _compute_attack_targets(state: GameState, unit: Unit) -> List[Tuple[int, int, Unit]]:
     """返回该单位当前所有可攻击目标（通用分发）。
     
     各兵种攻击规则（对应 JS 端）：
@@ -572,6 +581,37 @@ def get_attack_targets(state: GameState, unit: Unit) -> List[Tuple[int, int, Uni
     return targets
 
 
+def get_attack_targets(state: GameState, unit: Unit) -> List[Tuple[int, int, Unit]]:
+    """攻击目标（带状态版本缓存）。
+
+    2026-12-21：搜索/威胁评估/反击预测会在同一局面上反复查询同一单位的攻击目标；
+    阵型检测与射线/范围扫描较重（基准中占决策耗时大头），故按 GameState 版本缓存。
+    apply_action 开始时会递增 _state_version；任何真实状态修改后缓存自动失效。
+    """
+    if state is None or unit is None:
+        return []
+    ver = getattr(state, '_state_version', 0)
+    cache = getattr(state, '_attack_cache', None)
+    if cache is None or getattr(state, '_attack_cache_ver', None) != ver:
+        cache = {}
+        try:
+            state._attack_cache = cache
+            state._attack_cache_ver = ver
+        except Exception:
+            return _compute_attack_targets(state, unit)
+    key = (unit.uid, unit.row, unit.col, unit.direction, unit.current_cooldown,
+           bool(unit.has_attacked), unit.cavalry_mode, getattr(unit, 'shield_mode', ''),
+           unit.moves_this_turn)
+    try:
+        if key in cache:
+            return cache[key]
+    except Exception:
+        return _compute_attack_targets(state, unit)
+    res = _compute_attack_targets(state, unit)
+    cache[key] = res
+    return res
+
+
 def can_attack(state: GameState, unit: Unit, tr: int, tc: int) -> bool:
     for r, c, _ in get_attack_targets(state, unit):
         if r == tr and c == tc:
@@ -638,7 +678,7 @@ def resolve_attack(state: GameState, attacker: Unit, target: Unit,
     fm = get_unit_formation(state, attacker) if target.is_dead or True else None
     fm_id = fm.get('id', '') if fm else ''
     # 获取 step 计数器（从全局步数）
-    COMBAT_LOG.append({
+    log_entry = {
         'round': state.round,
         'pid': attacker.player,
         'attacker_id': attacker.uid,
@@ -648,7 +688,13 @@ def resolve_attack(state: GameState, attacker: Unit, target: Unit,
         'damage': actual_damage,
         'kill': target.is_dead,
         'formation_id': fm_id,
-    })
+    }
+    # 每个 GameState 存自己的战斗日志；只有正常对局/旧脚本才镜像到模块级 COMBAT_LOG，
+    # 搜索克隆（log_to_global=False）不会相互污染/无限增长全局日志。
+    if hasattr(state, 'combat_log') and isinstance(state.combat_log, list):
+        state.combat_log.append(dict(log_entry))
+    if getattr(state, 'log_to_global', True):
+        COMBAT_LOG.append(log_entry)
 
     result = {
         'damage': actual_damage,
@@ -760,28 +806,43 @@ def get_unit_ap_cost(unit: Unit, state: GameState = None) -> float:
     注意: knight_apprentice 的移动消耗等同于步兵 (1 AP)。
     """
 
-    # 象兵：每次移动固定 1 AP
-    if unit.type_id == 'elephant_warrior':
-        return 1.0
-
-    # 其他兵种：后续移动免费
+    # 与 JS GAME_RULES 1.1 / movement_manager.getActionPointCost 对齐：
+    # - 每回合首次移动才扣 AP，后续移动免费（象兵也不例外）；
+    # - 首次移动统一 1 AP（不再按兵种 2/4）；阵型中为 1/x（x=回合开始最大阵型人数）。
     if unit.moves_this_turn > 0:
         return 0.0
-
+    # 桥接可传入 JS 实际算出的首移 AP（含回合开始阵型快照/一鼓作气等）
+    bridged = getattr(unit, 'first_move_ap_cost', None)
+    if bridged is not None:
+        try:
+            return max(0.0, float(bridged))
+        except (TypeError, ValueError):
+            pass
     base = 1.0
-    if unit.type_id == 'ballista':
-        base = 2.0
-    elif unit.type_id in ('cavalry', 'knight'):
-        base = 2.0
-
-    # 阵型折扣：单位在阵型中时首次移动消耗 = 1 / 阵型人数
-    if state and unit.moves_this_turn == 0:
-        from .formations import has_formation, get_unit_formation
-        if has_formation(state, unit):
-            fm = get_unit_formation(state, unit)
-            size = len(fm['pieces']) if fm else 1
-            if size > 1:
-                return min(base, 1.0 / size)
+    if state is not None:
+        # 桥接的回合开始阵型人数优先（单位已离开阵型仍保留折扣）
+        snap = int(getattr(unit, 'turn_start_formation_size', 0) or 0)
+        if snap > 1:
+            return min(base, 1.0 / snap)
+        # 否则按当前检测到的、包含该单位的最大阵型
+        try:
+            from .formations import find_diagonal_formations, find_wedge_formations, find_snake_formations
+            largest = 1
+            for ut in ['civilian', 'sword_warrior', 'strong_civilian', 'swift_civilian']:
+                for fm in find_diagonal_formations(state, unit.player, ut):
+                    if any(p.uid == unit.uid for p in fm.get('pieces', [])):
+                        largest = max(largest, len(fm.get('pieces', [])))
+            for fm in find_wedge_formations(state, unit.player):
+                if any(p.uid == unit.uid for p in fm.get('pieces', [])):
+                    largest = max(largest, len(fm.get('pieces', [])))
+            for ut in ['archer', 'crossbowman', 'spearman', 'axe_warrior']:
+                for fm in find_snake_formations(state, unit.player, ut):
+                    if any(p.uid == unit.uid for p in fm.get('pieces', [])):
+                        largest = max(largest, len(fm.get('pieces', [])))
+            if largest > 1:
+                return min(base, 1.0 / largest)
+        except Exception:
+            pass
     return base
 
 

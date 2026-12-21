@@ -54,6 +54,10 @@ class Unit:
     has_moved: bool = False
     has_attacked: bool = False
     moves_this_turn: int = 0
+    # 桥接同步：首移 AP（由 JS movementManager.getActionPointCost 算出；None=按模拟器规则估算）
+    first_move_ap_cost: Optional[float] = None
+    # 桥接同步：回合开始时所属最大阵型人数（AP 折扣）；0=按当前检测阵型估算
+    turn_start_formation_size: int = 0
 
     # 战斗属性
     direction: str = 'right'          # 面向
@@ -83,6 +87,7 @@ class Unit:
 
     # 统计数据
     attacked_shield_this_turn: bool = False  # 本回合是否攻击过盾牌（攻击后不可移动）
+    used_shield_this_turn: bool = False      # 本回合是否已切换过盾牌模式
     damage_dealt: int = 0
     damage_taken: int = 0
     proficiency: int = 0
@@ -137,6 +142,7 @@ class Unit:
         self.has_attacked = False
         self.moves_this_turn = 0
         self.attacked_shield_this_turn = False
+        self.used_shield_this_turn = False
 
     def can_act(self) -> bool:
         return self.alive and not self.has_attacked
