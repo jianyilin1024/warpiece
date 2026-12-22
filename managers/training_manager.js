@@ -88,6 +88,8 @@ class TrainingManager {
      */
     handleTrainingKey() {
         if (!this.game.gameActive) return;
+        // 排兵布阵模式没有训练营/训练系统：即使有其它入口调用也不得打开训练菜单
+        if (this.game.gameMode === 'deployment') return;
         
         if (this.trainingWindowOpen) {
             return;

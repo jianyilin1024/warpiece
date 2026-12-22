@@ -335,6 +335,9 @@ class KeyboardHandler {
             cavalry.forEach(cavalryman => {
                 this.game.cavalryManager.toggleCavalryMode(cavalryman);
             });
+        } else if (this.game.gameMode === 'deployment') {
+            // 排兵布阵模式没有训练营/训练系统；S 不得唤起训练菜单（仍保留上面选中轻骑兵时切换形态）
+            return;
         } else if (this.game.trainingManager) {
             this.game.trainingManager.handleTrainingKey();
         }
