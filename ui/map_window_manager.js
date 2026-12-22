@@ -137,7 +137,10 @@ class MapWindowManager {
             } else {
                 // 没有大营数据（部分自定义地图）：P1 看左半场中心，P2 看右半场中心
                 centerX = gridW * (pid === 2 ? 0.75 : 0.25);
-                centerY = gridH * 0.5;
+                // 公共 BUG av68：无大营的自定义地图若强制垂直居中，32×32（1024 高）在 500~700 高视口
+                // 会把顶部行滚出容器（实测 y=-188，最后 archer 在 row2 完全不可见，玩家误以为 AI 全灭）。
+                // 地图比视口高时保持顶对齐（y=0），让所有行至少可从顶部看到/滚动到；比视口矮时才居中。
+                centerY = Math.min(gridH * 0.5, (viewH * 0.5) / scale);
             }
             let x = viewW / 2 - centerX * scale;
             let y = viewH / 2 - centerY * scale;

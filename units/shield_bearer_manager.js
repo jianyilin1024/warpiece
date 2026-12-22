@@ -21,8 +21,19 @@ class ShieldBearerManager {
         this.usedThisTurn.clear();
     }
     
+    /**
+     * 盾牌是否处于生效中的立盾状态：模式、盾体、耐久必须同时满足。
+     * 破盾/收盾后为 false —— 保护范围应立刻视为空，不能残留“不可见的盾格”。
+     */
+    isShieldActive(piece) {
+        if (!piece || piece.type !== 'shield_bearer') return false;
+        if (piece.shieldMode !== 'erected' || !piece.shield) return false;
+        const health = piece.shield.health !== undefined ? piece.shield.health : piece.shield;
+        return health > 0;
+    }
+
     getProtectionRange(piece) {
-        if (!piece || !piece.direction) return [];
+        if (!this.isShieldActive(piece) || !piece.direction) return [];
         
         let perpendicular;
         if (piece.direction === 'right' || piece.direction === 'left') {
@@ -138,9 +149,7 @@ class ShieldBearerManager {
         const blockingShields = [];
         
         for (const piece of aliveUnits) {
-            if (piece.type === 'shield_bearer' && piece.shieldMode === 'erected' && piece.shield) {
-                const shieldHealth = piece.shield.health !== undefined ? piece.shield.health : piece.shield;
-                if (shieldHealth <= 0) continue;
+            if (this.isShieldActive(piece)) {
                 
                 if (enemyOnly && attacker && piece.player === attacker.player) {
                     continue;
@@ -204,12 +213,17 @@ class ShieldBearerManager {
     }
     
     showProtectionRange(piece, clearExisting = true) {
+        // 非立盾/已破盾/无盾体：不画任何范围（调用方即使误调也不会留下残影）
+        if (!this.isShieldActive(piece)) return;
+        if (typeof document === 'undefined') return;
+        const mapContainer = document.getElementById('map-container');
+        if (!mapContainer) return;
+
         if (clearExisting) {
             this.clearProtectionRange();
         }
         
         const positions = this.getProtectionRange(piece);
-        const mapContainer = document.getElementById('map-container');
         const cellSize = 30;
         const gap = 2;
         
@@ -320,32 +334,34 @@ class ShieldBearerManager {
 
         if (!piece.shieldMode || piece.shieldMode === 'raised') {
             piece.shieldMode = 'erected';
-            if (!skipDom) {
-                shieldOverlay.style.transition = 'transform 0.3s ease-out';
-                shieldOverlay.style.transform = 'rotate(0deg)';
-                setTimeout(() => {
-                    shieldOverlay.style.backgroundImage = `url(${shield2Image})`;
-                }, 150);
-                this.showProtectionRange(piece);
-            }
             piece.shield = {
                 health: 16,
                 maxHealth: 16,
                 armor: 6,
                 durability: Infinity
             };
+            if (!skipDom) {
+                shieldOverlay.style.transition = 'transform 0.3s ease-out';
+                shieldOverlay.style.transform = 'rotate(0deg)';
+                setTimeout(() => {
+                    shieldOverlay.style.backgroundImage = `url(${shield2Image})`;
+                }, 150);
+                // 重算全部立盾盾兵的范围：不把其它盾兵的范围误清掉
+                this.updateAllShieldBearersProtectionRange();
+            }
             this.game.statusManager.addStatus(piece, StatusManager.STATUS_TYPES.IMPACT_RESISTANCE, 2);
         } else if (piece.shieldMode === 'erected') {
             piece.shieldMode = 'raised';
+            piece.shield = null;
             if (!skipDom) {
-                this.clearProtectionRange();
+                // 收盾后重算（其它仍立盾的盾兵范围保留；该盾兵范围必须消失）
+                this.updateAllShieldBearersProtectionRange();
                 shieldOverlay.style.backgroundImage = `url(${shield1Image})`;
                 setTimeout(() => {
                     shieldOverlay.style.transition = 'transform 0.3s ease-out';
                     shieldOverlay.style.transform = 'rotate(-45deg)';
                 }, 150);
             }
-            piece.shield = null;
             this.game.statusManager.removeStatus(piece, StatusManager.STATUS_TYPES.IMPACT_RESISTANCE);
         }
 
@@ -368,28 +384,20 @@ class ShieldBearerManager {
     
     updateProtectionRangeDisplay(piece) {
         if (!piece || piece.type !== 'shield_bearer') return;
-        
-        if (piece.shieldMode === 'erected' && piece.shield) {
-            const positions = this.getProtectionRange(piece);
-            const needsDisplay = positions.some(pos => 
-                !this.protectionIndicators.some(ind => 
-                    ind.dataset.row == pos.row && ind.dataset.col == pos.col
-                )
-            );
-            
-            if (needsDisplay) {
-                this.showProtectionRange(piece, false);
-            }
-        }
+        // 统一重算：方向/模式/破盾变化后旧格子的指示器也要一并消失
+        this.updateAllShieldBearersProtectionRange();
     }
     
     updateAllShieldBearersProtectionRange() {
         this.clearProtectionRange();
+        if (typeof document === 'undefined') return;
+        const mapContainer = document.getElementById('map-container');
+        if (!mapContainer) return;
         
         for (let row = 0; row < this.game.gridSizeY; row++) {
             for (let col = 0; col < this.game.gridSizeX; col++) {
                 const piece = this.game.grid[row][col];
-                if (piece && piece.type === 'shield_bearer' && piece.shieldMode === 'erected' && piece.shield) {
+                if (this.isShieldActive(piece)) {
                     this.showProtectionRange(piece, false);
                 }
             }
@@ -398,29 +406,46 @@ class ShieldBearerManager {
     
     updateShieldVisuals(piece) {
         if (!piece || piece.type !== 'shield_bearer') return;
-        
-        const piecesLayer = document.getElementById('pieces-layer');
-        const pieceElement = piecesLayer.querySelector(`[data-row="${piece.row}"][data-col="${piece.col}"]`);
-        
-        if (!pieceElement) return;
-        
-        const shieldOverlay = pieceElement.querySelector('.shield-overlay');
-        if (!shieldOverlay) return;
-        
-        if (piece.shieldMode === 'erected') {
-            if (piece.shield && piece.shield.health !== undefined && piece.shield.health <= 0) {
-                piece.shieldMode = 'broken';
-                piece.shield = null;
-                piece.shieldBroken = true;
-                
-                const brokenShieldImage = 'images/armor and weapon/shields/broken_shield.png';
-                shieldOverlay.style.backgroundImage = `url(${brokenShieldImage})`;
-                shieldOverlay.style.transform = 'rotate(-45deg)';
-                
-                this.clearProtectionRange();
+
+        // 耐久耗尽但尚未走破盾流程：与战斗管线保持同一套状态/视觉/范围清理
+        if (piece.shieldMode === 'erected' && piece.shield && !this.isShieldActive(piece)) {
+            piece.shieldMode = 'broken';
+            piece.shield = null;
+            piece.shieldBroken = true;
+            if (this.game.statusManager) {
                 this.game.statusManager.removeStatus(piece, StatusManager.STATUS_TYPES.IMPACT_RESISTANCE);
             }
+            if (this.game.battleManager && typeof this.game.battleManager.updateShieldDestroyedVisuals === 'function') {
+                this.game.battleManager.updateShieldDestroyedVisuals(piece);
+            }
         }
+
+        if (typeof document !== 'undefined') {
+            const piecesLayer = document.getElementById('pieces-layer');
+            const pieceElement = piecesLayer && piecesLayer.querySelector(`[data-row="${piece.row}"][data-col="${piece.col}"]`);
+            const shieldOverlay = pieceElement && pieceElement.querySelector('.shield-overlay');
+            if (shieldOverlay) {
+                if (piece.shieldMode === 'broken' || piece.shieldBroken) {
+                    const brokenShieldImage = 'images/armor and weapon/shields/broken_shield.png';
+                    shieldOverlay.style.backgroundImage = `url(${brokenShieldImage})`;
+                    shieldOverlay.style.transform = 'rotate(-45deg)';
+                } else if (piece.shieldMode === 'erected') {
+                    shieldOverlay.style.backgroundImage = 'url(images/armor and weapon/shields/shield2.png)';
+                    shieldOverlay.style.transform = 'rotate(0deg)';
+                } else {
+                    shieldOverlay.style.backgroundImage = 'url(images/armor and weapon/shields/shield.png)';
+                    shieldOverlay.style.transform = 'rotate(-45deg)';
+                }
+            }
+        }
+
+        // 任何模式/朝向/破盾变化后都重算保护范围（只剩真正生效的立盾盾兵）
+        this.updateAllShieldBearersProtectionRange();
+    }
+
+    /** 兼容历史调用名（战斗中多个管理器曾调用 updateShieldVisual 单数形式） */
+    updateShieldVisual(piece) {
+        this.updateShieldVisuals(piece);
     }
     
     handleSpaceKey() {

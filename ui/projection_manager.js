@@ -17,6 +17,9 @@ class MapProjectionManager {
         this.BUFFER = 2;
         /** Map<copyIndex, { root, gridEl, piecesEl }> */
         this.projections = new Map();
+        /** 已按哪组列×行渲染投影（地图尺寸变化时用于判断是否要重建投影格子） */
+        this._projectedCols = game.gridSizeX;
+        this._projectedRows = game.gridSizeY;
         // 在 map-container 中创建或查找共享迷雾层
         this.fogCanvas = domCache.get('fog-layer');
         // 显式设置 map-container 的尺寸，覆盖 CSS width:fit-content 的约束
@@ -26,8 +29,52 @@ class MapProjectionManager {
 
     /** 显式设置 #map-container 的尺寸（覆盖 CSS fit-content 的约束） */
     _updateContainerSize() {
+        if (!this.mapContainer || !this.mapContainer.isConnected) {
+            this.mapContainer = document.getElementById('map-container');
+        }
+        if (!this.mapContainer) return;
         this.mapContainer.style.width = this.gridW + 'px';
         this.mapContainer.style.height = this.gridH + 'px';
+    }
+
+    /**
+     * 地图尺寸变化后同步所有相关尺寸（随机地图 32×32/读档/读地图时 gridSizeX/Y 会晚于
+     * 管理器构造才确定）：#map-container、已存在的滚筒投影根节点与网格轨道、迷雾层。
+     *
+     * 历史问题：本管理器在游戏初始化最早期按默认 50×30 把 map-container 设为 1600×960；
+     * 之后随机地图/读档改为更小地图（如 32×32）时只重建了格子，容器仍保持旧尺寸。
+     * `.grid` 宽度 100% 会铺满旧容器，绿色渐变背景超出实际格子，形成「多余的绿色幕布」。
+     */
+    syncMapSize() {
+        this._updateContainerSize();
+        if (!this.mapContainer || !this.projections || this.projections.size === 0) return;
+
+        const cols = this.game.gridSizeX;
+        const rows = this.game.gridSizeY;
+        const sizeChanged = this._projectedCols !== cols || this._projectedRows !== rows;
+        for (const [copyIndex, p] of this.projections) {
+            p.root.style.left = (copyIndex * this.gridW) + 'px';
+            p.root.style.width = this.gridW + 'px';
+            p.root.style.height = this.gridH + 'px';
+        }
+        if (sizeChanged) {
+            // 滚筒模式下地图尺寸真的变了：按新列×行重建各投影格子（棋子层位置随新格宽对齐）
+            for (const [, p] of this.projections) {
+                p.gridEl.innerHTML = '';
+                p.gridEl.style.gridTemplateColumns = 'repeat(' + cols + ',' + this.cellSize + 'px)';
+                p.gridEl.style.gridTemplateRows = 'repeat(' + rows + ',' + this.cellSize + 'px)';
+                p.gridEl.style.gap = this.gap + 'px';
+                this._renderCellsInto(p.gridEl);
+            }
+            this._projectedCols = cols;
+            this._projectedRows = rows;
+            this._lastMin = undefined;
+            this._lastMax = undefined;
+            // 让下一次投影/迷雾同步按新尺寸重建（仅在真实浏览器且已有镜头管理器时）
+            if (typeof requestAnimationFrame === 'function' && this.game && this.game.mapWindowManager) {
+                this.updateProjections();
+            }
+        }
     }
 
     /** 每份投影的像素宽度（动态反映 game.gridSizeX，地图加载后尺寸变化时自动适配） */
@@ -110,6 +157,8 @@ class MapProjectionManager {
 
         this.mapContainer.appendChild(root);
         this.projections.set(copyIndex, { root, gridEl, piecesEl });
+        this._projectedCols = this.game.gridSizeX;
+        this._projectedRows = this.game.gridSizeY;
 
         if (isPrimary) {
             // 投影 0 取代锚点 — 把原 #pieces-layer 中的棋子搬过来

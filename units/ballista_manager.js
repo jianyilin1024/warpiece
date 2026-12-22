@@ -59,9 +59,11 @@ class BallistaManager extends UnitManager {
         super.destroy();
     }
     
-    resetTurnUsage() {
+    resetTurnUsage(player) {
         super.resetTurnUsage();
-        this.updateBallistaCooldowns();
+        // 回合开始只递减“下一位行动玩家”自己的床弩冷却；未传玩家时退回当前玩家（兼容旧调用）
+        const cooldownPlayer = (player === 1 || player === 2) ? player : this.game.playerManager.currentPlayerId;
+        this.updateBallistaCooldowns(cooldownPlayer);
         this.resetPieceFlags('ballista', ['ballistaHasMovedThisTurn', 'ballistaHasAttackedThisTurn', 'ballistaSpacePressedThisTurn']);
     }
     
@@ -107,8 +109,8 @@ class BallistaManager extends UnitManager {
         crossbowOverlay.style.backgroundImage = `url('${crossbowImage}')`;
     }
     
-    updateBallistaCooldowns() {
-        const currentPlayerId = this.game.playerManager.currentPlayerId;
+    updateBallistaCooldowns(playerId) {
+        const currentPlayerId = (playerId === 1 || playerId === 2) ? playerId : this.game.playerManager.currentPlayerId;
         // 床弩占 3×3 共 9 格，同一单位会出现在多个格子上；必须按单位去重，
         // 否则“每回合冷却 -1”实际会减最多 9 次（读档/回合切换时直接清零）。
         const units = this.game.unitRegistry && typeof this.game.unitRegistry.getAll === 'function'
@@ -371,7 +373,7 @@ class BallistaManager extends UnitManager {
         if (!piece || piece.type !== 'ballista') return false;
         if (piece.player !== this.game.playerManager.currentPlayerId) return false;
         if (piece.health <= 0 || this.isAnimating) return false;
-        if (piece.ballistaCurrentCooldown > 0) return false;
+        // 冷却只限制发射（canFire），不限制上弦：开火后的冷却回合仍可继续装填
         if (piece.ballistaHasMovedThisTurn) return false;
         if (this.game.statusManager && this.game.statusManager.isStunned(piece)) return false;
         if (piece.ballistaSpacePressedThisTurn) return false;
@@ -449,7 +451,7 @@ class BallistaManager extends UnitManager {
         if (piece.player !== this.game.playerManager.currentPlayerId) return false;
 
         const currentState = this.getBallistaState(piece);
-        if (piece.ballistaCurrentCooldown > 0 || this.isAnimating || piece.ballistaHasMovedThisTurn) return false;
+        if (this.isAnimating || piece.ballistaHasMovedThisTurn) return false;
         if (this.game.statusManager && this.game.statusManager.isStunned(piece)) return false;
 
         // 本回合已经上过弦（或已经发射过）：本回合不能再上弦，也不能发射——
@@ -461,10 +463,18 @@ class BallistaManager extends UnitManager {
             return false;
         }
 
+        // 冷却只限制“发射”，不限制“上弦”：开火后的冷却回合仍可继续装填，
+        // 冷却归零且已满弦后才能发射（否则床弩射一次后会连续多个回合无法上弦）。
         if (currentState < 3) {
             return this.tryWind(piece);
         }
         if (currentState === 3) {
+            if (piece.ballistaCurrentCooldown > 0) {
+                if (this.game.displayManager) {
+                    this.game.displayManager.showMessage('床弩冷却中，暂时无法发射');
+                }
+                return false;
+            }
             const ok = this.tryFireAtAngle(piece, this.rotation);
             if (!ok && this.game.displayManager && this.game.playerManager.getGold(piece.player) >= 8) {
                 this.game.displayManager.showMessage('本回合已经上过弦或床弩当前无法发射');
@@ -845,14 +855,13 @@ class BallistaManager extends UnitManager {
         if (!piece || piece.isDead || piece.type !== 'ballista') return false;
         if (piece.player !== this.game.playerManager.currentPlayerId) return false;
         if (this.game.statusManager && this.game.statusManager.isStunned(piece)) return false;
-        if (piece.ballistaCurrentCooldown > 0) return false;
         if (this.isAnimating) return false;
         if (piece.ballistaSpacePressedThisTurn) return false;
         if (piece.ballistaHasMovedThisTurn) return false;
 
         const state = this.getBallistaState(piece);
 
-        // 未满弦：每回合装填一段（与人类玩家按空格节奏一致）
+        // 未满弦：每回合装填一段（与人类玩家按空格节奏一致）；冷却只限制发射，不限制装填
         if (state < 3) {
             if (!this.game.playerManager.consumeActionPoints(piece.player, 1)) return false;
             this.game.updateGameInfo();
@@ -862,6 +871,9 @@ class BallistaManager extends UnitManager {
             this.playStateAnimation(piece, next);
             return true;
         }
+
+        // 满弦但仍在冷却中/本回合已攻击：不可发射
+        if (piece.ballistaCurrentCooldown > 0 || piece.ballistaHasAttackedThisTurn) return false;
 
         // 满弦：自动瞄准敌方单位最多的直线发射
         const best = this._findBestAim(piece);

@@ -72,6 +72,21 @@ class AxeWarriorManager extends UnitManager {
                     col: cell.col,
                     distance: Math.max(Math.abs(cell.row - piece.row), Math.abs(cell.col - piece.col))
                 });
+            } else if (!targetPiece && this.game.battleManager) {
+                // 盾牌保护范围即使没有单位也是合法攻击目标：命中覆盖该格、且来向会被挡下的敌方盾牌
+                const shieldBearer = typeof this.game.battleManager.getEnemyShieldBlockingAttack === 'function'
+                    ? this.game.battleManager.getEnemyShieldBlockingAttack(cell.row, cell.col, piece)
+                    : this.game.battleManager.checkShieldProtectionAtPosition(cell.row, cell.col, piece);
+                if (shieldBearer && shieldBearer.player !== piece.player) {
+                    targets.push({
+                        piece: null,
+                        shieldBearer,
+                        type: 'shield',
+                        row: cell.row,
+                        col: cell.col,
+                        distance: Math.max(Math.abs(cell.row - piece.row), Math.abs(cell.col - piece.col))
+                    });
+                }
             }
         }
         return targets;
@@ -115,14 +130,16 @@ class AxeWarriorManager extends UnitManager {
             axeWarriorAttack: true
         });
         
-        if (attackResults.totalDamage > 0 || targets.some(t => t.piece)) {
+        const acted = attackResults.totalDamage > 0 || targets.some(t => t.piece || t.shieldBearer);
+        if (acted) {
             this.usedThisTurn.add(pieceKey);
             // ★ 修复：同步记录到 playerManager 统一攻击记录
             this.game.playerManager.recordUnitAttack(piece.id);
             this.playAttackAnimation(piece);
         }
         
-        return attackResults.totalDamage > 0;
+        // 伤害被盾牌完全吸收（本体 0 伤害）也是一次有效攻击：不能返回 false，否则 AI/键盘会当失败重试
+        return acted;
     }
     
     showAttackIndicators(pieceOrPieces) {

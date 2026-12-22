@@ -184,6 +184,7 @@ class StatusManager {
             value: value
         });
 
+        this._notifyStatusChanged(piece);
         return true;
     }
 
@@ -195,7 +196,25 @@ class StatusManager {
      */
     removeStatus(piece, statusType) {
         if (!piece || !piece.statuses) return false;
-        return piece.statuses.delete(statusType);
+        const removed = piece.statuses.delete(statusType);
+        if (removed) this._notifyStatusChanged(piece);
+        return removed;
+    }
+
+    /**
+     * 状态变化后通知 UI：若该单位正显示在「单位信息 / 单位状态」面板中，立即重绘。
+     * 例如用扎小人命中当前选中的长矛兵后，面板要马上显示「诅咒 点数: 2」，
+     * 而不是停在旧的「无状态」直到鼠标移出再移入（面板刷新遗漏）。
+     * @param {Object} piece - 状态发生变化的单位
+     */
+    _notifyStatusChanged(piece) {
+        if (!piece) return;
+        try {
+            const dm = this.game && this.game.displayManager;
+            if (dm && typeof dm.refreshStatusForPiece === 'function') {
+                dm.refreshStatusForPiece(piece);
+            }
+        } catch (_) { /* UI 刷新失败不能影响状态/战斗逻辑 */ }
     }
 
     /**
@@ -371,7 +390,9 @@ class StatusManager {
      */
     clearAllStatuses(piece) {
         if (!piece || !piece.statuses) return;
+        const hadStatuses = piece.statuses.size > 0;
         piece.statuses.clear();
+        if (hadStatuses) this._notifyStatusChanged(piece);
     }
 
     /**
@@ -650,13 +671,18 @@ class StatusManager {
         }
     }
 
+    /**
+     * 把诅咒转化为随机负面状态（点数保持不变）。
+     * @returns {string|null} 转化后的状态类型；未发生转化时返回 null。
+     *   回合结算据此跳过「本轮刚转化的七宗罪」的当轮自动减 1，保证转化后的点数不被重复扣减。
+     */
     transformCurse(piece) {
-        if (!piece || !this.hasStatus(piece, StatusManager.STATUS_TYPES.CURSE)) return;
+        if (!piece || !this.hasStatus(piece, StatusManager.STATUS_TYPES.CURSE)) return null;
 
         const curseValue = this.getStatusValue(piece, StatusManager.STATUS_TYPES.CURSE);
         if (curseValue === null || curseValue <= 0) {
             this.removeStatus(piece, StatusManager.STATUS_TYPES.CURSE);
-            return;
+            return null;
         }
 
         const negativeStatuses = [
@@ -676,6 +702,7 @@ class StatusManager {
 
         this.removeStatus(piece, StatusManager.STATUS_TYPES.CURSE);
         this.addStatus(piece, randomStatus, curseValue);
+        return randomStatus;
     }
 }
 

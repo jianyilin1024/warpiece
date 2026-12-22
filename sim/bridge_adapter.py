@@ -126,6 +126,11 @@ def build_state_from_bridge(data: dict, unit_defs=None, formation_defs=None) -> 
                     pass
     state.allow_base_upgrade = bool(data.get('can_upgrade_base', False))
     state.log_to_global = False  # 常驻 worker 内部不写模块级日志，避免无限累积
+    # 迷雾对局：载荷里的敌军只是当前视野内可见者；敌方列表为空 ≠ 敌方已被消灭。
+    state.fog_limited = bool(data.get('fog_limited', False))
+    # 来自 JS 真实对局的桥接状态：启用与 JS 一致的更严格兵种规则（如骑士方向锥/锁向）。
+    # 纯 Python 自对弈基准（不走桥接）保持既有简化模拟，避免基准行为被这次 JS 修复连带改变。
+    state.bridge_mode = True
 
     # ── 单位 ──
     seen = set()

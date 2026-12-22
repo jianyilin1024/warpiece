@@ -53,6 +53,27 @@ class KnightManager extends UnitManager {
         
         return direction === lockedDirection;
     }
+
+    /**
+     * 转向/朝向更新是否允许：
+     * 本回合首次移动完成并锁定方向后，骑士只能保持该朝向，不能再被转向或由其它路径改写。
+     */
+    canChangeDirection(piece, direction) {
+        if (!piece || piece.type !== 'knight') return true;
+        const lockedDirection = this.getMoveDirection(piece.id);
+        if (!lockedDirection) return true;
+        return direction === lockedDirection;
+    }
+
+    /**
+     * 首次移动完成后锁定本回合方向；已经锁定则保持不变（不覆盖）。
+     */
+    lockMoveDirection(piece) {
+        if (!piece || piece.type !== 'knight') return;
+        if (!this.getMoveDirection(piece.id) && piece.direction) {
+            this.setMoveDirection(piece.id, piece.direction);
+        }
+    }
     
     setFirstAttackImmunity(pieceId, value) {
         this.firstAttackImmunity.set(pieceId, value);

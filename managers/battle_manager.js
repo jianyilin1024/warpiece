@@ -150,6 +150,10 @@ class BattleManager {
         if (!this.game.shieldBearerManager || typeof this.game.shieldBearerManager.getProtectionRange !== 'function') {
             return null;
         }
+        // 没有可判定的攻击者位置时无法判断攻击来向，不能凭空把格子算成受保护
+        if (!attacker || typeof attacker.row !== 'number' || typeof attacker.col !== 'number') {
+            return null;
+        }
         
         const aliveUnits = this.game.unitRegistry ? this.game.unitRegistry.getAll() : (this.game.aliveUnits || this.game.pieces);
         
@@ -181,6 +185,17 @@ class BattleManager {
         }
         
         return null;
+    }
+
+    /**
+     * 从 attacker 所在格攻击 (row,col) 时，是否会打在该格上的敌方盾牌上。
+     * 盾牌保护范围即便没有单位也应是合法攻击目标；无保护 / 友方盾 / 来向不挡时返回 null。
+     */
+    getEnemyShieldBlockingAttack(row, col, attacker) {
+        if (!attacker) return null;
+        const shieldBearer = this.checkShieldProtectionAtPosition(row, col, attacker);
+        if (!shieldBearer || shieldBearer.player === attacker.player) return null;
+        return shieldBearer;
     }
     
     attackShieldAtPosition(row, col, damage, attacker) {
@@ -297,7 +312,14 @@ class BattleManager {
     }
     
     updateShieldDestroyedVisuals(shieldBearer) {
+        if (!shieldBearer) return;
         shieldBearer.shieldBroken = true;
+        // 状态与战斗管线保持一致：破盾后不再有任何生效的立盾/保护范围
+        if (shieldBearer.shield && typeof shieldBearer.shield === 'object') {
+            shieldBearer.shield.health = 0;
+        }
+        shieldBearer.shieldMode = 'broken';
+        shieldBearer.shield = null;
         
         const pieceElement = this._getPieceElement(shieldBearer);
         
@@ -312,6 +334,11 @@ class BattleManager {
         
         if (this.game.statusManager) {
             this.game.statusManager.removeStatus(shieldBearer, StatusManager.STATUS_TYPES.IMPACT_RESISTANCE);
+        }
+
+        // 保护范围指示器必须随破盾立即消失；多盾兵时只重建仍生效者，不误删其它盾的范围
+        if (this.game.shieldBearerManager && typeof this.game.shieldBearerManager.updateAllShieldBearersProtectionRange === 'function') {
+            this.game.shieldBearerManager.updateAllShieldBearersProtectionRange();
         }
         
         this.updateShieldHealthBar(shieldBearer);

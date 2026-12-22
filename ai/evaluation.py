@@ -418,15 +418,34 @@ def material_balance(state, pid: int) -> Tuple[float, float]:
     return own, enemy
 
 
+def winner_for_search(state, pid: int):
+    """搜索用终局判断：迷雾对局中「视野内无敌军」不等于敌方已全灭，不能据此判胜/判和。
+
+    公共 BUG av68：AI 只剩一个 archer，视野内看不到任何 P1 → 桥接状态只有己方单位 →
+    get_winner() 误判 P2 获胜 → 决策直接 END_TURN 罚站。只有非迷雾对局、或己方已确认全灭
+    （必败）时才返回终局结果。
+    """
+    try:
+        winner = state.get_winner()
+    except Exception:
+        winner = None
+    if winner is not None and getattr(state, 'fog_limited', False):
+        try:
+            own_alive = len(state.players[pid].alive_units) > 0
+            enemy_alive = len(state.players[3 - pid].alive_units) > 0
+        except Exception:
+            own_alive, enemy_alive = True, True
+        if own_alive and not enemy_alive and winner in (pid, 0):
+            return None
+    return winner
+
+
 def evaluate_state(state, pid: int, weights: Optional[Dict[str, float]] = None) -> float:
     """评估状态（从 pid 视角，越大越好）。终局给 ±10000。"""
     if state is None:
         return 0.0
     w = get_weights(weights)
-    try:
-        winner = state.get_winner()
-    except Exception:
-        winner = None
+    winner = winner_for_search(state, pid)
     if winner is not None:
         if winner == pid:
             return 10000.0

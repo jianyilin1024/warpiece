@@ -21,7 +21,7 @@ from sim.rules import (get_attack_targets, get_reachable_cells, get_unit_ap_cost
                        dir_from_delta, dir_to_delta)
 
 from .evaluation import (DEFAULT_WEIGHTS, DEFAULT_PLAYER_WEIGHTS, estimate_attack_damage, evaluate_state,
-                         formation_signals, unit_value, get_weights)
+                         formation_signals, unit_value, get_weights, winner_for_search)
 
 DIRS8 = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
 WEDGE_TYPES = ('spearman', 'axe_warrior', 'strong_civilian')
@@ -190,7 +190,11 @@ class ImprovedGreedyAI:
             new_dir = dir_from_delta(dr, dc)
             if new_dir == old_dir:
                 continue
+            old_occ = list(getattr(unit, 'occupied_cells', []) or []) if unit.type_id == 'elephant_warrior' else None
             unit.direction = new_dir
+            if old_occ is not None:
+                # 象兵朝向与身躯绑定：临时转体必须同时换方向格（否则会按旧身躯格误判射程）
+                unit.occupied_cells = [(unit.row, unit.col), (unit.row + dr, unit.col + dc)]
             state._state_version = getattr(state, '_state_version', 0) + 1
             try:
                 targets = get_attack_targets(state, unit)
@@ -204,6 +208,8 @@ class ImprovedGreedyAI:
                     score = max(score, (3000.0 if kill else 0.0) + val * (0.8 if kill else 0.3) + dmg)
             finally:
                 unit.direction = old_dir
+                if old_occ is not None:
+                    unit.occupied_cells = old_occ
                 state._state_version = getattr(state, '_state_version', 0) + 1
             if score > 0:
                 rotate_scored.append((score, a))
@@ -251,6 +257,20 @@ class ImprovedGreedyAI:
         cur_d = dist[unit.row][unit.col] if dist else abs(unit.row - nr)
         new_d = dist[nr][nc] if dist else cur_d
         score = 0.0
+        if not enemies:
+            # 视野内没有敌人（雾战/残局最后单位躲出视野）：不能因为“到敌人距离”全是 INF 就原地
+            # END_TURN 罚站（公共 BUG av68：AI 仅剩一个看不到敌人的 archer，永远待机，玩家误以为
+            # AI 已全灭却未获胜）。无可见敌人时向敌方半场/中路搜索推进，保持侦察与接战。
+            try:
+                mid_col = (state.config.grid_width - 1) / 2.0
+                mid_row = (state.config.grid_height - 1) / 2.0
+                adv_cur = (unit.col - mid_col) if pid == 1 else (mid_col - unit.col)
+                adv_new = (nc - mid_col) if pid == 1 else (mid_col - nc)
+                score += (adv_new - adv_cur) * 2.2
+                score += (abs(unit.row - mid_row) - abs(nr - mid_row)) * 0.35
+            except Exception:
+                pass
+            return score
         if new_d < cur_d:
             score += (cur_d - new_d) * 2.6
         elif new_d > cur_d:
@@ -588,7 +608,7 @@ class TacticalAI:
             else:
                 work = clone_state(end_state)
             # 阵型攻击等单位可能在 apply_action 中被移除；检查终局
-            w = work.get_winner()
+            w = winner_for_search(work, pid)
             if w is not None:
                 return 10000.0 if w == pid else (-10000.0 if w != 0 else 0.0)
             # 结算我方回合（把对手放进下一回合 AP/阵型重置状态）
@@ -596,7 +616,7 @@ class TacticalAI:
                 end_a = Action(AT.END_TURN)
                 if not apply_action(work, end_a):
                     return self._heuristic(work, pid)
-                w = work.get_winner()
+                w = winner_for_search(work, pid)
                 if w is not None:
                     return 10000.0 if w == pid else (-10000.0 if w != 0 else 0.0)
             # 敌方反击预测：在不超时的前提下模拟对手最有威胁的即时反击。
@@ -615,7 +635,7 @@ class TacticalAI:
                 for pred in preds:
                     if applied >= self.enemy_response_actions:
                         break
-                    if work.get_winner() is not None:
+                    if winner_for_search(work, pid) is not None:
                         break
                     try:
                         ok = apply_action(work, pred)
@@ -623,7 +643,7 @@ class TacticalAI:
                         ok = False
                     if ok:
                         applied += 1
-            w = work.get_winner()
+            w = winner_for_search(work, pid)
             if w is not None:
                 return 10000.0 if w == pid else (-10000.0 if w != 0 else 0.0)
             return evaluate_state(work, pid, self.weights)
@@ -699,7 +719,10 @@ class TacticalAI:
                 if new_dir == unit.direction:
                     continue
                 old_dir = unit.direction
+                old_occ = list(getattr(unit, 'occupied_cells', []) or []) if unit.type_id == 'elephant_warrior' else None
                 unit.direction = new_dir
+                if old_occ is not None:
+                    unit.occupied_cells = [(unit.row, unit.col), (unit.row + dr, unit.col + dc)]
                 state._state_version = getattr(state, '_state_version', 0) + 1
                 try:
                     targets = get_attack_targets(state, unit)
@@ -713,6 +736,8 @@ class TacticalAI:
                         score = max(score, (40.0 if kill else 0.0) + dmg + val * (0.5 if kill else 0.15))
                 finally:
                     unit.direction = old_dir
+                    if old_occ is not None:
+                        unit.occupied_cells = old_occ
                     state._state_version = getattr(state, '_state_version', 0) + 1
                 if score > 0:
                     rotates.append((score, a))

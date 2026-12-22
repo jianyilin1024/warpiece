@@ -484,6 +484,9 @@ class MovementManager {
                 }
                 
                 this.updatePieceDirection(piece, colDiffForDirection, rowDiffForDirection, piece.row, piece.col);
+                if (this.game.knightManager) {
+                    this.game.knightManager.lockMoveDirection(piece);
+                }
                 
                 const piecesLayer = document.getElementById('pieces-layer');
                 const pieceElement = piecesLayer.querySelector(`[data-row="${fromRow}"][data-col="${fromCol}"]`);
@@ -625,6 +628,9 @@ class MovementManager {
                 }
                 
                 this.updatePieceDirection(piece, adjustedToCol - fromCol, toRow - fromRow, fromRow, fromCol);
+                if (this.game.knightManager) {
+                    this.game.knightManager.lockMoveDirection(piece);
+                }
                 
                 const wasInCamp = this.game.structureManager.isPositionInTrainingCamp(fromRow, fromCol);
                 const nowInCamp = this.game.structureManager.isPositionInTrainingCamp(toRow, adjustedToCol);
@@ -762,6 +768,16 @@ class MovementManager {
             if (piece.type === 'shield_bearer' && piece.shieldMode === 'erected') {
                 cannotMoveUnits.push(piece);
                 continue;
+            }
+
+            // 批量移动同样逐单位校验骑士方向锁：锁定后不能跟随整组转向/改向。
+            // 任一单位不符合即计入 cannotMoveUnits，下方按“整组全有或全无”在扣点/改位置/动画之前拒绝。
+            if (piece.type === 'knight' && this.game.knightManager) {
+                const moveDirection = this.getDirectionFromMovement(colDiff, rowDiff);
+                if (moveDirection && !this.game.knightManager.canMoveInDirection(piece, moveDirection)) {
+                    cannotMoveUnits.push(piece);
+                    continue;
+                }
             }
 
             const pieceId = piece.id;
@@ -1015,6 +1031,9 @@ class MovementManager {
         
         for (const { piece, oldRow, oldCol, newRow, newCol } of moveData) {
             this.updatePieceDirection(piece, newCol - oldCol, newRow - oldRow, oldRow, oldCol);
+            if (this.game.knightManager) {
+                this.game.knightManager.lockMoveDirection(piece);
+            }
             
             const currentPiece = piece;
             this.slidePiece(oldRow, oldCol, newRow, newCol, piece, true, (pieceElement) => {
@@ -1399,6 +1418,19 @@ class MovementManager {
             return;
         }
 
+        // 骑士方向锁：本回合首次移动后，任何调用方（转向、移动、AI 瞄准/攻击、反击等）
+        // 都不能再改写其朝向；非当前行动方的骑士（如移动触发的敌方反击）不受此限。
+        if (piece.type === 'knight' && this.game.knightManager &&
+            this.game.playerManager && piece.player === this.game.playerManager.currentPlayerId) {
+            const lockedDirection = this.game.knightManager.getMoveDirection(piece.id);
+            if (lockedDirection) {
+                const targetDirection = this.getDirectionFromMovement(colDiff, rowDiff);
+                if (targetDirection && targetDirection !== lockedDirection) {
+                    return;
+                }
+            }
+        }
+
         const oldDirection = piece.direction;
         
         if (colDiff > 0 && rowDiff === 0) {
@@ -1508,7 +1540,7 @@ class MovementManager {
         if (piece.type === 'knight' && this.game.knightManager) {
             const currentMoves = this.getPieceMoves(piece.id) || 0;
             if (currentMoves === 0) {
-                this.game.knightManager.setMoveDirection(piece.id, piece.direction);
+                this.game.knightManager.lockMoveDirection(piece);
             }
         }
         
@@ -2057,6 +2089,13 @@ class MovementManager {
         }
         
         if (piece.player !== this.game.playerManager.currentPlayerId) {
+            return false;
+        }
+
+        // 骑士：本回合首次移动后方向锁定，持有锁时拒绝任何改向
+        // （在扣除 AP / 消耗移动次数 / 改朝向 / 发联机意图之前返回）。
+        if (piece.type === 'knight' && this.game.knightManager &&
+            !this.game.knightManager.canChangeDirection(piece, newDirection)) {
             return false;
         }
         

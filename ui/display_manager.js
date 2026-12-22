@@ -2,6 +2,8 @@ class DisplayManager {
     constructor(game) {
         this.game = game;
         this.persistentDisplayPiece = null;
+        // 当前单位信息/状态面板正在显示的单位（选中/悬停/常驻）；状态变化时据此即时刷新面板
+        this._displayedPiece = null;
         
         this.setupSelectionListeners();
     }
@@ -232,6 +234,7 @@ class DisplayManager {
             this.hideUnitInfo();
             return;
         }
+        this._displayedPiece = piece;
         
         const dc = domCache;
         const unitName = dc.get('unit-name');
@@ -380,6 +383,7 @@ class DisplayManager {
                 return;
             }
         }
+        this._displayedPiece = null;
         
         const dc = domCache;
         const ids = ['unit-name', 'unit-type', 'unit-health', 'unit-move-speed',
@@ -396,6 +400,26 @@ class DisplayManager {
         if (unitInfoSection) {
             unitInfoSection.classList.remove('active');
         }
+    }
+
+    /**
+     * 状态变化（诅咒/中毒/眩晕等施加、转化或移除）后的面板即时刷新：
+     * 仅当该单位正在单位信息/状态面板中显示时才重绘，不改变选中/悬停关系，也不会把
+     * 其他单位的曝光出来。修复「扎小人命中当前选中的长矛兵后，单位状态仍停在无状态」。
+     * @param {Object} piece - 状态发生变化的单位
+     */
+    refreshStatusForPiece(piece) {
+        if (!piece || piece.isDead) return;
+        const persistent = this.persistentDisplayPiece && this.persistentDisplayPiece.piece;
+        if (piece !== this._displayedPiece && piece !== persistent) return;
+        this.updateUnitInfo(piece);
+    }
+
+    /** 刷新当前面板单位的状态/信息（无显示单位时无操作） */
+    refreshDisplayedUnit() {
+        const persistent = this.persistentDisplayPiece && this.persistentDisplayPiece.piece;
+        const piece = persistent || this._displayedPiece;
+        if (piece && !piece.isDead) this.updateUnitInfo(piece);
     }
     
     updateHealthBar(pieceElement, piece) {

@@ -414,7 +414,7 @@ class UnitManager {
     processCellAttack(row, col, attackInfo) {
         // 优先走 AttackManager
         if (this.game.attackManager) {
-            const v = this.game.attackManager._validateTarget(row, col, attackInfo.attacker.player);
+            const v = this.game.attackManager._validateTarget(row, col, attackInfo.attacker.player, attackInfo.attacker);
             if (!v.valid) {
                 return { row, col, entity: null, entityType: null, damage: 0, killed: false, blocked: true, reason: v.reason };
             }

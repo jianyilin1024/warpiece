@@ -1503,9 +1503,19 @@ class FormationManager {
                 // 全员都已锁定到别的阵型 → 本阵型不再贡献自动攻击
                 if (!effective.length) return false;
                 // 没有任何敌方目标 → 不标记已攻击、不锁定（等目标进入有效范围后再触发首次自动攻击）
+                // 注意：盾兵保护范围里的空格也是合法目标（命中该格上的敌方盾牌），不能只按格内单位判断
+                const attackerRep = this.game.attackManager && typeof this.game.attackManager._findFormationAttacker === 'function'
+                    ? this.game.attackManager._findFormationAttacker(attackPositions, attackingPlayer)
+                    : attackPositions.map(pos => this.game.grid[pos.row] && this.game.grid[pos.row][pos.col])
+                        .find(p => p && !p.isDead && p.player === attackingPlayer) || null;
                 const hasEnemy = attackPositions.some(pos => {
                     const p = this.game.grid[pos.row] && this.game.grid[pos.row][pos.col];
-                    return p && !p.isDead && p.player !== attackingPlayer;
+                    if (p) return !p.isDead && p.player !== attackingPlayer;
+                    if (!attackerRep || !this.game.battleManager) return false;
+                    const shieldBearer = typeof this.game.battleManager.getEnemyShieldBlockingAttack === 'function'
+                        ? this.game.battleManager.getEnemyShieldBlockingAttack(pos.row, pos.col, attackerRep)
+                        : this.game.battleManager.checkShieldProtectionAtPosition(pos.row, pos.col, attackerRep);
+                    return !!(shieldBearer && shieldBearer.player !== attackingPlayer);
                 });
                 if (!hasEnemy) return false;
             }

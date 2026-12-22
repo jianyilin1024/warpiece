@@ -40,6 +40,8 @@ def clone_state(state: GameState) -> GameState:
     new.is_daytime = state.is_daytime
     new._unit_counter = state._unit_counter
     new.allow_base_upgrade = getattr(state, 'allow_base_upgrade', True)
+    new.fog_limited = bool(getattr(state, 'fog_limited', False))
+    new.bridge_mode = bool(getattr(state, 'bridge_mode', False))
 
     new.players = {}
     for pid, p in state.players.items():

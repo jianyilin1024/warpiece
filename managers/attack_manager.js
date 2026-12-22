@@ -80,7 +80,7 @@ class AttackManager {
                 col < 0 || col >= this.game.gridSizeX) continue;
 
             // ── 守卫：验证目标 ──
-            const validation = this._validateTarget(row, col, attackingPlayer);
+            const validation = this._validateTarget(row, col, attackingPlayer, attacker);
             if (!validation.valid) {
                 results.hits.push({
                     row, col, entity: null, entityType: null,
@@ -121,9 +121,6 @@ class AttackManager {
             } else if (validation.entityType === 'shield') {
                 hitResult = this._processShieldHit(validation.entity, attacker, baseDamage,
                     config.axeWarriorAttack || false, showVisualEffect);
-                if (hitResult && hitResult.killed && this.game.shieldBearerManager) {
-                    this.game.shieldBearerManager.updateShieldVisual(validation.entity);
-                }
             } else {
                 hitResult = { entity: null, entityType: null, damage: 0, killed: false, shieldDamaged: false };
             }
@@ -132,7 +129,8 @@ class AttackManager {
             hitResult.col = col;
             results.hits.push(hitResult);
             results.totalDamage += (hitResult.damage || 0);
-            if (hitResult.killed) results.killedUnits.push(hitResult.entity);
+            // 盾牌破碎不是单位死亡：不把盾兵本体塞进 killedUnits（否则击杀统计/死亡处理会误判）
+            if (hitResult.killed && hitResult.entityType !== 'shield') results.killedUnits.push(hitResult.entity);
             if (hitResult.shieldDamaged) results.damagedShields.push(hitResult.shieldInfo);
 
             // ── 记录本回合攻击 ──
@@ -222,6 +220,9 @@ class AttackManager {
         // ★ 多格单位去重：同一 piece 只处理一次
         const processedPieces = new Set();
         let anyTargetHandled = false;
+        // 阵型攻击格常是空中心/2x2 的一角：从成员中找攻击者代表，供盾牌方向判定与冲击使用
+        const attacker = this._findFormationAttacker(attackPositions, attackingPlayer)
+            || (attackPositions[0] ? this.game.grid[attackPositions[0].row]?.[attackPositions[0].col] : null);
 
         for (const pos of attackPositions) {
             let col = pos.col;
@@ -230,12 +231,14 @@ class AttackManager {
                 col < 0 || col >= this.game.gridSizeX) continue;
 
             const targetPiece = this.game.grid[pos.row]?.[col];
-            // 跳过已被攻击的多格单位（象兵/床弩出现在多个 attackPositions 中）
-            if (targetPiece && processedPieces.has(targetPiece.id)) continue;
-            if (targetPiece) processedPieces.add(targetPiece.id);
-            // ★ 统一守卫：必须存在、存活、敌方
-            if (!targetPiece || targetPiece.isDead || targetPiece.health <= 0) continue;
-            if (targetPiece.player === attackingPlayer) continue;
+            if (targetPiece) {
+                // 跳过已被攻击的多格单位（象兵/床弩出现在多个 attackPositions 中）
+                if (processedPieces.has(targetPiece.id)) continue;
+                processedPieces.add(targetPiece.id);
+                // ★ 统一守卫：必须存活、敌方
+                if (targetPiece.isDead || targetPiece.health <= 0) continue;
+                if (targetPiece.player === attackingPlayer) continue;
+            }
 
             // 已攻击过该格？
             if (this.hasAttacked(attackingPlayer, attackKey, pos.row, pos.col)) continue;
@@ -246,20 +249,41 @@ class AttackManager {
             if (currentTotal >= 10) continue;
             const remaining = 10 - currentTotal;
 
-            // ── 统一伤害处理 ──
-            const attacker = this.game.grid[attackPositions[0].row]?.[attackPositions[0].col];
-            const rawDamage = this._applyDamageWithShieldProtection(
-                targetPiece, attackPower, attackingPlayer, attacker,
-                { isRangedAttack: false, skipArmor: false, extraArmorPenetration: 0 }
-            );
+            let effectiveDamage = 0;
+            if (!targetPiece) {
+                // 保护范围里的空格也可被攻击：命中覆盖该格的敌方盾牌，不波及无关单位
+                if (!attacker || !this.game.battleManager) continue;
+                const shieldTarget = typeof this.game.battleManager.getEnemyShieldBlockingAttack === 'function'
+                    ? this.game.battleManager.getEnemyShieldBlockingAttack(pos.row, pos.col, attacker)
+                    : this.game.battleManager.checkShieldProtectionAtPosition(pos.row, pos.col, attacker);
+                if (!shieldTarget || shieldTarget.player === attackingPlayer) continue;
+                if (shieldTarget.shieldMode !== 'erected' || !shieldTarget.shield) continue;
+                const shieldHealth = shieldTarget.shield.health !== undefined ? shieldTarget.shield.health : shieldTarget.shield;
+                if (!(shieldHealth > 0)) continue;
 
-            const effectiveDamage = Math.min(rawDamage, remaining);
-            if (effectiveDamage > 0) {
-                this._showDamageEffect(pos.row, pos.col, effectiveDamage);
-                this._recordTargetDamage(attackingPlayer, pos.row, pos.col, effectiveDamage);
+                const shieldHit = this._processShieldHit(
+                    shieldTarget, attacker, attackPower,
+                    attacker.type === 'axe_warrior', true, remaining
+                );
+                effectiveDamage = Math.min(shieldHit.damage || 0, remaining);
+                if (effectiveDamage > 0) {
+                    this._recordTargetDamage(attackingPlayer, pos.row, pos.col, effectiveDamage);
+                }
+            } else {
+                // ── 统一伤害处理 ──
+                const rawDamage = this._applyDamageWithShieldProtection(
+                    targetPiece, attackPower, attackingPlayer, attacker,
+                    { isRangedAttack: false, skipArmor: false, extraArmorPenetration: 0 }
+                );
 
-                // 冲击效果
-                this._applyImpactEffect(attacker, targetPiece, pos.row, pos.col, effectiveDamage);
+                effectiveDamage = Math.min(rawDamage, remaining);
+                if (effectiveDamage > 0) {
+                    this._showDamageEffect(pos.row, pos.col, effectiveDamage);
+                    this._recordTargetDamage(attackingPlayer, pos.row, pos.col, effectiveDamage);
+
+                    // 冲击效果
+                    this._applyImpactEffect(attacker, targetPiece, pos.row, pos.col, effectiveDamage);
+                }
             }
 
             // 记录
@@ -267,7 +291,7 @@ class AttackManager {
             anyTargetHandled = true;
 
             // ★ 统一死亡处理
-            this._checkAndHandleDeath(targetPiece);
+            if (targetPiece) this._checkAndHandleDeath(targetPiece);
         }
 
         // ★ 记录攻击：体系单位（剑兵/战斧兵/长矛兵）只标记 ONE 个；
@@ -397,45 +421,70 @@ class AttackManager {
         return { entity: camp, entityType: 'trainingCamp', damage: baseDamage, killed: false };
     }
 
-    _processShieldHit(shieldBearer, attacker, baseDamage, isAxeWarrior, showVisualEffect) {
-        if (!this.game.battleManager) return { damage: 0, killed: false };
+    _processShieldHit(shieldBearer, attacker, baseDamage, isAxeWarrior, showVisualEffect, damageCap = Infinity) {
+        const none = {
+            entity: shieldBearer || null, entityType: 'shield',
+            damage: 0, killed: false, shieldDamaged: false, shieldInfo: null
+        };
+        if (!shieldBearer || !shieldBearer.shield) return none;
 
         let shieldDamage = baseDamage;
         if (isAxeWarrior) shieldDamage += GAME_CONFIG.BATTLE.SHIELD_DAMAGE;
 
         const shieldArmor = shieldBearer.shield.armor || 6;
         const afterArmor = Math.max(0, shieldDamage - shieldArmor);
-        if (afterArmor <= 0) return { damage: 0, killed: false };
-
-        const sh = shieldBearer.shield.health !== undefined ? shieldBearer.shield.health : shieldBearer.shield;
-        const absorbed = Math.min(afterArmor, sh);
-
-        if (shieldBearer.shield && typeof shieldBearer.shield === 'object') {
-            shieldBearer.shield.health = (shieldBearer.shield.health || 0) - absorbed;
+        const cap = Number.isFinite(damageCap) ? Math.max(0, damageCap) : Infinity;
+        if (afterArmor <= 0 || cap <= 0) {
+            if (this.game.battleManager && typeof this.game.battleManager.updateShieldHealthBar === 'function') {
+                this.game.battleManager.updateShieldHealthBar(shieldBearer);
+            }
+            return none;
         }
 
-        if (this.game.shieldBearerManager) {
-            this.game.shieldBearerManager.updateShieldHealthBar(shieldBearer);
+        const sh = shieldBearer.shield.health !== undefined ? shieldBearer.shield.health : shieldBearer.shield;
+        const absorbed = Math.min(afterArmor, sh, cap);
+
+        if (shieldBearer.shield && typeof shieldBearer.shield === 'object') {
+            shieldBearer.shield.health = Math.max(0, (shieldBearer.shield.health || 0) - absorbed);
+        }
+
+        if (this.game.battleManager && typeof this.game.battleManager.updateShieldHealthBar === 'function') {
+            this.game.battleManager.updateShieldHealthBar(shieldBearer);
         }
 
         if (showVisualEffect && absorbed > 0) {
             this._showDamageNumber(shieldBearer.row, shieldBearer.col, absorbed, false, '#4169E1');
         }
 
-        const destroyed = (() => {
-            const current = shieldBearer.shield ?
-                (shieldBearer.shield.health !== undefined ? shieldBearer.shield.health : shieldBearer.shield) : 0;
-            return current <= 0;
-        })();
+        const current = shieldBearer.shield ?
+            (shieldBearer.shield.health !== undefined ? shieldBearer.shield.health : shieldBearer.shield) : 0;
+        const destroyed = current <= 0;
 
-        return { damage: absorbed, killed: destroyed, shieldInfo: { bearer: shieldBearer, damage: absorbed, destroyed } };
+        if (destroyed) {
+            // 与直接攻击盾兵本体/各远程破盾路径共用同一套收尾：状态、护甲、动画、保护范围一起清
+            shieldBearer.shieldMode = 'broken';
+            shieldBearer.shieldBroken = true;
+            shieldBearer.shield = null;
+            if (this.game.battleManager && typeof this.game.battleManager.updateShieldDestroyedVisuals === 'function') {
+                this.game.battleManager.updateShieldDestroyedVisuals(shieldBearer);
+            }
+        }
+
+        return {
+            entity: shieldBearer,
+            entityType: 'shield',
+            damage: absorbed,
+            killed: destroyed,
+            shieldDamaged: absorbed > 0,
+            shieldInfo: { bearer: shieldBearer, damage: absorbed, destroyed }
+        };
     }
 
     // ════════════════════════════════════════════
     //  目标验证
     // ════════════════════════════════════════════
 
-    _validateTarget(row, col, attackingPlayer) {
+    _validateTarget(row, col, attackingPlayer, attacker = null) {
         const piece = this.game.grid[row]?.[col];
         const base = this.game.structureManager ?
             this.game.structureManager.getLocationBase(row, col) : null;
@@ -461,7 +510,11 @@ class AttackManager {
 
         // 盾牌检查
         if (this.game.battleManager) {
-            const sb = this.game.battleManager.checkShieldProtectionAtPosition(row, col, { row, col, player: attackingPlayer });
+            // 必须用真实攻击者位置判断来向（旧实现拿目标格自己当攻击者，向右/向上盾牌会被误判为不可攻击）
+            const checkAttacker = attacker || { row, col, player: attackingPlayer };
+            const sb = typeof this.game.battleManager.getEnemyShieldBlockingAttack === 'function'
+                ? this.game.battleManager.getEnemyShieldBlockingAttack(row, col, checkAttacker)
+                : this.game.battleManager.checkShieldProtectionAtPosition(row, col, checkAttacker);
             if (sb && sb.player !== attackingPlayer && sb.shield && sb.shield.health !== undefined && sb.shield.health > 0) {
                 return { valid: true, entity: sb, entityType: 'shield' };
             }
@@ -895,6 +948,38 @@ class AttackManager {
         const key = `${player}-${row}-${col}`;
         const prev = this._targetDamageThisTurn.get(key) || 0;
         this._targetDamageThisTurn.set(key, prev + damage);
+    }
+
+    /**
+     * 找到阵型攻击格对应的攻击者代表（用于盾牌方向判定/冲击）。
+     * - 传统 2x2：攻击格内含己方攻击者 → 直接取；
+     * - 楔形：攻击格是中心/缺口（不含攻击者）→ 从中心周围找己方成员。
+     */
+    _findFormationAttacker(attackPositions, attackingPlayer) {
+        if (!Array.isArray(attackPositions) || attackPositions.length === 0) return null;
+        const isMine = p => p && !p.isDead && p.player === attackingPlayer;
+        for (const pos of attackPositions) {
+            const p = this.game.grid[pos.row]?.[pos.col];
+            if (isMine(p)) return p;
+        }
+        const seen = new Set();
+        for (let radius = 1; radius <= 2; radius++) {
+            for (const pos of attackPositions) {
+                for (let dr = -radius; dr <= radius; dr++) {
+                    for (let dc = -radius; dc <= radius; dc++) {
+                        if (Math.max(Math.abs(dr), Math.abs(dc)) !== radius) continue;
+                        const r = pos.row + dr, c = pos.col + dc;
+                        if (r < 0 || r >= this.game.gridSizeY || c < 0 || c >= this.game.gridSizeX) continue;
+                        const key = `${r},${c}`;
+                        if (seen.has(key)) continue;
+                        seen.add(key);
+                        const p = this.game.grid[r]?.[c];
+                        if (isMine(p)) return p;
+                    }
+                }
+            }
+        }
+        return null;
     }
 
     // ════════════════════════════════════════════

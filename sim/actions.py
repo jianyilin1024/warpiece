@@ -242,6 +242,9 @@ def apply_action(state: GameState, action: Action) -> bool:
         if cost > 0:
             pobj.action_points = max(0.0, pobj.action_points - cost)
         unit.direction = new_dir
+        if unit.type_id == 'elephant_warrior':
+            # 身躯随朝向重算（JS updateOccupiedCells / calculateOccupiedCells）
+            unit.occupied_cells = [(unit.row, unit.col), (unit.row + dr, unit.col + dc)]
         unit.moves_this_turn += 1
         unit.has_moved = True
         return True

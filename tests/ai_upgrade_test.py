@@ -593,6 +593,75 @@ def test_adaptive_weight_profiles_and_side_weights():
         check(k in auto.weights, f'missing weight key {k}')
 
 
+def test_fog_limited_no_false_win_and_elephant_move_parity():
+    """公共 BUG av68/d12r：迷雾下视野无敌军不能误判胜利；象兵只能正方向前进，不能给对角 MOVE。"""
+    from ai.evaluation import winner_for_search
+
+    # av68：P2 仅剩一个看不到任何敌人的 archer。旧逻辑 get_winner()=P2 → 永远 END_TURN 罚站。
+    st = flat_state(32, 32)
+    st.current_player = 2
+    st.players[2].action_points = 32
+    archer = add(st, 'a1', 'archer', 2, 2, 29, direction='right')
+    st.fog_limited = True
+    check(st.get_winner() == 2, 'precondition: 空敌军列表让 get_winner 误判 P2 胜')
+    check(winner_for_search(st, 2) is None, 'fog_limited 且敌军不可见时不能判胜')
+    check(clone_state(st).fog_limited is True, 'clone_state 需保留 fog_limited')
+    tac = TacticalAI(st, time_budget_ms=2000, node_budget=30)
+    acts = enumerate_actions(st)
+    picked = tac.pick_action(acts, 2)
+    check(picked is not None and picked.type == AT.MOVE, f'无可见敌人时应搜索推进而不是 END_TURN，实际 {picked.type if picked else None}')
+    check(fog_limited_payload_is_not_limited(), 'bridge 缺省 fog_limited=False（对照）')
+
+    # 非迷雾对局（基准/热座）仍按原终局语义：敌方 0 单位 → 正常判胜。
+    st2 = flat_state(10, 10); st2.current_player = 2; st2.players[2].action_points = 8
+    add(st2, 'a2', 'archer', 2, 2, 8, direction='left')
+    check(winner_for_search(st2, 2) == 2, '非迷雾对局终局判胜保持不变')
+
+    # 桥接 payload 的 fog_limited 标记进入 GameState
+    payload = {
+        'player_id': 2, 'round': 1, 'grid_width': 8, 'grid_height': 8,
+        'grid_data': [[{'terrainType': 'plains', 'height': 0} for _ in range(8)] for _ in range(8)],
+        'units': [{'uid': 'a1', 'type': 'archer', 'player': 2, 'row': 2, 'col': 7, 'hp': 6,
+                   'direction': 'right', 'occupied_cells': [{'row': 2, 'col': 7}]}],
+        'fog_limited': True,
+    }
+    bst, _ = build_state_from_bridge(payload, unit_defs=UDEFS)
+    check(bst.fog_limited is True, 'bridge_adapter 应读取 fog_limited')
+    check(winner_for_search(bst, 2) is None, '桥接迷雾状态不误判胜利')
+
+    # d12r：象兵朝 down-left（斜向）时不能直接前进；朝 right 且前方身躯格合法时仅能正前一步；
+    # 前方身躯格被占则不可移动；旧实现会给 (3,17)->(4,16) 这类对角 MOVE，被 JS moveElephantWarrior 拒绝。
+    es = flat_state(12, 12)
+    ele = add(es, 'el', 'elephant_warrior', 1, 5, 5, direction='down-left')
+    ele.occupied_cells = [(5, 5), (6, 4)]
+    check(get_reachable_cells(es, ele) == [], '斜向象兵不能直接移动（JS 只接受正方向）')
+    ele.direction = 'right'; ele.occupied_cells = [(5, 5), (5, 6)]
+    r = get_reachable_cells(es, ele)
+    check(r == [(5, 6)], f'正面象兵应只枚举前进一步，实际 {r}')
+    a = next(x for x in enumerate_actions(es) if x.type == AT.MOVE and x.unit_id == 'el')
+    check(apply_action(es, a), '象兵前进应可应用')
+    check((ele.row, ele.col) == (5, 6) and ele.occupied_cells == [(5, 6), (5, 7)], '象兵身躯应整体平移')
+    es2 = flat_state(12, 12)
+    ele2 = add(es2, 'el2', 'elephant_warrior', 1, 5, 5, direction='right'); ele2.occupied_cells = [(5, 5), (5, 6)]
+    add(es2, 'block', 'axe_warrior', 2, 5, 7)
+    check(get_reachable_cells(es2, ele2) == [], '象兵身躯新格被占时不可前进')
+
+
+def fog_limited_payload_is_not_limited():
+    """辅助：缺省 fog_limited 时为 False（基准对局不会触发迷雾终局保护）。"""
+    payload = {
+        'player_id': 2, 'round': 1, 'grid_width': 6, 'grid_height': 6,
+        'grid_data': [[{'terrainType': 'plains', 'height': 0} for _ in range(6)] for _ in range(6)],
+        'units': [{'uid': 'a1', 'type': 'archer', 'player': 2, 'row': 2, 'col': 4, 'hp': 6,
+                   'direction': 'right', 'occupied_cells': [{'row': 2, 'col': 4}]}],
+    }
+    bst, _ = build_state_from_bridge(payload, unit_defs=UDEFS)
+    check(bst.fog_limited is False, '缺省不应被标记 fog_limited')
+    from ai.evaluation import winner_for_search
+    check(winner_for_search(bst, 2) == 2, '缺省非迷雾状态保持终局判胜')
+    return True
+
+
 def main():
     tests = [(k, v) for k, v in sorted(globals().items()) if k.startswith('test_') and callable(v)]
     passed = 0

@@ -43,9 +43,8 @@ class FormationEffectsManager {
             return true;
         }
         
-        if (this.game.spearmanManager && this.game.spearmanManager.handleAttackKey(selectedUnits)) {
-            return true;
-        }
+        // 长矛兵已移除空格主动攻击入口：不再通过 key:space 兜底触发 handleAttackKey，
+        // 仅保留 battle/formation 自动攻击进入攻击范围的单位。
         
         if (this.game.strongmanManager && this.game.strongmanManager.handleAttackKey()) {
             return true;

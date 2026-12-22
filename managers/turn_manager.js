@@ -892,8 +892,11 @@ class TurnManager {
                 continue; // 单位已死，跳过剩余处理
             }
 
+            let curseTransformedType = null;
             if (sm.hasStatus(piece, ST.CURSE)) {
-                sm.transformCurse(piece);
+                // 诅咒本轮刚转化成七宗罪时保持原点数：本回合只转化，不再同回合扣 1；
+                // 下一回合结束才开始递减（修复“诅咒2→当回合立刻变1”导致的状态提前消失）。
+                curseTransformedType = sm.transformCurse(piece) || null;
                 statusProcessed = true;
             }
 
@@ -903,6 +906,7 @@ class TurnManager {
                 ST.LUSTFUL, ST.LAZY, ST.ANGRY, ST.COWARDLY
             ];
             for (const sin of sins) {
+                if (sin === curseTransformedType) continue;
                 if (sm.hasStatus(piece, sin)) {
                     const val = sm.getStatusValue(piece, sin);
                     if (val !== null && val > 1) {

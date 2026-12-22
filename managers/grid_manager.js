@@ -1430,6 +1430,21 @@ class GridManager {
         this._applyGridLines(gridElement, GRID_WIDTH, GRID_HEIGHT);
         this._applyHeightEdges(gridElement, GRID_WIDTH, GRID_HEIGHT);
         this._applyDisplayOptions();
+        // 新随机地图的列×行可能在管理器构造后才确定（如紧凑模式 32×32）：
+        // 重建格子后同步 #map-container 尺寸，避免沿用默认 50×30 的 1600×960 露出绿色幕布。
+        this._syncMapContainerSize();
+    }
+
+    /** 让 #map-container / 滚筒投影跟随当前 gridSizeX×gridSizeY（无投影管理器时静默跳过） */
+    _syncMapContainerSize() {
+        const pm = this.game && this.game.projectionManager;
+        if (pm && typeof pm.syncMapSize === 'function') {
+            try {
+                pm.syncMapSize();
+            } catch (err) {
+                console.warn('[Grid] 同步地图容器尺寸失败:', err && err.message);
+            }
+        }
     }
 
     /** 格子基础色（与 CELL_TYPES / 水域色一致） */
@@ -1699,6 +1714,8 @@ class GridManager {
         this._applyGridLines(gridElement, cols, rows);
         this._applyHeightEdges(gridElement, cols, rows);
         this._applyDisplayOptions();
+        // 读档/读地图：格子已按存档列×行重建，同步容器尺寸（含滚筒投影），避免旧容器尺寸露出幕布
+        this._syncMapContainerSize();
     }
 
     /* ════════════════════════════════════════

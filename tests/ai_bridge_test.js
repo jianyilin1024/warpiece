@@ -100,6 +100,7 @@ function eq(actual, expected, msg) { if (JSON.stringify(actual) !== JSON.stringi
             eq(p.grid_data[2][3], { terrainType: 'mountain', height: 2 }, 'mountain地形');
             eq(p.grid_data[4][5], { terrainType: 'plains', height: 1 }, 'height地形');
             eq(p.player_id, 1, 'player_id');
+            eq(p.fog_limited, true, 'fog_limited（迷雾下敌军只是可见集合，不能据此判胜）');
             eq([p.action_points_p1, p.action_points_p2], [6, 2.5], 'AP');
             const ids = p.units.map(u => u.uid);
             assert(ids.filter(x => x === 'multi').length === 1, '多格单位重复上报: ' + JSON.stringify(ids));

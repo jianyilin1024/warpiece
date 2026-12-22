@@ -140,6 +140,8 @@ class KeyboardHandler {
     showDetailedUnitInfo() {
         const selectedPieces = this.game.selectedPieces;
         const selectedPiece = this.game.selectedPiece;
+        const dm = this.game.displayManager;
+        const displayed = dm && ((dm.persistentDisplayPiece && dm.persistentDisplayPiece.piece) || dm._displayedPiece);
         
         if (selectedPieces && selectedPieces.length > 0) {
             for (const piece of selectedPieces) {
@@ -150,6 +152,9 @@ class KeyboardHandler {
             if (piece) {
                 this.logUnitInfo(piece);
             }
+        } else if (displayed && !displayed.isDead) {
+            // 仅悬停/面板正在显示的单位也可 F3 查询，不必先左键选中（长矛兵等阵型成员同样适用）
+            this.logUnitInfo(displayed);
         } else {
             console.log('未选中任何单位');
         }
@@ -182,7 +187,17 @@ class KeyboardHandler {
         }
         
         if (piece.statuses && piece.statuses.size > 0) {
-            console.log(`状态效果: ${Array.from(piece.statuses.entries()).map(([k, v]) => `${k}:${v}`).join(', ')}`);
+            // 统一用状态管理器生成可读文案（名称/点数/效果描述）；旧实现直接拼对象会输出 curse:[object Object]
+            const sm = this.game && this.game.statusManager;
+            const infos = (sm && typeof sm.getStatusDisplayInfo === 'function')
+                ? sm.getStatusDisplayInfo(piece)
+                : Array.from(piece.statuses.values()).map(s => ({ type: s && s.type, name: s && s.type, value: s && s.value, description: '' }));
+            const text = infos.map(s => {
+                const points = (s.value !== null && s.value !== undefined) ? `（点数: ${s.value}）` : '';
+                const desc = s.description ? `：${s.description}` : '';
+                return `${s.name || s.type}${points}${desc}`;
+            }).join('；');
+            console.log(`状态效果: ${text || '无'}`);
         }
         
         console.log('--- 回合信息 ---');
@@ -375,6 +390,13 @@ class KeyboardHandler {
         const selectedUnits = this.game.selectionManager.getSelectedUnits();
         
         if (selectedUnits.length === 0) return;
+
+        // 长矛兵不再支持按空格主动攻击：只能通过阵型/自动攻击（battle/formation 检测）
+        // 攻击进入其攻击范围内的单位。这里直接拦截，避免继续走 executeUnitAttack
+        // 或向 eventBus 发 key:space 兜底；AI 回合动作仍走 executeUnitAttack 的独立调用路径。
+        if (selectedUnits.length === 1 && selectedUnits[0] && selectedUnits[0].type === 'spearman') {
+            return;
+        }
         
         // 单选中 Knight → 切换攻击模式
         if (selectedUnits.length === 1 && selectedUnits[0].type === 'knight') {
@@ -419,11 +441,7 @@ class KeyboardHandler {
             }
         }
         
-        if (myUnits.some(u => u.type === 'spearman')) {
-            const spearmen = myUnits.filter(u => u.type === 'spearman');
-            this.game.spearmanManager.handleAttackKey(spearmen);
-            // ★ 长矛兵不在阵型中不能攻击，所以不设 fallback
-        }
+        // 长矛兵已移除空格主动攻击入口（仅保留自动攻击/阵型攻击），多选时也不再触发 handleAttackKey
         
         // ── 2. 单体近战（斧兵/破甲兵/壮汉） ──
         for (const piece of myUnits) {

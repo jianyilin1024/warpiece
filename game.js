@@ -2026,6 +2026,8 @@ class WarPieceGame {
             gold_p2: goldP2,
             can_upgrade_base: canUpgradeBase,
             base_levels: baseLevels,
+            // 迷雾开启时敌方单位是“当前可见集合”，不等于全部存活敌人；AI 不能据此判定已经消灭对方。
+            fog_limited: !!fogGrid,
             units
         };
     }

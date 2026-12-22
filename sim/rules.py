@@ -72,6 +72,41 @@ def get_reachable_cells(state: GameState, unit: Unit) -> List[Tuple[int, int]]:
         return []
     if 'stunned' in (getattr(unit, 'statuses', {}) or {}):
         return []
+    # 象兵（2026-12-22）：JS moveElephantWarrior 只接受 4 个正方向目标；斜向/反向目标会被判为
+    # 「转向」而不是移动（锚点不动），且朝向为斜向时不能直接前进。AI 模拟器若按普通 8 向枚举，
+    # 会给出 (3,17)->(4,16) 这类对角 MOVE，JS 直接拒绝；连续两次失败后 AI 就整回合停手
+    # （公共 BUG d12r「AI 只会用远程单位攻击，完全不行动」）。这里只枚举朝向前方的正方向一步。
+    if unit.type_id == 'elephant_warrior':
+        ed = dir_to_delta(unit.direction) if unit.direction else (0, 1)
+        if ed not in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            return []
+        nr, nc = unit.row + ed[0], unit.col + ed[1]
+        if not state.is_in_bounds(nr, nc) or not state.grid.is_passable(nr, nc):
+            return []
+        from_cell = state.grid.get(unit.row, unit.col)
+        to_cell = state.grid.get(nr, nc)
+        if from_cell and to_cell and abs(to_cell.height - from_cell.height) > 1:
+            return []
+        old_cells = list(getattr(unit, 'occupied_cells', []) or [(unit.row, unit.col)])
+        new_cells = [(r + ed[0], c + ed[1]) for (r, c) in old_cells]
+        # 前进后整个 2 格身躯都必须合法、且不压住其他单位（JS 可推动普通单位，但保守地不推）。
+        for (r, c) in new_cells:
+            if not state.is_in_bounds(r, c) or not state.grid.is_passable(r, c):
+                return []
+            tc = state.grid.get(r, c)
+            if from_cell and tc and abs(tc.height - from_cell.height) > 1:
+                return []
+            for p in (1, 2):
+                for other in state.players[p].alive_units:
+                    if other.uid == unit.uid:
+                        continue
+                    if other.type_id == 'elephant_warrior' and isinstance(other.occupied_cells, list):
+                        o_cells = other.occupied_cells
+                    else:
+                        o_cells = [(other.row, other.col)]
+                    if (r, c) in o_cells:
+                        return []
+        return [(nr, nc)]
     result = []
     for dr, dc in DIRS_8:
         if unit.type_id == 'knight' and unit.direction:
@@ -116,6 +151,10 @@ def move_unit(state: GameState, unit: Unit, tr: int, tc: int) -> bool:
     # 步数上限检查
     if unit.moves_this_turn >= unit.speed:
         return False
+    if unit.type_id == 'elephant_warrior':
+        ed = dir_to_delta(unit.direction) if unit.direction else (0, 1)
+        if ed not in ((1, 0), (-1, 0), (0, 1), (0, -1)) or (tr - unit.row, tc - unit.col) != ed:
+            return False
 
     dr = tr - unit.row
     dc = tc - unit.col
@@ -166,6 +205,9 @@ def move_unit(state: GameState, unit: Unit, tr: int, tc: int) -> bool:
     unit.moves_this_turn += state.grid.get(tr, tc).move_cost()
     if len(unit.occupied_cells) == 1:
         unit.occupied_cells = [(tr, tc)]
+    elif unit.type_id == 'elephant_warrior':
+        # 身躯随锚点整体平移（JS moveElephantWarrior 的 newOccupiedCells）
+        unit.occupied_cells = [(r + dr, c + dc) for (r, c) in unit.occupied_cells]
 
     # 批量移动阵型伙伴
     if mates:
@@ -416,8 +458,48 @@ def get_ballista_targets(state: GameState, unit: Unit) -> List[Tuple[int, int, U
 
 
 def get_elephant_targets(state: GameState, unit: Unit) -> List[Tuple[int, int, Unit]]:
-    """象兵：远程投掷射程16，受高地阻挡（规则文档 10.2）"""
-    return _get_nearest_enemies(state, unit, 16, limited=True, height_blocked=True)
+    """象兵目标（与 JS ElephantWarriorManager.getAttackRange 对齐，2026-12-22）：
+    - 远程：从“方向格”（身躯第二格）沿朝向前方直线 16 格；首个单位阻挡（友军也挡），
+      高地（格高 > 象兵高度）阻挡；命中第一个敌方单位；
+    - 近战践踏：方向格前方一格的 3×3 内所有敌方单位；
+    旧实现按“最近敌人”全向找目标，AI 会对象兵射程/方向外的敌人下 ATTACK，JS handleSpaceKey
+    找不到对应目标返回 false → 连续失败后 AI 整回合停手（公共 BUG d12r）。
+    """
+    targets = []
+    seen = set()
+    d = dir_to_delta(unit.direction) if unit.direction else (0, 1)
+    occ_cells = list(getattr(unit, 'occupied_cells', []) or [])
+    if len(occ_cells) >= 2:
+        dir_cell = occ_cells[1]
+    else:
+        dir_cell = (unit.row + d[0], unit.col + d[1])
+    if not isinstance(dir_cell, tuple):
+        dir_cell = (dir_cell[0], dir_cell[1])
+    # 远程直线
+    for i in range(1, 17):
+        r = dir_cell[0] + d[0] * i
+        c = dir_cell[1] + d[1] * i
+        if not state.is_in_bounds(r, c):
+            break
+        cell = state.grid.get(r, c)
+        if cell and cell.height > unit.height:
+            break
+        occ = state.get_unit_at(r, c)
+        if occ and occ.alive:
+            if occ.player != unit.player and (r, c) not in seen:
+                seen.add((r, c)); targets.append((r, c, occ))
+            break
+    # 近战 3x3（方向格前方一格为中心）
+    center_r = dir_cell[0] + d[0]
+    center_c = dir_cell[1] + d[1]
+    for rr in range(center_r - 1, center_r + 2):
+        for cc in range(center_c - 1, center_c + 2):
+            if not state.is_in_bounds(rr, cc):
+                continue
+            occ = state.get_unit_at(rr, cc)
+            if occ and occ.alive and occ.player != unit.player and (rr, cc) not in seen:
+                seen.add((rr, cc)); targets.append((rr, cc, occ))
+    return targets
 
 
 def _blocked_by_height(state: GameState, unit: Unit, tr: int, tc: int) -> bool:
@@ -527,6 +609,29 @@ def _compute_attack_targets(state: GameState, unit: Unit) -> List[Tuple[int, int
                                 break
             return result
         return []
+
+    # 战斧兵（阵型单位路径，与 need_formation 共享）
+    # 骑士（2026-12-22 方向锁定联动）：JS 骑士攻击是朝向锥形（直线 3 格 + 首格两翼，首格敌人阻挡直线）。
+    # 本模拟器保守地只枚举“沿当前朝向直线 1~3 格的首个敌人”：AI 执行端攻击前会按目标方向更新朝向，
+    # 直线目标方向与当前朝向一致，因此不会出现“已锁向骑士被转向后再攻击”的非法动作；
+    # 两翼目标需要保持主朝向（按目标 delta 转向会变成斜向而 JS 拒绝），故不在此枚举。
+    if tid == 'knight' and getattr(state, 'bridge_mode', False):
+        d = dir_to_delta(unit.direction) if unit.direction else (0, 0)
+        if d not in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            return []
+        result = []
+        for dist in (1, 2, 3):
+            r = unit.row + d[0] * dist
+            c = unit.col + d[1] * dist
+            if not state.is_in_bounds(r, c):
+                break
+            occ = state.get_unit_at(r, c)
+            if occ and occ.alive:
+                if occ.player != unit.player:
+                    result.append((r, c, occ))
+                    break
+                # 友军不阻挡直线（与 JS getAttackRange 的 continue 对齐）
+        return result
 
     # 战斧兵（阵型单位路径，与 need_formation 共享）
     if tid == 'axe_warrior':

@@ -713,7 +713,14 @@ class AuthoritativeMatch {
         if (!targetPiece || targetPiece.isDead) {
             const structure = this.game.structureManager.getLocationBase(target.row, target.col)
                 || this.game.structureManager.getTrainingCampAt(target.row, target.col);
-            if (!structure) return { code: 'no_target', error: '目标格没有可攻击对象' };
+            if (!structure) {
+                // 盾牌保护范围即便没有单位也是合法攻击目标：由同一套盾保护判定确认该格
+                // 确实会被来自攻击者位置的敌方盾牌挡下（普通空地仍拒绝）。
+                const shieldBearer = this.game.battleManager && typeof this.game.battleManager.getEnemyShieldBlockingAttack === 'function'
+                    ? this.game.battleManager.getEnemyShieldBlockingAttack(target.row, target.col, piece)
+                    : null;
+                if (!shieldBearer) return { code: 'no_target', error: '目标格没有可攻击对象' };
+            }
         }
         const handled = this._dispatchAttack(piece, target, targetPiece);
         return {
@@ -1253,7 +1260,7 @@ class AuthoritativeMatch {
         if (!mgr || typeof mgr.getBallistaState !== 'function' || typeof mgr.setBallistaState !== 'function') {
             return { code: 'engine_error', error: '床弩管理器未初始化' };
         }
-        if (piece.ballistaCurrentCooldown > 0) return { code: 'cooldown', error: '床弩还在冷却' };
+        // 冷却只限制发射（见 _dispatchAttack['ballista']）；冷却回合仍可继续上弦装填
         if (piece.ballistaHasMovedThisTurn) return { code: 'moved', error: '床弩移动后本回合不能上弦' };
         if (piece.ballistaSpacePressedThisTurn) return { code: 'already_wound', error: '本回合已经上过弦' };
         const state = mgr.getBallistaState(piece);
@@ -1359,7 +1366,11 @@ class AuthoritativeMatch {
             snap.poolLen = Array.isArray(cm.cardPool) ? cm.cardPool.length : 0;
         }
         for (const u of this.game.unitRegistry.getAll()) {
-            snap.units.set(u.id, { health: u.health, row: u.row, col: u.col, isDead: !!u.isDead });
+            const shieldHealth = u.shield ? (u.shield.health !== undefined ? u.shield.health : u.shield) : 0;
+            snap.units.set(u.id, {
+                health: u.health, row: u.row, col: u.col, isDead: !!u.isDead,
+                shieldHealth, shieldMode: u.shieldMode || 'raised'
+            });
         }
         if (intent && (intent.type === 'attack' || intent.type === 'move')) {
             const row = (intent.from || {}).row;
@@ -1446,8 +1457,18 @@ class AuthoritativeMatch {
                 const targetBefore = outcome && outcome.targetId ? before.units.get(outcome.targetId) : null;
                 const damaged = targetUnit && targetBefore ? targetUnit.health < targetBefore.health : false;
                 const apSpent = before.ap[1] !== after.ap[1] || before.ap[2] !== after.ap[2];
-                const structureDamaged = produced && !targetUnit;
-                if (!damaged && !apSpent && !structureDamaged) {
+                // 盾牌保护范围里的空格/盾兵本体被攻击时，单位血量可能完全不变（伤害全进盾），
+                // 但盾牌耐久下降/破盾同样是一次生效的攻击。
+                const shieldDamaged = (() => {
+                    for (const [id, b] of before.units) {
+                        if (!b || !(b.shieldHealth > 0)) continue;
+                        const a = after.units.get(id);
+                        if (a && (a.shieldHealth < b.shieldHealth || a.shieldMode === 'broken')) return true;
+                    }
+                    return false;
+                })();
+                const structureDamaged = produced && !targetUnit && !shieldDamaged;
+                if (!damaged && !apSpent && !structureDamaged && !shieldDamaged) {
                     return { ok: false, code: 'illegal_attack', error: '规则不允许这次攻击（射程/行动点/状态限制）' };
                 }
                 return {
@@ -1457,7 +1478,8 @@ class AuthoritativeMatch {
                         targetId: outcome ? outcome.targetId : null,
                         targetHp: targetUnit ? targetUnit.health : null,
                         ap: after.ap,
-                        damaged: !!damaged
+                        damaged: !!damaged,
+                        shieldDamaged
                     }
                 };
             }

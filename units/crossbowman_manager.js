@@ -313,7 +313,8 @@ class CrossbowmanManager extends UnitManager {
                 const damage = attacker.attackPower || 6;
                 
                 if (targetInfo.type === 'shield') {
-                    const shieldBearer = this.game.grid[targetInfo.row][targetInfo.col];
+                    // 目标可能是「保护范围里的空格」：盾兵不在该格，必须用扫描时记录的 shieldBearer
+                    const shieldBearer = targetInfo.shieldBearer || this.game.grid[targetInfo.row][targetInfo.col];
                     if (!shieldBearer || shieldBearer.isDead || shieldBearer.type !== 'shield_bearer' || shieldBearer.shieldMode !== 'erected') {
                         this.game.checkGameEnd();
                         this.game.updateGameInfo();
