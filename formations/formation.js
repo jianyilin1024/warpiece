@@ -769,7 +769,7 @@ class FormationManager {
                 if (markedPositions.has(posKey)) continue;
                 
                 const piece = this.game.grid[row][col];
-                if (piece && !piece.isDead && piece.player === player) {
+                if (piece && !piece.isDead && !piece.isStructure && piece.player === player) {
                     const horizontalSnake = this.checkHorizontalSnake(row, col, player, markedPositions);
                     if (horizontalSnake) {
                         this.markSnakeFormation(horizontalSnake, player, 'horizontal', isForActionPoints);
@@ -787,7 +787,7 @@ class FormationManager {
                 if (markedPositions.has(posKey)) continue;
                 
                 const piece = this.game.grid[row][col];
-                if (piece && !piece.isDead && piece.player === player) {
+                if (piece && !piece.isDead && !piece.isStructure && piece.player === player) {
                     const verticalSnake = this.checkVerticalSnake(row, col, player, markedPositions);
                     if (verticalSnake) {
                         this.markSnakeFormation(verticalSnake, player, 'vertical', isForActionPoints);
@@ -824,7 +824,7 @@ class FormationManager {
         let firstCol = startCol;
         while (firstCol > 0 && !marked.has(`${row},${firstCol - 1}`)) {
             const prev = this.game.grid[row] && this.game.grid[row][firstCol - 1];
-            if (prev && !prev.isDead && prev.player === player) firstCol--;
+            if (prev && !prev.isDead && !prev.isStructure && prev.player === player) firstCol--;
             else break;
         }
         const pieces = [];
@@ -835,7 +835,7 @@ class FormationManager {
             if (marked.has(posKey)) break;
             
             const piece = this.game.grid[row] && this.game.grid[row][col];
-            if (piece && !piece.isDead && piece.player === player) {
+            if (piece && !piece.isDead && !piece.isStructure && piece.player === player) {
                 pieces.push(piece);
                 col++;
             } else {
@@ -852,7 +852,7 @@ class FormationManager {
         let firstRow = startRow;
         while (firstRow > 0 && !marked.has(`${firstRow - 1},${col}`)) {
             const prev = this.game.grid[firstRow - 1] && this.game.grid[firstRow - 1][col];
-            if (prev && !prev.isDead && prev.player === player) firstRow--;
+            if (prev && !prev.isDead && !prev.isStructure && prev.player === player) firstRow--;
             else break;
         }
         const pieces = [];
@@ -863,7 +863,7 @@ class FormationManager {
             if (marked.has(posKey)) break;
             
             const piece = this.game.grid[row] && this.game.grid[row][col];
-            if (piece && !piece.isDead && piece.player === player){
+            if (piece && !piece.isDead && !piece.isStructure && piece.player === player){
                 pieces.push(piece);
                 row++;
             } else{

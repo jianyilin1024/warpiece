@@ -29,6 +29,9 @@
 
 .map-container.dragging {
     transition: none;
+    /* 注意：不要在这里加 will-change: transform，也不要关闭 .grid 的 backdrop-filter。
+       实测二者都会让 Chromium 失去缓存的网格层/迫使整张 7000+ 格子地图重新合成，
+       拖拽帧耗时从 ~7ms 恶化到 ~21ms（详见 .out/qa/bigupdate/scroll-perf-*.json）。 */
 }
 
 /* 网格系统 */
@@ -144,6 +147,15 @@
     left: 0;
     pointer-events: none;
     z-index: 100;
+}
+
+/* 第二层：已探索但当前不可见的半透明单位遮罩（位于棋子层之上、第一层地形遮罩之下） */
+.unit-fog-layer {
+    position: absolute;
+    top: 0;
+    left: 0;
+    pointer-events: none;
+    z-index: 99;
 }
 
 /* 显示样式开关：H 键选项卡 */

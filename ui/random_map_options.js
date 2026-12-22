@@ -2,7 +2,7 @@
  * random_map_options.js — 随机地图设置面板（2026-12-20）
  *
  * 出现时机：未读取存档/地图、进入“开始新游戏”的模式选择页（热座/人机）。
- *  - 地图长宽（32~72 × 20~48，默认 50×30）
+ *  - 地图长宽（10~72 × 10~48，默认 50×30；最小值跟随 TerrainGenerator.SIZE_LIMITS）
  *  - 可拖拽的地形权重：多水体 / 多平原 / 多高原 / 多山地，四项合计恒为 100%；
  *    拖动任意一项时其余三项按比例自动重分配（避免“拖一个总数就变了”的困惑）；
  *  - 均匀型：0~100，越高地形越分散、越不扎堆（不参与四项 100% 合计）；
@@ -35,7 +35,7 @@
     }
 
     var TG = (typeof TerrainGenerator !== 'undefined') ? TerrainGenerator : null;
-    var LIMITS = (TG && TG.SIZE_LIMITS) || { minWidth: 32, maxWidth: 72, minHeight: 20, maxHeight: 48, defaultWidth: 50, defaultHeight: 30 };
+    var LIMITS = (TG && TG.SIZE_LIMITS) || { minWidth: 10, maxWidth: 72, minHeight: 10, maxHeight: 48, defaultWidth: 50, defaultHeight: 30 };
     var DEFAULT_WEIGHTS = (TG && TG.DEFAULT_WEIGHTS) || { water: 8, plains: 82, highlands: 1, mountains: 9, uniform: 35 };
     var PRESETS = (TG && TG.PRESETS) || {};
 

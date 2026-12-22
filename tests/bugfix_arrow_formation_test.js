@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * bugfix_arrow_formation_test.js — 矢形阵（knight_charge）2026-12-22 两条新规则专项回归
+ * bugfix_arrow_formation_test.js — 矢形阵（knight_charge）2026-12-22 两条新规则 + 当晚澄清专项回归
  *
  * 用户规则原文：
  *  1. 组成矢形阵的单位，只有在本回合第一次移动时全部面向矢型阵，才算矢形阵的成员，
@@ -8,8 +8,12 @@
  *  2. 矢形阵为阵型内的所有成员提供额外的1次移动机会，但必须是在其本回合内所有的移动
  *     都是作为矢形阵的成员做出的，才可以在不能移动时移动次数+1。
  *
+ * 2026-12-22 晚澄清：回合开始时组成的矢型阵，无论其内部单位朝向如何均生效——成员资格只看
+ * 几何矢型 + 首移方向兼容，不再要求成员当前 facing == 阵型方向（任意朝向/含斜向均可）；
+ * 攻击范围/指示器方向一律按阵型方向（不是单位自身 facing）。
+ *
  * 实现语义（lead 定稿）：
- *  规则1 成员资格 = 几何矢型 + 三名成员当前朝向均严格等于阵型主方向
+ *  规则1 成员资格 = 几何矢型（阵眼 + 1 骑士 + 2 学徒；方向由几何决定）
  *                  + 每名成员本回合 firstMoveDir（若已移动过）必须等于该候选矢型阵方向。
  *                  firstMoveDir 整回合有效（重新面向/重组不恢复），下回合清空；从未移动的成员不受限。
  *  规则2 额外 +1 移动 = 到基础上限（moveSpeed+extraMoves）时，同时满足：
@@ -32,10 +36,13 @@
  *   T10 回合切换后 firstMoveDir / allMovesAsMember / bonusUsed 清零，下回合可重新获得
  *   T11 SaveManager runtime / SaveCodec 往返 + AuthoritativeMatch snapshot→resume
  *      （5 步→resume→第 6 步 +1；bonusUsed 恢复后第 7 步干净拒绝；firstMove 错配也恢复）
- *   T12 registry 严格校验（方向/firstMove/斜向）与 isInReverseWedgeFormation 一致；RTS 保持旧行为
+ *   T12 registry 严格校验（仅 firstMove/水域；facing 任意）与 isInReverseWedgeFormation 一致；
+ *       攻击范围/指示器按阵型方向；RTS 保持旧行为
  *   T13 原地转向 / 被挡转向分支同样计入移动记录，不能绕过规则1/规则2
  *   T14 单步逐个移动（affiliation 兜底）：3 人逐个右移 5 轮 → 第 6 轮逐个三人均可 +1；
  *      左/上/斜向仍拒；成员退队横移后 allMoves=false 不再恢复，到上限不可 +1
+ *   T15 回合开始三人朝向各异（含斜向核心）：仍成阵/可攻击/指示器按阵型方向；
+ *      首移沿阵型方向后仍可加，5 步 → 第 6 步 +1
  *
  * 用法：node tests/bugfix_arrow_formation_test.js
  */
@@ -729,19 +736,21 @@ function energy(g) { return g.playerManager.getActionPoints(1); }
             assert(g.knightApprenticeManager.arrowAllMovesAsMember.size === 0, '回合切换后 allMovesAsMember 应清空，实际 ' + g.knightApprenticeManager.arrowAllMovesAsMember.size);
             assert(g.knightApprenticeManager.wedgeFormationBonusUsed.size === 0, '回合切换后 bonusUsed 应清空');
             assert(q(movesOf(g, a.members)) === q([0, 0, 0]), '回合切换后计步应清零');
-            // 回合开始时伪矢型（位置左移、朝 left、几何 right）不应享受 AP 折扣 → 首移各 1 AP
-            assert(a.members.every(p => near(g.movementManager.getActionPointCost(p), 1)), '回合开始伪矢型不应有 AP 折扣，成本应为 1');
+            // 2026-12-22 澄清：回合开始只看几何，不要求内部朝向 → 位置左移、朝 left 但几何仍是 right 矢型，
+            // 新回合开始即应被认作合法矢型（AP 折扣 1/3），首移右即“作为成员移动”。
+            assert(a.members.every(p => near(g.movementManager.getActionPointCost(p), 1 / 3)), '回合开始几何矢型（朝向 left 亦生效）应享 AP 折扣 1/3，实际 ' + q(a.members.map(p => g.movementManager.getActionPointCost(p))));
+            assert(arrowValid(g, a.members) && arrowRegistry(g).length === 1, '新回合开始几何 right 矢型应被认可（facing 任意）');
 
             const apReset = energy(g);
             r = await moveGroup(m, a.members, 0, 1); // 新回合首移右：归位并重新面向 right
             assert(r.ok, '新回合首移右应成功：' + q({ code: r.code, err: r.error }));
-            assert(near(energy(g), apReset - 3), '新回合首移各 1 AP（回合开始未成阵）→ 应扣 3，实际 ' + fmt(apReset - energy(g)));
+            assert(near(energy(g), apReset - 1), '新回合首移整组 3×(1/3)=1 AP → 应扣 1，实际 ' + fmt(apReset - energy(g)));
             assert(q(positions(a.members)) === q([[9, 10, 'right'], [11, 10, 'right'], [10, 11, 'right']]), '新回合首移后应回原位/朝 right');
             assert(q(firstDirs(g, a.members)) === q(['right', 'right', 'right']), '新回合 firstMoveDir 应重新记为 right（旧 left 已清）');
             assert(arrowValid(g, a.members), '旧 firstMove=left 已清：新回合首次右移后应恢复为合法矢型成员');
             assert(arrowRegistry(g).length === 1, '新回合首次右移归位后注册表应登记 knight_charge');
-            // 新回合这次首移前不是成员（朝 left、位置左移），所以 allMoves=false 是正确的；但成员资格已恢复
-            assert(q(allMember(g, a.members)) === q([false, false, false]), '新回合首移前非成员 → allMoves=false（规则2 不追溯）');
+            // 首移前已是合法成员（几何矢型 + facing 任意），首移方向 == 阵型方向 right → 作为成员移动
+            assert(q(allMember(g, a.members)) === q([true, true, true]), '新回合首移前已是合法成员 → allMoves=true');
         } finally { m.dispose(); }
 
         /* (b) bonusUsed / allMoves 清零：上回合用掉 +1；新回合 6 步应可再次 +1，第 7 步再拒 */
@@ -775,7 +784,7 @@ function energy(g) { return g.playerManager.getActionPoints(1); }
             r = await moveGroup(m2, a.members);
             assert(!r.ok && r.code === 'illegal_move', '新回合额外次数用完后第 7 步应再次被拒');
             assert(q(movesOf(g, a.members)) === q([6, 6, 6]), '第 7 步拒绝后计步不得变化');
-            return '(a) 旧 firstMove=left 清空后新回合首移 right 恢复成员/登记，AP 扣 3；(b) bonus 清零后新回合 6 步再次 +1，第 7 步拒';
+            return '(a) 旧 firstMove=left 清空后新回合开始即按几何成阵（facing 任意）、AP 扣 1，首移 right 仍合法；(b) bonus 清零后新回合 6 步再次 +1，第 7 步拒';
         } finally { m2.dispose(); }
     });
 
@@ -923,7 +932,7 @@ function energy(g) { return g.playerManager.getActionPoints(1); }
     });
 
     /* ═══════════════ T12 registry 严格校验 + RTS 不回归 ═══════════════ */
-    await check('T12 主游戏 registry 严格校验（朝向/斜向/firstMove）与 isInReverseWedgeFormation 一致；RTS adapter 不启用，保持旧识别行为', () => {
+    await check('T12 主游戏 registry 严格校验（仅 firstMove/水域；facing 任意）与 isInReverseWedgeFormation 一致；攻击范围/指示器按阵型方向；RTS 保持旧行为', () => {
         function put(game, type, row, col, dir) {
             const p = new Unit(1, row, col, type);
             p.id = `${type}_1_${row}_${col}`;
@@ -960,18 +969,53 @@ function energy(g) { return g.playerManager.getActionPoints(1); }
         expect(g, members, true, '初始合法 right 矢型');
         assert(g.formationManager.getFormations().find(f => f.kind === 'knight_charge').direction === 'right', '注册表方向应为 right');
 
-        // 朝向不一致：一翼朝 down → 注册表与攻击门禁都不认（旧 registry 无方向检查会误认）
+        // 2026-12-22 澄清：成员当前朝向不再参与成员资格判定 —— 任意朝向（含斜向）都仍成阵。
         wu.direction = 'down';
-        expect(g, members, false, '一翼朝 down（朝向不一致）');
-        wu.direction = 'right';
+        expect(g, members, true, '一翼朝 down（facing 任意仍成阵）');
+        wd.direction = 'left';
+        core.direction = 'up';
+        expect(g, members, true, '三人朝向 down/left/up 各异仍成阵');
+        wu.direction = 'right'; wd.direction = 'down-right'; core.direction = 'up-left';
+        expect(g, members, true, '全员斜向 facing（含核心斜向）仍成阵');
 
-        // 全员斜向 facing（down-right）：8 向斜向不算主方向 → 都不认
-        for (const p of members) p.direction = 'down-right';
-        expect(g, members, false, '全员斜向 down-right 朝向');
-        for (const p of members) p.direction = 'right';
-        expect(g, members, true, '朝向恢复 right');
+        // 注册表攻击范围按阵型方向 right，而不是成员各自 facing
+        const f = g.formationManager.getFormations().find(x => x.kind === 'knight_charge');
+        assert(f && f.direction === 'right', '注册表方向仍应为 right（由几何决定）');
+        for (const p of members) {
+            const cells = f.unitAttackRanges[String(p.id)] || [];
+            assert(cells.some(c => c.row === p.row && c.col === p.col + 1), `facing 任意时 ${p.type}@(${p.row},${p.col}) 的注册表范围仍应沿阵型方向 right 至少含 (${p.row},${p.col + 1})：` + q(cells));
+            assert(!cells.some(c => c.col === p.col - 1), `不应按自身朝向/反向生成范围：` + q(cells));
+        }
+        // 攻击方向按阵型方向（含斜向核心）：在阵型方向放敌人后 getAttackRange 必须命中
+        const enemies = [];
+        for (const [r, c] of [[1, 5], [2, 5], [3, 5]]) {
+            const e = new Unit(2, r, c, 'civilian');
+            e.id = `t12_enemy_${r}_${c}`; e.isDead = false; e.health = 90;
+            g.grid[r][c] = e; enemies.push(e);
+        }
+        const enemyFront = { up: [1, 5], core: [2, 5], down: [3, 5] };
+        for (const p of members) {
+            const range = (p.type === 'knight' ? g.knightManager : g.knightApprenticeManager).getAttackRange(p);
+            const key = p === wu ? 'up' : (p === wd ? 'down' : 'core');
+            const [er, ec] = enemyFront[key];
+            assert(range.some(t => t.row === er && t.col === ec), `facing=${p.direction} 的 ${p.type} 应按阵型方向 right 命中 (${er},${ec})：` + q(range.map(t => [t.row, t.col])));
+        }
+        // 指示器方向也按阵型方向（不按自身 facing）
+        const origCone = g.knightManager.showConeIndicators;
+        let capturedDir = null;
+        g.knightManager.showConeIndicators = (piece, direction) => { capturedDir = direction; return 1; };
+        g.knightManager.showAttackIndicators(core);
+        g.knightManager.showConeIndicators = origCone;
+        assert(capturedDir === 'right', '斜向 knight 指示器方向应为阵型方向 right，实际 ' + capturedDir);
+        const origCone2 = g.knightApprenticeManager.showConeIndicators;
+        let capturedDir2 = null;
+        g.knightApprenticeManager.showConeIndicators = (piece, direction) => { capturedDir2 = direction; return 1; };
+        g.knightApprenticeManager.showAttackIndicators(wu);
+        g.knightApprenticeManager.showConeIndicators = origCone2;
+        assert(capturedDir2 === 'right', '学徒指示器方向应为阵型方向 right，实际 ' + capturedDir2);
+        for (const e of enemies) g.grid[e.row][e.col] = null;
 
-        // firstMoveDir 错配：wingUp 首移 down → 整组不认（整回合有效）
+        // firstMoveDir 错配：wingUp 首移 down → 整组不认（整回合有效；facing 仍为任意斜向）
         g.knightApprenticeManager.arrowFirstMoveDirs.set(wu.id, 'down');
         expect(g, members, false, 'wingUp firstMoveDir=down');
         // 斜向 firstMoveDir（down-right）也不等于主方向 right
@@ -985,6 +1029,15 @@ function energy(g) { return g.playerManager.getActionPoints(1); }
         expect(g, members, false, 'core firstMoveDir=left');
         g.knightApprenticeManager.arrowFirstMoveDirs.clear();
 
+        // 规则4：首移已为阵型方向 right 后，后续 facing 被改成任意方向也不应让合法成员失效（facing 不再检查）
+        for (const p of members) {
+            g.knightApprenticeManager.arrowFirstMoveDirs.set(p.id, 'right');
+            p.direction = 'down';
+        }
+        expect(g, members, true, '首移 right 后 facing 改为 down 仍合法');
+        g.knightApprenticeManager.arrowFirstMoveDirs.clear();
+        for (const p of members) p.direction = 'right';
+
         // 水域：旧实现只查 3 个邻居、漏查查询单位自身格 → 自身站在水上的成员在 manager 侧被误认，
         // 与 registry strict（查全部成员）不一致。现在 manager 也补查自身格 → 两边都不认。
         const waterCell = g.cellData[3][2]; // wingDown 自身格
@@ -994,11 +1047,11 @@ function energy(g) { return g.playerManager.getActionPoints(1); }
         waterCell.terrainType = oldTerrain;
         expect(g, members, true, '水域恢复 plains');
 
-        // 合法状态下的“主游戏 registry vs RTS”：RTS adapter 不启用严格校验 → 朝向不一致仍按旧行为识别
-        // 先让主游戏处于朝向不一致（全员 down、firstMoveDir=left）：registry 0，manager false
+        // 合法状态下的“主游戏 registry vs RTS”：RTS adapter 不启用严格校验（facing/firstMove 均不检查）
+        // 先让主游戏 firstMoveDir=left（facing 仍为任意斜向）：registry 0，manager false
         for (const p of members) p.direction = 'down';
         g.knightApprenticeManager.arrowFirstMoveDirs.set(wu.id, 'left');
-        expect(g, members, false, '主游戏：全员朝 down + firstMoveDir=left');
+        expect(g, members, false, '主游戏：firstMoveDir=left（facing down 不影响）');
 
         const rts = new RtsGame({ seed: 7 });
         rts.units = [];
@@ -1022,15 +1075,14 @@ function energy(g) { return g.playerManager.getActionPoints(1); }
         }
         rts.updateFormations();
         const rtsArrows = (rts._formationDescriptors || []).filter(d => d.kind === 'knight_charge');
-        assert(rtsArrows.length >= 1, 'RTS 不应启用严格校验：朝向不一致的矢型仍应按旧行为识别，实际 ' + rtsArrows.length);
+        assert(rtsArrows.length >= 1, 'RTS 不应启用严格校验：firstMove 错配的矢型仍应按旧行为识别，实际 ' + rtsArrows.length);
         assert(rtsArrows[0].direction === 'right', 'RTS 旧行为：几何方向应为 right，实际 ' + rtsArrows[0].direction);
         assert(rtsArrows[0].members.length === 3, 'RTS 旧行为：应识别 3 名成员');
 
-        // 恢复主游戏朝向成立、firstMove 清空：主游戏与 RTS 都识别（与既有 cross_engine 用例一致）
-        for (const p of members) p.direction = 'right';
+        // 恢复主游戏 firstMove 清空：主游戏与 RTS 都识别（与既有 cross_engine 用例一致；facing 仍为 down）
         g.knightApprenticeManager.arrowFirstMoveDirs.clear();
-        expect(g, members, true, '主游戏恢复合法 right 矢型');
-        return '朝向不一致/斜向/firstMove 错配：主游戏 registry 与门禁一致不认；合法时 1 条；RTS 对朝向不一致仍按旧行为识别 right 矢型';
+        expect(g, members, true, '主游戏恢复合法 right 矢型（facing 仍为 down）');
+        return 'facing 任意（含斜向）仍成阵，范围/指示器按阵型方向；firstMove 错配/水域仍不认；RTS 对 firstMove 错配仍按旧行为识别 right 矢型';
     });
 
     /* ═══════════════ T13 原地转向 / 被挡转向分支不能绕过 ═══════════════ */
@@ -1203,6 +1255,77 @@ function energy(g) { return g.playerManager.getActionPoints(1); }
             assert(!g.knightApprenticeManager.wedgeFormationBonusUsed.has(a.wingDown.id), '不得消耗额外次数');
             return '(a) 3 人逐个右移 5 轮（affiliation）→ 第 6 轮逐个三人均 +1/第 7 轮拒/左上都拒；(b) 横移退队者 allMoves=false 不复原，到上限不获 +1';
         } finally { m2.dispose(); }
+    });
+
+    /* ═══════════════ T15 回合开始三人朝向各异：仍成阵/可攻击/按阵型方向；5 步→第 6 步 +1 ═══════════════ */
+    await check('T15 回合开始三人朝向各异（down/left/up-left）：仍成阵、攻击/指示器按阵型方向；整组沿阵型方向 5 步→第 6 步 +1', async () => {
+        const m = newMatch(20);
+        try {
+            const g = m.game;
+            // right 矢型：眼 (10,10)，翼 (9,10)/(11,10)，核心 (10,11)；三人朝向各异（含斜向核心）
+            const wingUp = place(g, 'knight_apprentice', 9, 10, 1, 'down');
+            const wingDown = place(g, 'knight_apprentice', 11, 10, 1, 'left');
+            const core = place(g, 'knight', 10, 11, 1, 'up-left');
+            const members = [wingUp, wingDown, core];
+            // 每人阵型方向（right）正前方放一个敌人，验证“未移动即可按阵型方向攻击”
+            const eUp = place(g, 'civilian', 9, 13, 2, 'left');
+            const eCore = place(g, 'civilian', 10, 13, 2, 'left');
+            const eDown = place(g, 'civilian', 11, 13, 2, 'left');
+            for (const e of [eUp, eCore, eDown]) { e.health = 90; e.maxHealth = 90; }
+            snapshotAP(g);
+
+            assert(arrowValid(g, members), '回合开始三人朝向各异仍应被 isInReverseWedgeFormation 认可');
+            const regs = arrowRegistry(g);
+            assert(regs.length === 1 && regs[0].direction === 'right' && regs[0].memberIds.length === 3, '注册表应登记 1 个 right 3 人矢型：' + q(regs.map(f => [f.direction, f.memberIds.length])));
+            assert(members.every(p => near(g.movementManager.getActionPointCost(p), 1 / 3)), '回合开始朝向各异的合法矢型 AP 成本应各 1/3：' + q(members.map(p => g.movementManager.getActionPointCost(p))));
+
+            // 未移动时：攻击范围按阵型方向 right（不是自身朝向）
+            assert(g.knightApprenticeManager.getAttackRange(wingUp).some(t => t.row === 9 && t.col === 13), 'wingUp 朝 down 仍应按阵型方向 right 覆盖 (9,13)');
+            assert(g.knightApprenticeManager.getAttackRange(wingDown).some(t => t.row === 11 && t.col === 13), 'wingDown 朝 left 仍应按阵型方向 right 覆盖 (11,13)');
+            assert(g.knightManager.getAttackRange(core).some(t => t.row === 10 && t.col === 13), 'core 朝斜向 up-left 仍应按阵型方向 right 覆盖 (10,13)');
+            // 指示器方向按阵型方向
+            const origCone = g.knightManager.showConeIndicators;
+            let coneDir = null;
+            g.knightManager.showConeIndicators = (piece, direction) => { coneDir = direction; return 1; };
+            g.knightManager.showAttackIndicators(core);
+            g.knightManager.showConeIndicators = origCone;
+            assert(coneDir === 'right', '斜向 core 的指示器方向应为阵型方向 right，实际 ' + coneDir);
+            const origCone2 = g.knightApprenticeManager.showConeIndicators;
+            let coneDir2 = null;
+            g.knightApprenticeManager.showConeIndicators = (piece, direction) => { coneDir2 = direction; return 1; };
+            g.knightApprenticeManager.showAttackIndicators(wingUp);
+            g.knightApprenticeManager.showConeIndicators = origCone2;
+            assert(coneDir2 === 'right', 'wingUp 的指示器方向应为阵型方向 right，实际 ' + coneDir2);
+
+            // 首移沿阵型方向 right：三人均可作为成员移动（facing 不匹配不再是障碍），并触发按阵型方向的自动攻击
+            let r = await moveGroup(m, members);
+            assert(r.ok, '朝向各异的合法矢型整组右移首步应成功：' + q({ code: r.code, err: r.error }));
+            assert(q(firstDirs(g, members)) === q(['right', 'right', 'right']), '首移后 firstMoveDir 应均为 right：' + q(firstDirs(g, members)));
+            assert(q(allMember(g, members)) === q([true, true, true]), '首移后 allMovesAsMember 应均为 true：' + q(allMember(g, members)));
+            assert(arrowValid(g, members) && arrowRegistry(g).length === 1, '首移右后仍是合法矢型成员/登记');
+            assert(near(energy(g), 19), '整组首移 3×(1/3)=1 AP（20→19），实际 ' + energy(g));
+            // 首移后自动攻击按阵型方向命中：wingUp/wingDown 各 5；core 正面 5 + 两翼各 5
+            assert(eUp.health === 80 && eCore.health === 85 && eDown.health === 80, `首移自动攻击应按阵型方向命中：上=${eUp.health} 中=${eCore.health} 下=${eDown.health}（期望 80/85/80）`);
+            // 清掉已受击的靶子，避免挡住后续整组右移的落点
+            for (const e of [eUp, eCore, eDown]) { e.isDead = true; g.grid[e.row][e.col] = null; }
+
+            // 继续沿阵型方向 right 前进到基础上限 5；第 6 步获得额外 +1 并消耗
+            for (let i = 2; i <= 5; i++) {
+                r = await moveGroup(m, members);
+                assert(r.ok, `沿阵型方向第 ${i} 步应成功：` + q({ code: r.code, err: r.error }));
+                assert(movesOf(g, members).every(n => n === i), `第 ${i} 步后计步应各 ${i}：` + q(movesOf(g, members)));
+                assert(arrowValid(g, members), `第 ${i} 步后仍应为合法矢型成员`);
+            }
+            assert(q(movesOf(g, members)) === q([5, 5, 5]), '应到基础上限 5：' + q(movesOf(g, members)));
+            assert(q(bonusFlags(g, members)) === q([false, false, false]), '第 6 步前不应消耗额外次数');
+            r = await moveGroup(m, members);
+            assert(r.ok, '回合开始朝向各异的矢型：第 6 步应获额外 +1 成功：' + q({ code: r.code, err: r.error }));
+            assert(q(movesOf(g, members)) === q([6, 6, 6]), '第 6 步后计步应各 6：' + q(movesOf(g, members)));
+            assert(q(bonusFlags(g, members)) === q([true, true, true]), '第 6 步后应消耗额外次数：' + q(bonusFlags(g, members)));
+            r = await moveGroup(m, members);
+            assert(!r.ok && r.code === 'illegal_move', '第 7 步应被拒 illegal_move：' + q({ ok: r.ok, code: r.code }));
+            return '朝向 down/left/up-left 的 right 矢型：回合开始即合法/AP 1/3；攻击与指示器均按阵型方向 right（首移自动攻击 80/85/80）；5 步→第 6 步 +1→第 7 步拒';
+        } finally { m.dispose(); }
     });
 
     console.log('\n' + '─'.repeat(84));

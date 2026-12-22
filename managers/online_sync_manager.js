@@ -40,6 +40,10 @@ class OnlineSyncManager {
     _toIntent(op, data) {
         const d = data || {};
         switch (op) {
+            case 'setLoadout':
+            case 'loadout_select':
+                return (d.loadout || d.data) ? { type: 'setLoadout', loadout: d.loadout || d.data } : null;
+
             case 'move_piece':
                 if (d.fromRow == null || d.toRow == null) return null;
                 return { type: 'move', from: { row: d.fromRow, col: d.fromCol }, to: { row: d.toRow, col: d.toCol } };

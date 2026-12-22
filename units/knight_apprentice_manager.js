@@ -9,9 +9,10 @@ class KnightApprenticeManager extends UnitManager {
 
     /** 骑士学徒：必须成反向楔形阵才有攻击范围 */
     renderKnightIndicators(piece, append) {
-        if (!piece || !piece.direction) return 0;
+        if (!piece) return 0;
         const formationInfo = this.isInReverseWedgeFormation(piece);
         if (!formationInfo) return 0;
+        // 攻击/指示器方向一律按阵型方向，与成员自身朝向无关（2026-12-22 澄清）。
         return this.showConeIndicators(piece, formationInfo.direction, {
             maxRange: 3,
             includeSide: true,
@@ -193,16 +194,9 @@ class KnightApprenticeManager extends UnitManager {
                     const formationDirectionEn = this.normalizeDirection(oppositeDirection);
                     
                     const memberPieces = Array.from(new Set([...neighbors.map(n => n.piece), piece]));
-                    // 方向必须严格是 4 个主方向之一且都等于阵型方向；斜向朝向不算（斜移不等于主方向）。
-                    if (this.normalizeCardinalDirection(piece.direction) !== formationDirectionEn) {
-                        continue;
-                    }
-                    const allSameDirection = memberPieces.every(m =>
-                        this.normalizeCardinalDirection(m.direction) === formationDirectionEn);
-                    if (!allSameDirection) {
-                        continue;
-                    }
-
+                    // 2026-12-22 澄清：矢型阵是否生效只看几何（阵眼 + 3 名骑士/学徒），
+                    // 不再要求成员当前 facing 等于阵型方向（回合开始无论内部朝向如何、含斜向，均生效）。
+                    // 方向只由几何决定：阵眼缺失侧的对面 = 阵型主方向。
                     // 规则1（2026-12-22）：本回合第一次移动方向必须与矢型阵方向一致。
                     // 后退/左右平移/斜移的首次移动 → 本回合内不能成为该方向矢型阵的成员
                     // （之后即使重新面向/重组也不恢复；从未移动过的成员不受此限）。

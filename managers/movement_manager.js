@@ -517,6 +517,15 @@ class MovementManager {
             } else {
                 const targetPiece = this.game.grid[toRow][adjustedToCol];
                 targetCellOccupied = !isOutOfBounds && targetPiece !== null && !targetPiece?.isDead;
+                // 3.0 城墙/箭塔可站立：目标格是结构占位/或单位正站在结构上时，按入口规则判断
+                const fm = this.game.fortificationManager;
+                if (fm && !isOutOfBounds) {
+                    if (targetPiece && targetPiece.isStructure) {
+                        targetCellOccupied = !fm.canUnitMove(piece, fromRow, fromCol, toRow, adjustedToCol);
+                    } else if (fm.isUnitOnStructure(piece)) {
+                        targetCellOccupied = !fm.canUnitMove(piece, fromRow, fromCol, toRow, adjustedToCol);
+                    }
+                }
             }
             
             const isBlockedByShield = !isOutOfBounds && this.isBlockedByEnemyShield(toRow, adjustedToCol, piece, fromRow, fromCol);
@@ -588,7 +597,10 @@ class MovementManager {
             }
             
             const targetPiece = this.game.grid[toRow][adjustedToCol];
-            if (targetPiece === null || targetPiece?.isDead) {
+            const fmStruct = this.game.fortificationManager;
+            const targetAllowsStructureMove = !!(fmStruct && targetPiece && targetPiece.isStructure &&
+                fmStruct.canUnitMove(piece, fromRow, fromCol, toRow, adjustedToCol));
+            if (targetPiece === null || targetPiece?.isDead || targetAllowsStructureMove) {
                 const moveCost = this.getActionPointCost(piece);
                 const currentActionPoints = this.game.playerManager.getActionPoints(this.game.playerManager.currentPlayerId);
                 // 本回合是否已经为该单位付过移动点（付过后本回合后续移动免费）
@@ -648,6 +660,10 @@ class MovementManager {
                 
                 piece.row = toRow;
                 piece.col = adjustedToCol;
+                // 3.0 城墙/箭塔：进入/离开结构格时交换占位对象并记录单位站位
+                if (fmStruct && typeof fmStruct.onUnitMoved === 'function') {
+                    fmStruct.onUnitMoved(piece, fromRow, fromCol, toRow, adjustedToCol);
+                }
 
                 // 单格单位：occupiedCells 必须跟着走。
                 // 此前只有多格单位会更新 oc，单格单位移动后 oc 还停在原位，
@@ -844,6 +860,14 @@ class MovementManager {
             // 的床弩分支）处理，一次批量移动就会把象兵改成 9 格占位并覆盖周围单位。
             // 整组全有或全无 → 含象兵的多选移动整组拒绝；单步/转向仍走 movePiece → moveElephantWarrior。
             if (piece.type === 'elephant_warrior') {
+                cannotMoveUnits.push(piece);
+                continue;
+            }
+
+            // 3.0 城墙/箭塔：批量不走结构（站在结构上/目标是结构占位 → 整组拒绝，改用单步）
+            const fmBatch = this.game.fortificationManager;
+            if (fmBatch && typeof fmBatch.canBatchMove === 'function' &&
+                !fmBatch.canBatchMove(piece, piece.row, piece.col, piece.row + rowDiff, piece.col + colDiff)) {
                 cannotMoveUnits.push(piece);
                 continue;
             }
@@ -2252,6 +2276,11 @@ class MovementManager {
      */
     forceMovePiece(piece, fromRow, fromCol, toRow, toCol) {
         if (!piece || piece.health <= 0) {
+            return false;
+        }
+        // 3.0 城墙/箭塔：强制位移/传送不参与“站在结构上/落在结构格”的交换逻辑，直接拒绝
+        const fmForce = this.game.fortificationManager;
+        if (fmForce && typeof fmForce.blocksForcedMove === 'function' && fmForce.blocksForcedMove(piece, toRow, toCol)) {
             return false;
         }
         

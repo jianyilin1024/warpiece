@@ -132,7 +132,8 @@ function measure(weights, w = 50, h = 30, seeds = [1009, 2027, 3041, 4057, 5077,
         const dsum = TG.DEFAULT_WEIGHTS.water + TG.DEFAULT_WEIGHTS.plains + TG.DEFAULT_WEIGHTS.highlands + TG.DEFAULT_WEIGHTS.mountains;
         assert(dsum === 100, '默认四项权重合计应为 100，实际 ' + dsum);
         assert(TG.SIZE_LIMITS.defaultWidth === 50 && TG.SIZE_LIMITS.defaultHeight === 30, '默认尺寸应为 50×30');
-        assert(TG.SIZE_LIMITS.minWidth === 32 && TG.SIZE_LIMITS.maxWidth === 72 && TG.SIZE_LIMITS.minHeight === 20 && TG.SIZE_LIMITS.maxHeight === 48, '尺寸限制不对');
+            // 3.0 大更新：最小地图允许 10×10（最大/默认不变）
+            assert(TG.SIZE_LIMITS.minWidth === 10 && TG.SIZE_LIMITS.maxWidth === 72 && TG.SIZE_LIMITS.minHeight === 10 && TG.SIZE_LIMITS.maxHeight === 48, '尺寸限制不对');
         return `预设 ${names.length} 个（四项合计 100）；尺寸 ${TG.SIZE_LIMITS.minWidth}~${TG.SIZE_LIMITS.maxWidth} × ${TG.SIZE_LIMITS.minHeight}~${TG.SIZE_LIMITS.maxHeight}，默认 50×30`;
     });
 

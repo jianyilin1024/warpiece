@@ -37,6 +37,7 @@ function createRoomRuntime(room, deps, opts) {
         match = new AuthoritativeMatch({
             mapName: room.mapName,
             mode: room.mode,
+            enforceLoadout: room.mode !== 'standard',
             resumeState: runtimeOpts.resumeState || null
         });
     } catch (err) {

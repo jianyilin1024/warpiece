@@ -31,6 +31,8 @@
     <link rel="stylesheet" href="styles/debug.css">
     <link rel="stylesheet" href="styles/building.css">
     <link rel="stylesheet" href="styles/compact.css">
+    <link rel="stylesheet" href="styles/loadout.css">
+    <link rel="stylesheet" href="styles/fortifications.css">
     <script src="utils/ui_theme.js"></script>
 </head>
 <body data-account-bar="off">
@@ -281,8 +283,10 @@
     <script src="utils/dead_unit_board.js"></script>
     
     <!-- 单位基类 -->
-    <script src="units/units.js"></script>
-    <script src="units/unit_manager_base.js"></script>
+<script src="units/units.js"></script>
+<script src="units/unit_manager_base.js"></script>
+<!-- 12 卡槽选卡系统：目录/校验/默认与 AI 选卡（纯数据，server 沙箱同样加载） -->
+<script src="deployment_loadout.js"></script>
     
     <!-- 卡牌系统 -->
     <script src="cards/card_classes.js"></script>
@@ -360,8 +364,9 @@
     <script src="managers/battle_manager.js"></script>
     <script src="managers/attack_manager.js"></script>
     <script src="managers/movement_manager.js"></script>
-    <script src="managers/structure_manager.js"></script>
-    <script src="managers/building_manager.js"></script>
+<script src="managers/structure_manager.js"></script>
+<script src="managers/fortification_manager.js"></script>
+<script src="managers/building_manager.js"></script>
     <script src="managers/action_manager.js"></script>
     <script src="managers/fog_of_war_manager.js"></script>
     <script src="managers/resource_loader.js"></script>
@@ -392,7 +397,8 @@
     <script src="managers/manager_config.js"></script>
     
     <!-- 游戏主逻辑 -->
-    <script src="game.js"></script>
+<script src="game.js"></script>
+<script src="ui/loadout_selection.js"></script>
     <!-- BUG 速记（右下角 🐞 / Ctrl+Shift+B），记录存服务端 /api/bugs -->
     <script src="ui/bug_notebook.js"></script>
     <script>

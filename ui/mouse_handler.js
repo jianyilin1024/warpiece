@@ -134,6 +134,9 @@ class MouseHandler {
             return;
         }
 
+        // 3.0 城墙/箭塔/军旗占位对象不是可选中单位：按空格处理（不进入选中/敌方查看）
+        if (piece && piece.isStructure) piece = null;
+
         // 如果点击的是己方单位，选中它
         if (piece && piece.player === this.game.playerManager.currentPlayerId) {
             this.game.selectionManager.selectPiece(row, col, piece.id);

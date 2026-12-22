@@ -62,6 +62,14 @@ class CardManager {
             'transcendent_awakening': 2
         };
         
+        // ── 选卡系统（2026-12-22）：玩家各自的抽卡池 ─────────────────────────
+        // legacy（无 loadout）时仍走共享 cardPool + refill 的旧逻辑；
+        // 有 loadout 时每个玩家有独立池：只含所选卡牌、按 baseCardPoolConfig 数量配置、不重复补充。
+        this.playerCardPools = { 1: null, 2: null };
+        this._loadoutSigs = { 1: null, 2: null };
+        this._initialHands = { 1: [], 2: [] };
+        this._playerTouched = { 1: false, 2: false };
+
         this.cardPool = this.createCardPool();
         
         this.drawInitialCards();
@@ -169,6 +177,7 @@ class CardManager {
             return;
         }
         this.removeCardFromHand(player, card.id, index);
+        this._playerTouched[player] = true;
         this.updateCardsDisplay();
         
         const cardName = card.name;
@@ -300,6 +309,7 @@ class CardManager {
         const cost = this.getScaledCardCost(entry.card);
         if (cost > 0) this.game.playerManager.consumeActionPoints(cp, cost);
         this._removeResolvedEntry(entry);
+        this._playerTouched[cp] = true;
         this._clearCardSelectionState();
         if (this.game.updateGameInfo) this.game.updateGameInfo();
         if (typeof this.updateCardsDisplay === 'function') this.updateCardsDisplay();
@@ -664,23 +674,205 @@ class CardManager {
         return false;
     }
     
+    /* ───────────────────────── 选卡系统：按玩家 loadout 建池 / 重抽 ───────────────────────── */
+
+    /** 选卡模块（浏览器全局 / headless 全局 / node require 三种环境都兼容） */
+    _loadoutApi() {
+        // headless / 服务端沙箱的 window 是 stub 对象（不是 globalThis），模块挂在 window 上，
+        // 所以必须优先读 window.DeploymentLoadout，再退回裸全局（真实浏览器两者等价）。
+        try {
+            if (typeof window !== 'undefined' && window.DeploymentLoadout) return window.DeploymentLoadout;
+        } catch (_) { /* ignore */ }
+        try {
+            if (typeof DeploymentLoadout !== 'undefined' && DeploymentLoadout) return DeploymentLoadout;
+        } catch (_) { /* ignore */ }
+        return null;
+    }
+
+    /** 该玩家本局是否使用了显式 12 槽选卡（legacy 无 loadout → false） */
+    _hasPlayerLoadout(playerId) {
+        try {
+            const dl = this._loadoutApi();
+            if (!dl || !this.game) return false;
+            const l = dl.getLoadout(this.game, playerId);
+            return !!(l && l.legacy === false);
+        } catch (_) { return false; }
+    }
+
+    /** 按玩家 loadout.cards 生成一份全新卡池（未扣除已抽走的牌）；legacy 时返回基础全量池。 */
+    createCardPoolForPlayer(playerId) {
+        const pid = Number(playerId) === 2 ? 2 : 1;
+        let selected = null;
+        try {
+            const dl = this._loadoutApi();
+            if (dl && this.game) {
+                const l = dl.getLoadout(this.game, pid);
+                if (l && !l.legacy) selected = Array.isArray(l.cards) ? l.cards : [];
+            }
+        } catch (_) { selected = null; }
+        if (!selected) selected = Object.keys(this.baseCardPoolConfig);
+        const pool = [];
+        for (const cardId of selected) {
+            // 只认已知卡牌；数量沿用 baseCardPoolConfig（例如 quick_action 3 张）
+            const count = Number(this.baseCardPoolConfig[cardId]) || 0;
+            for (let i = 0; i < count; i++) pool.push(cardId);
+        }
+        return pool;
+    }
+
+    /**
+     * 玩家当前可抽的卡池（剩余牌）。
+     * - 有 loadout：返回该玩家独立池（只含所选卡；cards 为空则空池；抽完不补充）；
+     * - legacy：返回共享 cardPool（旧逻辑，可 refill）。
+     */
+    getCardPoolForPlayer(playerId) {
+        const pid = Number(playerId) === 2 ? 2 : 1;
+        if (!this._hasPlayerLoadout(pid)) return this.cardPool;
+        if (!Array.isArray(this.playerCardPools[pid])) {
+            this.playerCardPools[pid] = this.createCardPoolForPlayer(pid);
+        }
+        return this.playerCardPools[pid];
+    }
+
+    /**
+     * 选卡确认 / 权威端收到 setLoadout 后调用：按当前 game.deploymentConfig.loadouts[playerId]
+     * 重建该玩家卡池并重抽初始手牌（幂等、可重复调用）。
+     *
+     * 重抽条件：该玩家尚未抽卡/出牌/弃牌，且手牌为空或仍等于初始手牌（没被动过）。
+     * 若已动过手牌（读档/快照/已出牌）：保留手牌，只重建「剩余池 = 所选卡池 − 手牌」。
+     * 未设置 loadout（legacy）→ 清掉该玩家独立池，返回 false。
+     * @returns {boolean} 是否实际应用了新的选卡池/手牌。
+     */
+    applyPlayerLoadout(playerId) {
+        const pid = Number(playerId) === 2 ? 2 : 1;
+        let loadout = null;
+        try {
+            const dl = this._loadoutApi();
+            if (dl && this.game) loadout = dl.getLoadout(this.game, pid);
+        } catch (_) { loadout = null; }
+        if (!loadout || loadout.legacy) {
+            this.playerCardPools[pid] = null;
+            this._loadoutSigs[pid] = null;
+            return false;
+        }
+        const sig = (loadout.cards || []).join(',');
+        // 幂等：同一套选卡且池已建好 → 不重复重抽
+        if (this._loadoutSigs[pid] === sig && Array.isArray(this.playerCardPools[pid])) return false;
+
+        const hand = Array.isArray(this.playerCards[pid]) ? this.playerCards[pid].slice() : [];
+        const init = this._initialHands[pid] || [];
+        const handIsInitial = hand.length === init.length && hand.every((id, i) => id === init[i]);
+        const canRedraw = !this._playerTouched[pid] && (hand.length === 0 || handIsInitial);
+
+        const fresh = this.createCardPoolForPlayer(pid);
+        this._loadoutSigs[pid] = sig;
+        if (canRedraw) {
+            // 独立池：每个玩家各抽各的，最多 3 张；池里不够就抽到空为止（不 refill）
+            const newHand = [];
+            for (let i = 0; i < 3 && fresh.length > 0; i++) {
+                const idx = Math.floor(Math.random() * fresh.length);
+                newHand.push(fresh.splice(idx, 1)[0]);
+            }
+            this.playerCardPools[pid] = fresh;
+            this.playerCards[pid] = newHand;
+            this._initialHands[pid] = newHand.slice();
+            this._playerTouched[pid] = false;
+        } else {
+            // 保留现有手牌，剩余池去掉手牌里的同名牌
+            for (const cardId of hand) {
+                const i = fresh.indexOf(cardId);
+                if (i >= 0) fresh.splice(i, 1);
+            }
+            this.playerCardPools[pid] = fresh;
+            if (!init.length) this._initialHands[pid] = hand.slice();
+        }
+        try { this.updateCardsDisplay(); } catch (_) { /* 无 DOM 环境 */ }
+        return true;
+    }
+
+    /** 对双方依次应用当前 loadout（选卡确认后 / 新开局初始化时调用）；返回是否有变化。 */
+    applyAllPlayerLoadouts() {
+        let changed = false;
+        for (const pid of [1, 2]) {
+            try { if (this.applyPlayerLoadout(pid)) changed = true; } catch (e) { console.warn('[Cards] 应用玩家选卡池失败:', e && e.message); }
+        }
+        return changed;
+    }
+
+    /** 读档/权威快照 setCardsData 后：按快照里的 loadout + 手牌重建各玩家剩余池（不重抽）。 */
+    _rebuildLoadoutPoolsAfterRestore() {
+        for (const pid of [1, 2]) {
+            const hand = Array.isArray(this.playerCards[pid]) ? this.playerCards[pid].slice() : [];
+            this._initialHands[pid] = hand.slice();
+            // 快照/读档恢复的手牌是权威状态：视为已动过，applyPlayerLoadout 不会重抽它
+            this._playerTouched[pid] = true;
+            if (!this._hasPlayerLoadout(pid)) {
+                this.playerCardPools[pid] = null;
+                this._loadoutSigs[pid] = null;
+                continue;
+            }
+            let loadout = null;
+            try { const dl = this._loadoutApi(); loadout = dl ? dl.getLoadout(this.game, pid) : null; } catch (_) { loadout = null; }
+            this._loadoutSigs[pid] = loadout ? (loadout.cards || []).join(',') : null;
+            const pool = this.createCardPoolForPlayer(pid);
+            for (const cardId of hand) {
+                const i = pool.indexOf(cardId);
+                if (i >= 0) pool.splice(i, 1);
+            }
+            this.playerCardPools[pid] = pool;
+        }
+    }
+
+    /** 读档/快照后部署配置可能晚于 setCardsData 才被恢复：延迟检查一次，必要时重建剩余池。 */
+    _scheduleLoadoutPoolResync() {
+        if (this._loadoutResyncTimer) return;
+        this._loadoutResyncTimer = setTimeout(() => {
+            this._loadoutResyncTimer = null;
+            try {
+                const dl = this._loadoutApi();
+                if (!dl || !this.game) return;
+                let need = false;
+                for (const pid of [1, 2]) {
+                    const l = dl.getLoadout(this.game, pid);
+                    const sig = l && !l.legacy ? (l.cards || []).join(',') : null;
+                    if (this._loadoutSigs[pid] !== sig) { need = true; break; }
+                }
+                if (need) this._rebuildLoadoutPoolsAfterRestore();
+            } catch (e) { console.warn('[Cards] 延迟重建选卡池失败:', e && e.message); }
+        }, 0);
+    }
+
     drawInitialCards() {
         for (let player of [1, 2]) {
+            const usePlayerPool = this._hasPlayerLoadout(player);
             for (let i = 0; i < 3; i++) {
-                this.refillCardPoolIfNeeded();
-                
-                if (this.cardPool.length === 0) {
-                    console.warn('共享卡池已空，无法抽取初始卡牌');
-                    continue;
+                let drawnCardId = null;
+                if (usePlayerPool) {
+                    // 选卡模式：独立池、不 refill；选卡种类不足 3 张时按可抽数抽
+                    if (!Array.isArray(this.playerCardPools[player])) {
+                        this.playerCardPools[player] = this.createCardPoolForPlayer(player);
+                    }
+                    const pool = this.playerCardPools[player];
+                    if (!pool || pool.length === 0) {
+                        console.warn('玩家选卡池已空，无法继续抽取初始卡牌');
+                        break;
+                    }
+                    const randomIndex = Math.floor(Math.random() * pool.length);
+                    drawnCardId = pool.splice(randomIndex, 1)[0];
+                } else {
+                    this.refillCardPoolIfNeeded();
+                    if (this.cardPool.length === 0) {
+                        console.warn('共享卡池已空，无法抽取初始卡牌');
+                        continue;
+                    }
+                    const randomIndex = Math.floor(Math.random() * this.cardPool.length);
+                    drawnCardId = this.cardPool[randomIndex];
+                    this.cardPool.splice(randomIndex, 1);
                 }
-                
-                const randomIndex = Math.floor(Math.random() * this.cardPool.length);
-                const drawnCardId = this.cardPool[randomIndex];
-                
-                this.cardPool.splice(randomIndex, 1);
-                
                 this.playerCards[player].push(drawnCardId);
             }
+            this._initialHands[player] = this.playerCards[player].slice();
+            this._playerTouched[player] = false;
         }
     }
     
@@ -726,21 +918,31 @@ class CardManager {
             return false;
         }
         
-        this.refillCardPoolIfNeeded();
-        
-        if (this.cardPool.length === 0) {
-            alert('卡池已空，无法抽牌！');
-            return false;
+        let drawnCardId = null;
+        if (this._hasPlayerLoadout(currentPlayer)) {
+            // 选卡模式：只从该玩家自己的池（仅所选卡）抽；抽完不补充
+            const pool = this.getCardPoolForPlayer(currentPlayer);
+            if (!pool || pool.length === 0) {
+                alert('你选择的卡牌已经抽完了，无法继续抽牌！');
+                return false;
+            }
+            const randomIndex = Math.floor(Math.random() * pool.length);
+            drawnCardId = pool.splice(randomIndex, 1)[0];
+        } else {
+            this.refillCardPoolIfNeeded();
+            if (this.cardPool.length === 0) {
+                alert('卡池已空，无法抽牌！');
+                return false;
+            }
+            const randomIndex = Math.floor(Math.random() * this.cardPool.length);
+            drawnCardId = this.cardPool[randomIndex];
+            this.cardPool.splice(randomIndex, 1);
         }
-        
-        const randomIndex = Math.floor(Math.random() * this.cardPool.length);
-        const drawnCardId = this.cardPool[randomIndex];
-        
-        this.cardPool.splice(randomIndex, 1);
         
         this.playerCards[currentPlayer].push(drawnCardId);
         
         this.hasDrawnCard = true;
+        this._playerTouched[currentPlayer] = true;
         
         this.updateCardsDisplay();
         
@@ -847,6 +1049,9 @@ class CardManager {
         };
         
         this.cardPool = Array.isArray(cardPoolData) ? cardPoolData : this.createCardPool();
+        // 读档/权威快照：按快照里的 loadout 重建各玩家剩余抽卡池（不重抽已恢复的手牌）
+        try { this._rebuildLoadoutPoolsAfterRestore(); } catch (e) { console.warn('[Cards] 重建选卡池失败:', e && e.message); }
+        try { this._scheduleLoadoutPoolResync(); } catch (_) { /* ignore */ }
         
         console.log('setCardsData: playerCards =', this.playerCards);
         console.log('setCardsData: cardPool =', this.cardPool);

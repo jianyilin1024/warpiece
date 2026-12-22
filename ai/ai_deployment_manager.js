@@ -75,6 +75,8 @@ class AIDeploymentManager {
         // 支持 AI vs AI：从 preparationPhasePlayer 获取当前玩家
         const playerId = this.game.preparationPhasePlayer || 2;
         this.playerId = playerId;
+        // 选卡系统：AI 也只能部署自己 loadout 里的单位（legacy 无 loadout → 全量）
+        this._initLoadoutFilter(playerId);
         const gold = this.game.playerManager.getGold(playerId);
         // // (console.log removed)
 
@@ -82,10 +84,92 @@ class AIDeploymentManager {
         this.fmPlaced = [];
 
         this._executeFormationPlan(gold, playerId);
+        // 3.0 大更新：AI 也会放置军旗与已选建筑（免费军旗必放；建筑按 loadout）
+        try { this._placeFortifications(playerId); } catch (_) { /* 建筑放置失败不阻断 AI 布阵 */ }
 
         const unitCount = this.game.unitRegistry ? this.game.unitRegistry.getByPlayer(playerId).length : this.game.pieces.filter(p => p.player === playerId && !p.isDead).length;
         // // (console.log removed)
         this.autoSkipPreparation(playerId);
+    }
+
+    /* ─── 选卡系统：只从 AI 的 loadout 里选兵布阵 ─── */
+
+    _loadoutApi() {
+        try { if (typeof window !== 'undefined' && window.DeploymentLoadout) return window.DeploymentLoadout; } catch (_) { /* ignore */ }
+        try { if (typeof DeploymentLoadout !== 'undefined' && DeploymentLoadout) return DeploymentLoadout; } catch (_) { /* ignore */ }
+        return null;
+    }
+
+    _initLoadoutFilter(playerId) {
+        const all = new Set((this.buildingManager.deploymentUnits || []).map(u => u.id));
+        let loadout = null;
+        const dl = this._loadoutApi();
+        try { if (dl) loadout = dl.getLoadout(this.game, playerId); } catch (_) { loadout = null; }
+        if (loadout && !loadout.legacy && Array.isArray(loadout.units)) {
+            this.allowedUnits = new Set(loadout.units.filter(id => all.has(id)));
+            this.allowedBuildings = new Set(Array.isArray(loadout.buildings) ? loadout.buildings : []);
+            this.loadoutApplied = true;
+        } else {
+            this.allowedUnits = all;
+            this.allowedBuildings = new Set(['campfire', 'wall', 'arrow_tower']);
+            this.loadoutApplied = false;
+        }
+    }
+
+    /**
+     * 3.0：AI 的开局建筑。军旗免费必放（退到己方后方找 3 格空位）；已选建筑在后方/前沿各尝试放 1 个。
+     * 不改变既有 AI 部队/阵型逻辑；金币不足或没有位置时静默跳过。
+     */
+    _placeFortifications(playerId) {
+        const fm = this.game.fortificationManager;
+        const bm = this.game.buildingManager;
+        if (!fm || typeof fm.placeDeploymentBuilding !== 'function') return;
+        const zone = this.deploymentZone || this._buildZone();
+        const midCol = Math.floor(this.game.gridSizeX / 2);
+        const rowMid = this.game.gridSizeY / 2;
+        const anchors = (zone || []).slice().sort((a, b) => {
+            const ca = playerId === 1 ? a.col : -a.col;
+            const cb = playerId === 1 ? b.col : -b.col;
+            if (ca !== cb) return ca - cb;
+            return Math.abs(a.row - rowMid) - Math.abs(b.row - rowMid);
+        });
+        const tryPlace = (id, dirs, limit) => {
+            let placed = 0;
+            for (const dir of dirs) {
+                for (const cell of anchors) {
+                    const r = Number(cell.row), c = Number(cell.col);
+                    if (r == null || c == null) continue;
+                    const res = fm.placeDeploymentBuilding(id, r, c, playerId, dir);
+                    if (res && res.ok) { placed++; break; }
+                }
+                if (placed >= limit) break;
+            }
+            return placed;
+        };
+        // 军旗：优先横向/纵向，退到己方后方；若已存在（外部已放）则跳过
+        if (!fm.getBanner(playerId)) tryPlace('banner', ['horizontal', 'vertical'], 1);
+        const allowed = this.allowedBuildings instanceof Set ? this.allowedBuildings : new Set(['campfire', 'wall', 'arrow_tower']);
+        if (allowed.has('campfire')) tryPlace('campfire', ['right'], 1);
+        if (allowed.has('wall')) tryPlace('wall', playerId === 1 ? ['right', 'down'] : ['left', 'down'], 1);
+        if (allowed.has('arrow_tower')) tryPlace('arrow_tower', ['right'], 1);
+    }
+
+    _ensureLoadoutFilter() {
+        if (this.allowedUnits) return;
+        this._initLoadoutFilter(this.playerId || this.game.preparationPhasePlayer || 2);
+    }
+
+    _isUnitAllowed(unitId) {
+        this._ensureLoadoutFilter();
+        return this.allowedUnits.has(unitId);
+    }
+
+    _isFormationAllowed(fmDef) {
+        if (!fmDef || !Array.isArray(fmDef.units)) return false;
+        for (const u of fmDef.units) {
+            if (!this._isUnitAllowed(u)) return false;
+        }
+        return true;
     }
 
     autoSkipPreparation(playerId) {
@@ -101,10 +185,14 @@ class AIDeploymentManager {
     _buildZone() {
         const midCol = Math.floor(this.game.gridSizeX / 2);
         const cells = [];
+        // AI 对战（P1 也由 AI 操作）时按当前 AI 玩家选半场：P1 左半场、P2 右半场
+        const player = this.playerId || this.game.preparationPhasePlayer || 2;
+        const cStart = player === 1 ? 0 : midCol;
+        const cEnd = player === 1 ? midCol : this.game.gridSizeX;
 
-        // P2：右半场
+        // P2：右半场；P1：左半场
         for (let r = 0; r < this.game.gridSizeY; r++) {
-            for (let c = midCol; c < this.game.gridSizeX; c++) {
+            for (let c = cStart; c < cEnd; c++) {
                 const cd = this.gridManager.getCellData(r, c);
                 if (cd && cd.terrainType !== 'water' && cd.terrainType !== 'mountain') {
                     cells.push({ row: r, col: c, data: cd, key: `${r},${c}` });
@@ -115,10 +203,13 @@ class AIDeploymentManager {
     }
 
     _getLine(col) {
+        // P1 在左半场（后方在左、前锋在中线），P2 在右半场：用“距己方后方的深度”统一前线/中段/后排
+        const player = this.playerId || this.game.preparationPhasePlayer || 2;
+        const depthCol = player === 1 ? (this.game.gridSizeX - 1 - col) : col;
         const b = Math.floor(this.game.gridSizeX * 0.72);
         const f = Math.floor(this.game.gridSizeX * 0.58);
-        if (col >= b) return 'back';
-        if (col >= f) return 'mid';
+        if (depthCol >= b) return 'back';
+        if (depthCol >= f) return 'mid';
         return 'front';
     }
 
@@ -146,6 +237,7 @@ class AIDeploymentManager {
     /* ─── 阵型级布阵引擎 ─── */
 
     _executeFormationPlan(gold, playerId) {
+        this._ensureLoadoutFilter();
         let remaining = gold;
         const MAX_UNITS = 35;
 
@@ -162,10 +254,10 @@ class AIDeploymentManager {
 
         /* 阶段0：必须单兵（象兵/床弩无法组成阵型）—— 从预算中扣减实际花费，
            否则 remaining 失真 → 后续阵型计划按虚假预算放置全部失败 */
-        if (remaining >= 100 && totalDeployed() < MAX_UNITS) {
+        if (remaining >= 100 && totalDeployed() < MAX_UNITS && this._isUnitAllowed('elephant_warrior')) {
             remaining -= this._placeSingles('elephant_warrior', remaining >= 200 ? 2 : 1, 'front');
         }
-        if (remaining >= 32 && totalDeployed() < MAX_UNITS) {
+        if (remaining >= 32 && totalDeployed() < MAX_UNITS && this._isUnitAllowed('ballista')) {
             remaining -= this._placeSingles('ballista', 2, 'back');
         }
 
@@ -196,6 +288,8 @@ class AIDeploymentManager {
             if (totalDeployed() >= MAX_UNITS) break;
             const fmDef = AI_FORMATIONS[item.fm];
             if (!fmDef) continue;
+            // 选卡：阵型里有任何一个未选中的单位就整组跳过（不偷放没有的兵）
+            if (!this._isFormationAllowed(fmDef)) continue;
 
             let affordable = Math.min(item.count, Math.floor(remaining / fmDef.cost));
             if (affordable === 0) continue;
@@ -233,7 +327,7 @@ class AIDeploymentManager {
         let iterations = 0;
         while (remaining >= 6 && totalDeployed() < MAX_UNITS && iterations < 40) {
             iterations++;
-            const affordable = fillerPool.filter(u => u.cost <= remaining);
+            const affordable = fillerPool.filter(u => u.cost <= remaining && this._isUnitAllowed(u.id));
             if (affordable.length === 0) break;
             const totalW = affordable.reduce((s, u) => s + u.weight, 0);
             let r = Math.random() * totalW;
@@ -250,14 +344,29 @@ class AIDeploymentManager {
         /* 补骑士学徒 */
         const knights = this._countDeployedOfType('knight');
         const kapps = this._countDeployedOfType('knight_apprentice');
-        if (knights > 0 && kapps < knights * 2 && remaining >= 8) {
+        if (knights > 0 && kapps < knights * 2 && remaining >= 8 && this._isUnitAllowed('knight_apprentice')) {
             this._placeSingles('knight_apprentice', knights * 2 - kapps, 'mid');
+        }
+
+        /* 兜底：选卡里没有任何「阵型核心/填充池」单位时（例如只选了骑士/治疗师/象兵），
+           至少把可用且买得起的单位以单兵放上去，避免 AI 空手进战斗。 */
+        if (totalDeployed() === 0) {
+            const allowedDefs = (this.buildingManager.deploymentUnits || [])
+                .filter(d => this._isUnitAllowed(d.id))
+                .sort((a, b) => (a.basePrice || 0) - (b.basePrice || 0));
+            for (const def of allowedDefs) {
+                if (totalDeployed() >= MAX_UNITS) break;
+                if ((def.basePrice || 0) > remaining) continue;
+                const line = ['archer', 'crossbowman', 'ballista', 'healer'].indexOf(def.id) !== -1 ? 'back' : 'front';
+                if (this._placeSingle(def.id, line)) remaining -= (def.basePrice || 0);
+            }
         }
 
         // // (console.log removed)
     }
 
     _tryPlaceFormation(fmDef) {
+        if (!this._isFormationAllowed(fmDef)) return false;
         const variants = fmDef.variantCount || 2;
         const anchors = [];
 
@@ -351,6 +460,8 @@ class AIDeploymentManager {
     }
 
     _placeSingle(unitId, targetLine) {
+        // 选卡限制：未在 AI loadout 中的单位一律不部署
+        if (!this._isUnitAllowed(unitId)) return false;
         const candidates = [];
         for (const cell of this.deploymentZone) {
             if (this.game.grid[cell.row][cell.col] !== null) continue;
@@ -404,6 +515,7 @@ class AIDeploymentManager {
 
     _executePlace(unitId, row, col) {
         const playerId = this.playerId;
+        if (!this._isUnitAllowed(unitId)) return false;
         this.game.preparationPhasePlayer = playerId;
         this.game.playerManager.currentPlayerId = playerId;
 

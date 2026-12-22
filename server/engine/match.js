@@ -85,6 +85,10 @@ class AuthoritativeMatch {
         this.createdAt = Date.now();
         this.seq = 0;
         this._busy = false;
+        // 3.0 大更新：正式在线房间强制先提交私有 12 卡槽 loadout（测试/旧调用方默认不强制，保持兼容）
+        this.enforceLoadout = !!opts.enforceLoadout;
+        // 一旦任意一方提交过 loadout，本房间进入“秘密选卡模式”：双方都必须先提交并只能放已选单位
+        this.loadoutMode = false;
 
         const { sandbox, errors } = createSandbox();
         this.sandbox = sandbox;
@@ -389,7 +393,9 @@ class AuthoritativeMatch {
                 : [{ row: piece.row, col: piece.col }];
             return cells.some(visibleAt);
         });
-        save.fogOfWar = fog.toSaveData(grid);
+        save.fogOfWar = (typeof fog.toSaveDataForPlayer === 'function')
+            ? fog.toSaveDataForPlayer(pid, grid)
+            : fog.toSaveData(grid);
         // 让客户端知道这份视图是否应显示迷雾（globalView 的 all-visible 网格仍是“已全亮”）
 
         // 防作弊：对手手牌/临时卡是隐藏信息，不下发；公共卡池保留
@@ -397,6 +403,13 @@ class AuthoritativeMatch {
         if (save.cards && typeof save.cards === 'object') save.cards[other] = [];
         if (save.cardStates && save.cardStates.temporaryCards && typeof save.cardStates.temporaryCards === 'object') {
             save.cardStates.temporaryCards[other] = [];
+        }
+        // 3.0 秘密选卡：对手的 12 卡槽 loadout 不下发（只保留自己的；旧存档无 loadouts 则无需处理）
+        if (save.deploymentConfig && save.deploymentConfig.loadouts && typeof save.deploymentConfig.loadouts === 'object') {
+            // 必须深拷贝：createSaveData 的 deploymentConfig 是浅拷贝，loadouts 与 game.deploymentConfig 共用引用；
+            // 直接 delete 会把服务端真实 loadout 也删掉（下一位玩家的快照就空了）。
+            save.deploymentConfig = { ...save.deploymentConfig, loadouts: JSON.parse(JSON.stringify(save.deploymentConfig.loadouts)) };
+            if (save.deploymentConfig.loadouts[other]) delete save.deploymentConfig.loadouts[other];
         }
         // 阵型对象状态也只下发自己的（避免通过阵型成员 id 推断敌方位置）
         if (save.formationStates && Array.isArray(save.formationStates.entries)) {
@@ -497,7 +510,9 @@ class AuthoritativeMatch {
             case 'attack': return this._doAttack(pid, intent);
             case 'surrender': return this._doSurrender(pid);
             case 'endTurn': return this._doEndTurn(pid);
-            case 'prepPlace': return this._doPrepPlace(pid, intent);
+        case 'prepPlace': return this._doPrepPlace(pid, intent);
+        case 'prepPlaceBuilding': return this._doPrepPlaceBuilding(pid, intent);
+        case 'setLoadout': return this._doSetLoadout(pid, intent);
             case 'prepReady': return this._doPrepReady(pid);
             case 'prepSkip': return this._doPrepSkip(pid);
             case 'ballistaWind': return this._doBallistaWind(pid, intent);
@@ -521,13 +536,13 @@ class AuthoritativeMatch {
         if (this.isPreparationPhase) {
             if (this.game.simultaneousPreparation) {
                 // 在线排兵布阵：双方同时放置；各自点准备，双方都准备后开战
-                if (intent.type === 'prepPlace' || intent.type === 'deletePiece' ||
+                if (intent.type === 'setLoadout' || intent.type === 'prepPlace' || intent.type === 'prepPlaceBuilding' || intent.type === 'deletePiece' ||
                     intent.type === 'prepReady' || intent.type === 'prepSkip') {
                     return { ok: true };
                 }
                 return { ok: false, code: 'bad_phase', error: '布阵阶段只能布阵、删除或准备' };
             }
-            if (intent.type === 'prepPlace' || intent.type === 'prepSkip' || intent.type === 'deletePiece') {
+            if (intent.type === 'setLoadout' || intent.type === 'prepPlace' || intent.type === 'prepPlaceBuilding' || intent.type === 'prepSkip' || intent.type === 'deletePiece') {
                 if (this.preparationPhasePlayer !== pid) {
                     return { ok: false, code: 'not_your_prep', error: '现在不是你的布阵阶段' };
                 }
@@ -926,6 +941,98 @@ class AuthoritativeMatch {
 
     /* ───────────────────────── 布阵 ───────────────────────── */
 
+    _loadoutApi() {
+        try { return globalValue(this.sandbox, 'DeploymentLoadout') || null; } catch (_) { return null; }
+    }
+
+    _loadoutFor(pid) {
+        const cfg = this.game && this.game.deploymentConfig;
+        const lo = cfg && cfg.loadouts && cfg.loadouts[Number(pid)];
+        return lo && typeof lo === 'object' ? lo : null;
+    }
+
+    /**
+     * 3.0 秘密选卡：在线准备阶段提交本方 12 卡槽 loadout。
+     * - 只保存在服务端 game.deploymentConfig.loadouts[pid]；不广播事件（对手不可见）；
+     * - snapshotFor(other) 会剥离对方 loadout；
+     * - 提交后按新卡池重抽该玩家初始手牌（CardManager.applyPlayerLoadout）；
+     * - 已开始布阵/已准备后不可更换（防“看到对手出兵再改选”）。
+     */
+    _doSetLoadout(pid, intent) {
+        if (this.mode !== 'deployment') return { code: 'bad_mode', error: '只有排兵布阵模式需要选卡' };
+        if (!this.game.isPreparationPhase) return { code: 'bad_phase', error: '已经进入战斗阶段' };
+        if (pid === 1 ? this.game.player1PreparationComplete : this.game.player2PreparationComplete) {
+            return { code: 'already_ready', error: '已准备完成，不能更换选卡' };
+        }
+        const bm = this.game.buildingManager;
+        let placedByMe = !!(bm && Array.isArray(bm.placementHistory) &&
+            bm.placementHistory.some(h => h && Number(h.player) === pid));
+        try {
+            const ur = this.game.unitRegistry;
+            if (ur && typeof ur.getByPlayer === 'function') {
+                placedByMe = placedByMe || ur.getByPlayer(pid).some(u => u && !u.isDead && !u.isStructure);
+            }
+        } catch (_) { /* ignore */ }
+        let placedFort = false;
+        try {
+            const fm = this.game.fortificationManager;
+            if (fm && typeof fm.getStructuresByPlayer === 'function') {
+                placedFort = (fm.getStructuresByPlayer(pid) || []).length > 0;
+            }
+        } catch (_) { /* manager 未加载 */ }
+        if (placedByMe || placedFort) return { code: 'already_placed', error: '已开始布阵，不能更换选卡' };
+
+        const raw = intent && (intent.loadout || intent.data || null);
+        if (!raw || typeof raw !== 'object') return { code: 'bad_loadout', error: '选卡数据格式错误' };
+        const DL = this._loadoutApi();
+        let normalized = null;
+        if (DL && typeof DL.normalizeLoadout === 'function') {
+            try { normalized = DL.normalizeLoadout(raw); } catch (_) { normalized = null; }
+        }
+        if (!normalized || !Array.isArray(normalized.units) || !Array.isArray(normalized.cards) || !Array.isArray(normalized.buildings)) {
+            return { code: 'bad_loadout', error: '选卡数据缺失或结构错误' };
+        }
+        // 去重 + 只保留目录内类型 + 恰好 12 槽
+        const uniq = a => Array.from(new Set(a.map(x => String(x || '')).filter(Boolean)));
+        normalized = { units: uniq(normalized.units), cards: uniq(normalized.cards), buildings: uniq(normalized.buildings) };
+        const catalog = {
+            units: DL && DL.units ? new Set(DL.units.map(x => String(x.id || x))) : null,
+            cards: DL && DL.cards ? new Set(DL.cards.map(x => String(x.id || x))) : null,
+            buildings: DL && DL.buildings ? new Set(DL.buildings.map(x => String(x.id || x))) : null
+        };
+        for (const k of ['units', 'cards', 'buildings']) {
+            if (catalog[k] && normalized[k].some(id => !catalog[k].has(id))) {
+                return { code: 'bad_loadout', error: `选卡含未知类型: ${k}` };
+            }
+        }
+        const total = normalized.units.length + normalized.cards.length + normalized.buildings.length;
+        if (total !== 12) return { code: 'bad_loadout', error: `选卡必须恰好 12 种（当前 ${total}）` };
+        if (DL && typeof DL.validateLoadout === 'function') {
+            let v = null;
+            try { v = DL.validateLoadout(normalized); } catch (_) { v = null; }
+            if (v === false || (v && (v.ok === false || v.valid === false))) {
+                return { code: 'bad_loadout', error: (v && (v.error || (v.errors && v.errors[0]))) || '选卡不合法' };
+            }
+        }
+        const cfg = this.game.deploymentConfig = this.game.deploymentConfig || {};
+        cfg.loadouts = cfg.loadouts || {};
+        const prev = cfg.loadouts[pid];
+        if (prev && JSON.stringify({ units: prev.units || [], cards: prev.cards || [], buildings: prev.buildings || [] }) !== JSON.stringify(normalized)) {
+            return { code: 'loadout_locked', error: '本局选卡已提交，不能更换' };
+        }
+        this.loadoutMode = true;
+        cfg.loadouts[pid] = normalized;
+        // 服务端 CardManager 在 match 构造时已抽过默认初始手牌；按新 loadout 重抽本方初始手牌
+        try {
+            const cm = this.game.cardManager;
+            if (cm && typeof cm.applyPlayerLoadout === 'function') cm.applyPlayerLoadout(pid);
+            else if (cm && typeof cm.refreshPlayerPool === 'function') cm.refreshPlayerPool(pid);
+        } catch (err) {
+            if (process.env.AUTH_DEBUG) console.error('[authority] applyPlayerLoadout 失败:', err.message);
+        }
+        return { ok: true, player: pid, loadout: normalized };
+    }
+
     _doPrepPlace(pid, intent) {
         if (!this.isPreparationPhase) return { code: 'bad_phase', error: '已经进入战斗阶段' };
         if (this.mode !== 'deployment') return { code: 'bad_mode', error: '当前不是排兵布阵模式' };
@@ -937,6 +1044,17 @@ class AuthoritativeMatch {
         }
         if (this._isCavalryMountainPlacementBlocked(type, row, col)) {
             return { code: 'illegal_place', error: '轻骑兵无法进入山脉格' };
+        }
+        // 3.0 秘密选卡：正式在线房间强制先提交 loadout，且只能放已选单位；
+        // 非正式/旧测试（enforceLoadout=false）若带了 loadout 也按 loadout 限制，无 loadout 则兼容旧全量。
+        if (this.loadoutMode) {
+            const lo = this._loadoutFor(pid);
+            if (!lo) {
+                return { code: 'no_loadout', error: '请先选择并提交 12 卡槽单位/卡牌/建筑' };
+            }
+            if (!(Array.isArray(lo.units) && lo.units.includes(type))) {
+                return { code: 'unit_not_selected', error: `未选入 12 卡槽的单位不能放置: ${type}` };
+            }
         }
 
         // 布阵阶段放兵要花钱：价格以 data/buildings.json 为唯一来源
@@ -968,6 +1086,51 @@ class AuthoritativeMatch {
             data: { row, col, player: pid, type, direction: piece.direction || null, price, gold: this.game.playerManager.getGold(pid) }
         });
         return { pieceId: piece.id, row, col, type, direction: piece.direction || null, price, gold: this.game.playerManager.getGold(pid) };
+    }
+
+    /**
+     * 3.0 大更新：在线布阵放置开局建筑/军旗（篝火/城墙/箭塔/军旗）。
+     * 服务端用共享 FortificationManager 原子校验半区/地形/占格/金币/loadout；成功后广播结构快照。
+     */
+    _doPrepPlaceBuilding(pid, intent) {
+        if (!this.isPreparationPhase) return { code: 'bad_phase', error: '已经进入战斗阶段' };
+        if (this.mode !== 'deployment') return { code: 'bad_mode', error: '当前不是排兵布阵模式' };
+        const buildingId = String(intent.buildingId || intent.itemType || intent.type || '');
+        if (!['banner', 'wall', 'arrow_tower', 'campfire'].includes(buildingId)) {
+            return { code: 'bad_building', error: '未知建筑类型: ' + buildingId };
+        }
+        const row = intent.row, col = intent.col;
+        if (!Number.isInteger(row) || !Number.isInteger(col)) return { code: 'bad_target', error: '布阵坐标非法' };
+        if (buildingId !== 'banner') {
+            const lo = this._loadoutFor(pid);
+            if (this.loadoutMode && !lo) return { code: 'no_loadout', error: '请先选择并提交 12 卡槽单位/卡牌/建筑' };
+            if (lo && !(Array.isArray(lo.buildings) && lo.buildings.includes(buildingId))) {
+                return { code: 'building_not_selected', error: `未选入 12 卡槽的建筑不能放置: ${buildingId}` };
+            }
+        } else if (pid === 1 ? this.game.player1PreparationComplete : this.game.player2PreparationComplete) {
+            return { code: 'already_ready', error: '已准备完成，不能再放置军旗' };
+        }
+        const fm = this.game.fortificationManager;
+        if (!fm || typeof fm.placeDeploymentBuilding !== 'function') {
+            return { code: 'no_fortification', error: '建筑系统未就绪' };
+        }
+        const res = fm.placeDeploymentBuilding(buildingId, row, col, pid, intent.direction || null);
+        if (!res || !res.ok) {
+            return { code: 'illegal_place', error: (res && res.message) || '该位置不能放置该建筑' };
+        }
+        const s = res.structure;
+        const plain = {
+            id: s.id, type: s.type || buildingId, player: pid, row: s.row != null ? s.row : row, col: s.col != null ? s.col : col,
+            direction: s.direction || intent.direction || null,
+            cells: Array.isArray(s.cells) ? s.cells : [{ row, col }],
+            health: s.health, maxHealth: s.maxHealth, cost: res.cost != null ? res.cost : (s.cost || 0)
+        };
+        this._pushEvent({ op: 'prep_place_building', data: { player: pid, buildingId, structure: plain } });
+        return {
+            ok: true, buildingId, structureId: s.id, row: plain.row, col: plain.col,
+            direction: plain.direction, cost: plain.cost, gold: this.game.playerManager.getGold(pid),
+            structure: plain
+        };
     }
 
     /** 布阵单位价格（data/buildings.json → deploymentUnits.basePrice） */
@@ -1541,6 +1704,18 @@ class AuthoritativeMatch {
                         price: outcome.price, gold: outcome.gold
                     }
                 };
+            }
+            case 'setLoadout': {
+                if (!outcome || outcome.ok === false) {
+                    return { ok: false, code: (outcome && outcome.code) || 'bad_loadout', error: (outcome && outcome.error) || '选卡没有生效' };
+                }
+                return { ok: true, accepted: { player: (outcome && outcome.player) || null, loadout: outcome.loadout } };
+            }
+            case 'prepPlaceBuilding': {
+                if (!outcome || outcome.ok === false || !outcome.structureId) {
+                    return { ok: false, code: (outcome && outcome.code) || 'illegal_place', error: (outcome && outcome.error) || '建筑放置没有生效' };
+                }
+                return { ok: true, accepted: outcome };
             }
             case 'prepSkip': {
                 // 在线同时布阵时 prepSkip 被当成单方准备

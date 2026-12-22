@@ -429,13 +429,20 @@ class BattleManager {
         const game = this.game;
         if (game.isPreparationPhase) return false;
 
+        // 3.0 大更新：军旗被摧毁即该方失败（未被放置的旧存档不因缺旗判负）
+        const fm = game.fortificationManager;
+        if (fm && typeof fm.isBannerDestroyed === 'function') {
+            if (fm.isBannerDestroyed(1)) { game.endGame(2); return true; }
+            if (fm.isBannerDestroyed(2)) { game.endGame(1); return true; }
+        }
+
         let player1Units = 0;
         let player2Units = 0;
         const pieces = game.unitRegistry ? game.unitRegistry.getAll() : game.pieces;
 
         for (let i = 0, len = pieces.length; i < len; i++) {
             const piece = pieces[i];
-            if (piece && !piece.isDead) {
+            if (piece && !piece.isDead && !piece.isStructure) {
                 if (piece.player === 1) player1Units++;
                 else if (piece.player === 2) player2Units++;
             }

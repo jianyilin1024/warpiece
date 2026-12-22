@@ -54,9 +54,9 @@ const TerrainGenerator = {
         }
     }),
 
-    /** 地图尺寸可选项（随机地图面板/测试共用；也允许 16~96 的自定义尺寸） */
+    /** 地图尺寸可选项（随机地图面板/测试共用；2026-12-22 起最小 10×10，最大不变） */
     SIZE_LIMITS: Object.freeze({
-        minWidth: 32, maxWidth: 72, minHeight: 20, maxHeight: 48,
+        minWidth: 10, maxWidth: 72, minHeight: 10, maxHeight: 48,
         defaultWidth: 50, defaultHeight: 30
     }),
 
@@ -163,8 +163,9 @@ const TerrainGenerator = {
 
     generate(seed, width, height, options = {}) {
         seed = Number.isFinite(Number(seed)) ? Number(seed) : Math.floor(Math.random() * 1000000);
-        width = Math.max(16, Math.floor(Number(width) || 50));
-        height = Math.max(16, Math.floor(Number(height) || 30));
+        // 最小 10×10（与 SIZE_LIMITS / 地图编辑器 MIN_WIDTH/MIN_HEIGHT 一致）
+        width = Math.max(10, Math.floor(Number(width) || 50));
+        height = Math.max(10, Math.floor(Number(height) || 30));
         const weights = this.resolveWeights(options.weights || options);
         const shares = this.targetShares(weights);
 

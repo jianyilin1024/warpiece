@@ -701,10 +701,11 @@
                             <div class="mode-radio-group">
                                 <label class="mode-radio">
                                     <input type="radio" name="room-mode" value="deployment" checked>
-                                    <span class="mode-radio-label">排兵布阵模式（默认）</span>
+                                    <span class="mode-radio-label">排兵布阵模式（12 卡槽选卡）</span>
                                 </label>
-                                <label class="mode-radio">
-                                    <input type="radio" name="room-mode" value="standard">
+                                <!-- 2026-12-22 大更新：经营模式入口隐藏（只隐藏 UI，不删除内部代码路径；旧房间/旧测试仍可走 standard） -->
+                                <label class="mode-radio" style="display: none;" aria-hidden="true">
+                                    <input type="radio" name="room-mode" value="standard" tabindex="-1">
                                     <span class="mode-radio-label">经营模式</span>
                                 </label>
                             </div>
@@ -1051,18 +1052,10 @@
         }
         document.getElementById('load-save-btn').addEventListener('click', () => openArchiveModal());
 
-        // 导入无预置单位的地图时选择模式：非阻塞角落选择卡（旧原生 prompt 居中阻塞已移除）
+        // 2026-12-22 大更新：经营模式入口隐藏，新开局只有排兵布阵可选。
+        // 导入的无预置单位地图同样走排兵布阵（保留函数名/返回契约，便于旧调用方）。
         async function chooseImportedMapMode() {
-            try {
-                if (window.WpNotify && typeof window.WpNotify.choose === 'function') {
-                    return await window.WpNotify.choose('载入的地图没有预置单位，请选择游戏模式', [
-                        { label: '排兵布阵模式（默认）', value: 'deployment', primary: true },
-                        { label: '经营模式', value: 'standard' },
-                        { label: '取消', value: null }
-                    ]);
-                }
-            } catch (_) { /* fallthrough */ }
-            return null;
+            return 'deployment';
         }
 
         // 用一张地图（公共地图 / 本机地图 / 存档共用地图的紧凑对象）开始新对局
@@ -1093,8 +1086,8 @@
                     return;
                 }
                 const chosenMode = await chooseImportedMapMode();
-                if (chosenMode === 'standard' || chosenMode === 'deployment') {
-                    sessionStorage.setItem('load_map_mode', chosenMode);
+                if (chosenMode === 'deployment') {
+                    sessionStorage.setItem('load_map_mode', 'deployment');
                     window.location.href = 'index.html?loadMapFromFile=true';
                 } else {
                     sessionStorage.removeItem('load_map_data');

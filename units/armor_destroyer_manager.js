@@ -13,9 +13,11 @@ class ArmorDestroyerManager extends UnitManager {
      * 规则来源（与 formations/formation_rules.js 的 snake 候选、formations/formation.js 的标记保持一致）：
      * 只沿同一玩家 armor_destroyer 的连续段走（遇非 armor_destroyer、其他玩家或空格立即断开）；
      * 该段同高度、非水、长度 >=2 即成一字长蛇（不限旧 3~5 上限），可独立于旧通用 snake 3~5 线存在。
-     * 成阵后无视每名成员自身 direction：每名成员的攻击范围重置为长蛇两端外侧格
-     * （横向=最左端左一格 + 最右端右一格；纵向=最上端上一格 + 最下端下一格；越界端忽略）。
-     * 同时属于横/纵两条长蛇（十字交叉）时取两条端格的并集。
+     * 成阵后无视每名成员自身 direction：2026-12-22 澄清——攻击范围是单独的，
+     * 只有首尾两名成员各有攻击范围（横向=最左成员→左一格、最右成员→右一格；
+     * 纵向=最上成员→上一格、最下成员→下一格；越界端忽略），中间成员没有攻击范围。
+     * 同时属于横/纵多条长蛇（十字交叉/共用）时，只取各条蛇分配给自己的端格并集；
+     * 在某条蛇中间则该蛇不贡献。
      */
     _isArmorSnakeUnit(piece, player) {
         return !!piece && !piece.isDead && piece.player === player && piece.type === 'armor_destroyer';
@@ -71,8 +73,10 @@ class ArmorDestroyerManager extends UnitManager {
     }
 
     /**
-     * 破甲锥长蛇的端格（每名成员都可攻击这些格）。
-     * 不在任何破甲锥长蛇中返回 null（调用方回退旧行为）；是长蛇成员时返回数组，可能为空（两端都越界）。
+     * piece 自己作为端点成员可攻击的端格（2026-12-22 澄清：不再所有成员共享两端）。
+     * 只有每条蛇的首/尾成员拥有本端外侧格；中间成员在该蛇上没有范围。
+     * 同时是多条蛇的端点时取并集；不在任何破甲锥长蛇中返回 null（调用方回退旧行为）；
+     * 是长蛇成员但为中间成员/端格越界时返回 []。
      */
     _getArmorSnakeAttackCells(piece) {
         const lines = this._getArmorSnakeLines(piece);
@@ -80,34 +84,25 @@ class ArmorDestroyerManager extends UnitManager {
         const cells = [];
         const seen = new Set();
         for (const { horizontal, line } of lines) {
-            const ends = [];
-            if (horizontal) {
-                const row = line[0].row;
-                let minCol = Infinity, maxCol = -Infinity;
-                for (const p of line) {
-                    minCol = Math.min(minCol, p.col);
-                    maxCol = Math.max(maxCol, p.col);
-                }
-                ends.push({ row, col: minCol - 1, direction: 'left' });
-                ends.push({ row, col: maxCol + 1, direction: 'right' });
-            } else {
-                const col = line[0].col;
-                let minRow = Infinity, maxRow = -Infinity;
-                for (const p of line) {
-                    minRow = Math.min(minRow, p.row);
-                    maxRow = Math.max(maxRow, p.row);
-                }
-                ends.push({ row: minRow - 1, col, direction: 'up' });
-                ends.push({ row: maxRow + 1, col, direction: 'down' });
+            if (line.length < 2) continue;
+            // _collectArmorSnakeLine 返回的 line 已按「左→右 / 上→下」排序；只认首尾成员。
+            let cell = null;
+            if (line[0] === piece) {
+                cell = horizontal
+                    ? { row: piece.row, col: piece.col - 1, direction: 'left' }
+                    : { row: piece.row - 1, col: piece.col, direction: 'up' };
+            } else if (line[line.length - 1] === piece) {
+                cell = horizontal
+                    ? { row: piece.row, col: piece.col + 1, direction: 'right' }
+                    : { row: piece.row + 1, col: piece.col, direction: 'down' };
             }
-            for (const cell of ends) {
-                if (cell.row < 0 || cell.row >= this.game.gridSizeY ||
-                    cell.col < 0 || cell.col >= this.game.gridSizeX) continue;   // 越界端格忽略
-                const key = `${cell.row},${cell.col}`;
-                if (seen.has(key)) continue;
-                seen.add(key);
-                cells.push(cell);
-            }
+            if (!cell) continue;   // 中间成员：该蛇不贡献任何攻击范围
+            if (cell.row < 0 || cell.row >= this.game.gridSizeY ||
+                cell.col < 0 || cell.col >= this.game.gridSizeX) continue;   // 越界端格忽略
+            const key = `${cell.row},${cell.col}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            cells.push(cell);
         }
         return cells;
     }
@@ -115,7 +110,7 @@ class ArmorDestroyerManager extends UnitManager {
     getAttackPositions(piece) {
         if (piece.type !== 'armor_destroyer') return [];
 
-        // 破甲锥一字长蛇：攻击范围重置为两端外侧格，完全无视自身 direction
+        // 破甲锥一字长蛇：只有首尾成员各有本端外侧格，中间成员无范围；完全无视自身 direction
         const snakeCells = this._getArmorSnakeAttackCells(piece);
         if (snakeCells) return snakeCells;
         

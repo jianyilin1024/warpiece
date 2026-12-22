@@ -168,7 +168,37 @@ function q(v) { return JSON.stringify(v); }
             assert(ok, '找不到按钮：' + text);
             await sleep(400);
         }
+        // 3.0 大更新：点击排兵布阵后先经过 12 卡槽选卡（热座 P1→P2 秘密选卡；应用推荐配置直接开始）
+        async function passLoadoutHotseat(isHotseat = true) {
+            const isLoadoutOpen = async () => await evalJS(`!!(window.LoadoutSelection && LoadoutSelection.isOpen())`);
+            if (!(await isLoadoutOpen())) {
+                try { await waitFor(isLoadoutOpen, 3000, '选卡界面打开'); }
+                catch (_) {
+                    // 模式按钮首次点击偶发落在事件绑定前：再点一次 id 兜底
+                    await evalJS(`(() => { const b = document.getElementById('deployment-mode-btn'); if (b) b.click(); return true; })()`);
+                    await waitFor(isLoadoutOpen, 15000, '选卡界面打开');
+                }
+            }
+            await sleep(250);
+            await evalJS(`(() => { LoadoutSelection.applyRecommend(); LoadoutSelection.confirmCurrent(); return true; })()`);
+            await sleep(550);
+            if (!isHotseat) {
+                // 人机：只有玩家选卡；AI 自动秘密选卡，无交接遮罩
+                await waitFor(async () => await evalJS(`(!window.LoadoutSelection) || !LoadoutSelection.isOpen()`), 15000, '选卡完成');
+                await sleep(450);
+                return;
+            }
+            await evalJS(`(() => { const b = document.getElementById('loadout-handoff-next'); if (b) b.click(); return true; })()`);
+            await sleep(450);
+            await waitFor(async () => await evalJS(`!!(window.LoadoutSelection && LoadoutSelection.isOpen())`), 10000, 'P2 选卡界面');
+            await sleep(200);
+            await evalJS(`(() => { LoadoutSelection.applyRecommend(); LoadoutSelection.confirmCurrent(); return true; })()`);
+            await waitFor(async () => await evalJS(`(!window.LoadoutSelection) || !LoadoutSelection.isOpen()`), 15000, '选卡完成');
+            await sleep(450);
+        }
         async function pressSpace() {
+            // 3.0：选卡/模式按钮点击后焦点可能停在隐藏按钮上；先 blur，避免 Space 激活按钮而非触发行军/上弦
+            await evalJS(`(() => { const a = document.activeElement; if (a && a !== document.body && typeof a.blur === 'function') a.blur(); return true; })()`);
             await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space', windowsVirtualKeyCode: 32, nativeVirtualKeyCode: 32 });
             await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32, nativeVirtualKeyCode: 32 });
         }
@@ -248,6 +278,7 @@ function q(v) { return JSON.stringify(v); }
             assert(modeSelectStyle && modeSelectStyle.radius, '模式选择页按钮样式未生效：' + q(modeSelectStyle));
             await shot('02-mode-selection.png');
             await clickText('排兵布阵');
+            await passLoadoutHotseat(true);
             try {
                 await waitGame('game.gameMode === "deployment" && game.isPreparationPhase', '布阵局');
             } catch (err) {
@@ -457,6 +488,15 @@ function q(v) { return JSON.stringify(v); }
         await check('B1 护甲条：床弩/剑士/象兵显示，无甲民夫不显示', async () => {
             const data = await evalJS(`(() => {
                 const g = game;
+                // 3.0：本组为老护甲条夹具，需要床弩/象兵等兵种；将双方选卡覆盖为测试用 12 单位（含 ballista/elephant/sword）
+                if (window.DeploymentLoadout && g.deploymentConfig) {
+                    const testUnits = ['ballista', 'sword_warrior', 'elephant_warrior', 'axe_warrior', 'armor_destroyer', 'spearman', 'strongman', 'shield_bearer', 'archer', 'crossbowman', 'cavalry', 'knight'];
+                    g.deploymentConfig.loadouts = {
+                        1: { units: testUnits.slice(), cards: [], buildings: [] },
+                        2: { units: testUnits.slice(), cards: [], buildings: [] }
+                    };
+                    if (g.cardManager && typeof g.cardManager.applyAllPlayerLoadouts === 'function') g.cardManager.applyAllPlayerLoadouts();
+                }
                 const b = g.buildingManager.placeDeploymentUnit(12, 10, 'ballista', 1);
                 const s = g.buildingManager.placeDeploymentUnit(12, 18, 'sword_warrior', 1);
                 const e = g.buildingManager.placeDeploymentUnit(16, 20, 'elephant_warrior', 1);
@@ -668,7 +708,7 @@ function q(v) { return JSON.stringify(v); }
             st = await evalJS(`(() => { const b=game.playerManager.players[1].units.find(u=>u.type==='ballista'&&!u.isDead); return {state:game.ballistaManager.getBallistaState(b), pressed:b.ballistaSpacePressedThisTurn}; })()`);
             const diag = await evalJS(`(() => {
                 const g=game; const b=g.playerManager.players[1].units.find(u=>u.type==='ballista'&&!u.isDead);
-                return {current:g.playerManager.currentPlayerId, selected:g.selectedPiece, selectedUnits:g.selectionManager.getSelectedUnits().map(p=>p.id), state:g.ballistaManager.getBallistaState(b), pressed:b.ballistaSpacePressedThisTurn, moved:b.ballistaHasMovedThisTurn, cooldown:b.ballistaCurrentCooldown, prep:g.isPreparationPhase, active:g.gameActive};
+                return {current:g.playerManager.currentPlayerId, selected:g.selectedPiece, selectedUnits:g.selectionManager.getSelectedUnits().map(p=>p.id), state:g.ballistaManager.getBallistaState(b), pressed:b.ballistaSpacePressedThisTurn, moved:b.ballistaHasMovedThisTurn, cooldown:b.ballistaCurrentCooldown, prep:g.isPreparationPhase, active:g.gameActive, ap:g.playerManager.getActionPoints(1), activeEl:document.activeElement && (document.activeElement.id || document.activeElement.tagName), selectedCount:g.selectionManager.getSelectedUnits().length};
             })()`);
             assert(st.state === 2, '下回合应到 state 2：' + q(st) + ' / ' + q(diag));
 
@@ -964,11 +1004,19 @@ function q(v) { return JSON.stringify(v); }
             assert(aiRandom.panel && aiRandom.width === '50' && aiRandom.height === '30', 'AI 新局未显示随机地图设置/默认尺寸不对：' + q(aiRandom));
             // 沿用原有 AI 布阵流程（随机地图设置已在上面验证；AI 布阵分支随后会验证 AI 自动布阵/攻击）
             await clickText('排兵布阵');
+            await passLoadoutHotseat(false);
             await waitGame('typeof game !== "undefined" && !!game.aiPlayerId && game._gameInitialized && game.gameMode === "deployment" && !!game.buildingManager', 'AI 对局初始化');
             const aiMode = await evalJS('game.gameMode');
             if (aiMode === 'deployment') {
                 // AI 排兵布阵：P1 先放一个单位，再跳过准备；P2 由 AI 自动布阵
                 await evalJS(`(() => {
+                    // 3.0 选卡：本夹具要验证 AI 象兵近战，给 AI 固定一个含象兵的 12 单位选卡（仍只从已选单位布阵）
+                    if (window.DeploymentLoadout && game.deploymentConfig) {
+                        game.deploymentConfig.loadouts[2] = {
+                            units: ['elephant_warrior', 'sword_warrior', 'spearman', 'shield_bearer', 'archer', 'crossbowman', 'axe_warrior', 'armor_destroyer', 'cavalry', 'knight', 'knight_apprentice', 'strongman'],
+                            cards: [], buildings: []
+                        };
+                    }
                     const p = game.buildingManager.placeDeploymentUnit(14, 6, 'sword_warrior', 1);
                     if (!p) throw new Error('AI 布阵局 P1 放置失败');
                     // 远离 AI 的第二个单位：避免 bait 被 AI 击杀后触发“全灭结束”自动回主菜单
@@ -1069,6 +1117,7 @@ function q(v) { return JSON.stringify(v); }
             await waitFor(async () => (await evalJS('location.pathname')) === '/index.html', 25000, 'index.html');
             await waitGame('typeof game !== "undefined"', 'game 初始化');
             await clickText('排兵布阵');
+            await passLoadoutHotseat();
             try {
                 await waitFor(async () => await evalJS(`typeof game !== 'undefined' && game.gameMode === 'deployment' && game.isPreparationPhase`), 10000, '布阵局');
             } catch (_) {
@@ -1189,6 +1238,7 @@ function q(v) { return JSON.stringify(v); }
             await waitFor(async () => (await evalJS('location.pathname')) === '/index.html', 25000, 'index.html');
             await waitGame('typeof game !== "undefined"', 'game 初始化');
             await clickText('排兵布阵');
+            await passLoadoutHotseat();
             try {
                 await waitFor(async () => await evalJS(`typeof game !== 'undefined' && game.gameMode === 'deployment' && game.isPreparationPhase`), 10000, '布阵局');
             } catch (_) {
@@ -1459,6 +1509,7 @@ function q(v) { return JSON.stringify(v); }
             await waitFor(async () => (await evalJS('location.pathname')) === '/index.html', 25000, 'index.html');
             await waitGame('typeof game !== "undefined"', 'game 初始化');
             await clickText('排兵布阵');
+            await passLoadoutHotseat();
             try {
                 await waitFor(async () => await evalJS(`typeof game !== 'undefined' && game.gameMode === 'deployment' && game.isPreparationPhase`), 10000, '布阵局');
             } catch (_) {

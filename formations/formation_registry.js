@@ -45,7 +45,8 @@ class Formation {
         if (this.attackCells.length === 0 && this.formationAttackCells.length > 0) {
             this.attackCells = this.formationAttackCells.map(c => ({ row: c.row, col: c.col }));
         }
-        // 破甲锥一字长蛇（主游戏 opt-in）：全破甲锥连续线 >=2，攻击归属 unit（每名成员 = 两端外侧格）
+        // 破甲锥一字长蛇（主游戏 opt-in）：全破甲锥连续线 >=2，攻击归属 unit
+        // （2026-12-22 澄清：只有首尾成员各自拥有本端外侧格，中间成员无范围；多条蛇时端点取并集）
         this.armorSnake = !!desc.armorSnake;
         this.links = Array.isArray(desc.links) ? desc.links.map(l => ({
             from: l.from ? { row: l.from.row, col: l.from.col } : null,
@@ -267,7 +268,11 @@ class FormationRegistry {
             width: game.gridSizeX,
             height: game.gridSizeY,
             units: () => this._allAlivePieces(),
-            get: (row, col) => this._pieceAt(row, col),
+            // 3.0 城墙/箭塔/军旗占位对象不是单位：阵型几何把它们视为空格，避免被当作蛇/传统阵成员或阵眼阻塞
+            get: (row, col) => {
+                const p = this._pieceAt(row, col);
+                return (p && p.isStructure) ? null : p;
+            },
             alive: piece => !!piece && !piece.isDead,
             type: piece => piece && piece.type,
             player: piece => piece && piece.player,
@@ -278,8 +283,8 @@ class FormationRegistry {
             // 主游戏 opt-in：破甲锥手 2 个及以上可成一字长蛇阵并重置攻击范围为两端外侧格。
             // RTS adapter 不传此标志，保持旧长蛇规则（3~5 人、无攻击范围）。
             armorSnakeSpecial: true,
-            // 主游戏 opt-in（2026-12-22 矢形阵规则1）：成员必须朝向阵型方向，
-            // 且本回合首次移动方向（若已移动）必须等于阵型方向；RTS adapter 不传 → 保持旧行为。
+            // 主游戏 opt-in（2026-12-22 矢形阵规则1）：本回合首次移动方向（若已移动）必须等于阵型方向；
+            // 2026-12-22 澄清：不再校验成员当前朝向（回合开始任意朝向均生效）。RTS adapter 不传 → 保持旧行为。
             // 与 KnightApprenticeManager.isInReverseWedgeFormation 的成员资格门禁一致，
             // 避免“注册表/AP 快照认作阵型但攻击门禁不认”。
             strictKnightArrow: true,

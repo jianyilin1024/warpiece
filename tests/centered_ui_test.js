@@ -88,6 +88,18 @@ const GEOM = `(() => {
             await sleep(500);
             if (await evalJS(`!!document.getElementById('mode-selection-screen') && getComputedStyle(document.getElementById('mode-selection-screen')).display !== 'none'`)) {
                 await evalJS(`document.getElementById('deployment-mode-btn').click(); true`);
+                // 3.0：先完成热座双人选卡（P1→P2，应用推荐配置）再进入布阵
+                await waitFor(async () => await evalJS(`!!(window.LoadoutSelection && LoadoutSelection.isOpen())`), 15000, '选卡界面');
+                await sleep(250);
+                await evalJS(`(() => { LoadoutSelection.applyRecommend(); LoadoutSelection.confirmCurrent(); return true; })()`);
+                await sleep(550);
+                await evalJS(`(() => { const b = document.getElementById('loadout-handoff-next'); if (b) b.click(); return true; })()`);
+                await sleep(450);
+                await waitFor(async () => await evalJS(`!!(window.LoadoutSelection && LoadoutSelection.isOpen())`), 10000, 'P2 选卡界面');
+                await sleep(200);
+                await evalJS(`(() => { LoadoutSelection.applyRecommend(); LoadoutSelection.confirmCurrent(); return true; })()`);
+                await waitFor(async () => await evalJS(`(!window.LoadoutSelection) || !LoadoutSelection.isOpen()`), 15000, '选卡完成');
+                await sleep(400);
                 await waitGame(`game.gameMode === 'deployment' && game.isPreparationPhase`);
             }
             await waitFor(async () => await evalJS(`!!(!game.isPreparationPhase || game.trainingManager)`), 8000, 'game ready');

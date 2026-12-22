@@ -445,7 +445,9 @@ class DisplayManager {
 
         const fogVisible = piece ? this.isPieceFogVisible(piece) : true;
 
-        if (piece && fogVisible) {
+        // 3.0 修复：迷雾隐藏单位也始终构建子节点（只加 fog-hidden 隐藏）；
+        // 否则排兵布阵阶段敌方半区单位首次创建时就是“空壳”，之后关雾/开雾/滚动副本都不恢复。
+        if (piece) {
             this.game.overlayManager.applyPieceOverlay(pieceElement, piece, player);
 
             if (piece.armor && piece.armor.durability > 0 &&
@@ -545,8 +547,7 @@ class DisplayManager {
      * 多格单位任一格可见即认为可见（避免象兵/床弩一半在雾里被整只隐藏）。
      */
     isPieceFogVisible(piece) {
-        // 滚动地图有多份投影，暂不裁剪（否则主投影隐藏、投影副本仍完整渲染，状态不一致）
-        if (this.game.scrollingMap) return true;
+        // 滚动地图的多份投影也会统一按当前视野隐藏（见 applyFogVisibility / revealPieceFromFog）
         const fog = this.game.fogOfWarManager;
         if (!fog || !fog.fogEnabled || !fog.canvas) return true;
         if (typeof fog.isCellVisible !== 'function') return true;
@@ -556,29 +557,52 @@ class DisplayManager {
         return fog.isCellVisible(piece.row, piece.col);
     }
 
-    /** 隐藏单位：清空精灵/血条等 DOM，只保留带坐标的轻量位置标记（display:none） */
+    /**
+     * 隐藏单位：只加 fog-hidden（display:none），保留子节点。
+     * 保留子节点的原因：滚动联通模式各投影副本是 cloneNode 出来的，若有朝一日视野重新打开，
+     * 直接移除 class 即可恢复主投影与全部副本（无需重建 DOM，也不会出现副本空壳）。
+     */
     hidePieceForFog(pieceElement) {
         if (!pieceElement || pieceElement.classList.contains('fog-hidden')) return;
-        // 兼容服务端 DOM 桩（没有 replaceChildren）：逐个移除子节点
-        while (pieceElement.children && pieceElement.children.length) {
-            pieceElement.removeChild(pieceElement.children[0]);
-        }
         pieceElement.classList.add('fog-hidden');
         pieceElement.style.display = 'none';
     }
 
-    /** 点亮单位：删掉位置标记，按正常渲染路径重建完整棋子 DOM */
+    /** 收集某单位在主投影 + 全部滚筒投影副本中的 DOM 元素 */
+    _getPieceElementsForFog(piece) {
+        const out = [];
+        if (!piece || !piece.id) return out;
+        const layers = [];
+        const primary = domCache.get('pieces-layer');
+        if (primary) layers.push(primary);
+        if (this.game.scrollingMap && this.game.projectionManager) {
+            this.game.projectionManager.forEachProjection((root, copyIndex) => {
+                const p = this.game.projectionManager.getProjection(copyIndex);
+                const layer = p && p.piecesEl;
+                if (layer && layer !== primary) layers.push(layer);
+            });
+        }
+        for (let li = 0; li < layers.length; li++) {
+            const layer = layers[li];
+            const copy = layer.dataset && layer.dataset.copy !== undefined && layer.dataset.copy !== ''
+                ? String(layer.dataset.copy) : '0';
+            const id = copy === '0' ? piece.id : (piece.id + '_p' + copy);
+            const el = layer.querySelector(`[data-piece-id="${id}"]`);
+            if (el) out.push(el);
+        }
+        return out;
+    }
+
+    /** 点亮单位：主投影与全部投影副本同时移除雾隐藏 */
     revealPieceFromFog(piece) {
         if (!piece || !piece.id) return;
-        const piecesLayer = domCache.get('pieces-layer');
-        if (!piecesLayer) return;
-        const old = piecesLayer.querySelector(`[data-piece-id="${piece.id}"]`);
-        if (!old || !old.classList.contains('fog-hidden')) return;
-        old.remove();
-        const main = (piece.occupiedCells && piece.occupiedCells.length > 1)
-            ? piece.occupiedCells[0]
-            : { row: piece.row, col: piece.col };
-        this.renderPiece(main.row, main.col, piece.player, piece.id);
+        const els = this._getPieceElementsForFog(piece);
+        for (let i = 0; i < els.length; i++) {
+            const el = els[i];
+            if (!el.classList.contains('fog-hidden')) continue;
+            el.classList.remove('fog-hidden');
+            el.style.display = '';
+        }
     }
 
     /** 当前棋子是否需要隐藏（用于 renderPiece 新建后立即处理） */
@@ -589,31 +613,62 @@ class DisplayManager {
 
     /**
      * 迷雾变化后统一刷新棋子可见性：雾外完整渲染，雾内只留位置标记。
-     * 只在非滚动地图下处理（滚动地图有多份投影，等需要时再扩展）。
+     * 滚动联通模式：主投影 + 每个投影副本一视同仁（按当前视野隐藏/恢复）。
      */
     applyFogVisibility() {
-        if (this.game.scrollingMap) return;
-        const piecesLayer = domCache.get('pieces-layer');
-        if (!piecesLayer) return;
+        const primary = domCache.get('pieces-layer');
+        if (!primary) return;
         const fog = this.game.fogOfWarManager;
         const showAll = !fog || !fog.fogEnabled || !fog.canvas;
         const game = this.game;
-        for (let row = 0; row < game.gridSizeY; row++) {
-            const line = game.grid[row];
-            if (!Array.isArray(line)) continue;
-            for (let col = 0; col < game.gridSizeX; col++) {
-                const piece = line[col];
-                if (!piece || piece.isDead || !piece.id) continue;
-                const oc = piece.occupiedCells;
-                if (oc && oc.length > 1) {
-                    const main = oc[0];
-                    if (main.row !== row || main.col !== col) continue;
+
+        // 只遍历实际存在的 .piece 元素（主投影 + 投影副本），按副本规则反推基础 pieceId。
+        const layers = [primary];
+        if (game.scrollingMap && game.projectionManager) {
+            game.projectionManager.forEachProjection((root, copyIndex) => {
+                const p = game.projectionManager.getProjection(copyIndex);
+                if (p && p.piecesEl && p.piecesEl !== primary) layers.push(p.piecesEl);
+            });
+        }
+
+        const pieceById = new Map();
+        const registry = game.unitRegistry;
+        if (registry && typeof registry.getAll === 'function') {
+            const units = registry.getAll() || [];
+            for (let i = 0; i < units.length; i++) {
+                const p = units[i];
+                if (p && p.id && !p.isDead) pieceById.set(p.id, p);
+            }
+        }
+        if (pieceById.size === 0 && Array.isArray(game.grid)) {
+            for (let row = 0; row < game.gridSizeY; row++) {
+                const line = game.grid[row];
+                if (!Array.isArray(line)) continue;
+                for (let col = 0; col < game.gridSizeX; col++) {
+                    const p = line[col];
+                    if (!p || p.isDead || !p.id) continue;
+                    if (!pieceById.has(p.id)) pieceById.set(p.id, p);
                 }
-                const el = piecesLayer.querySelector(`[data-piece-id="${piece.id}"]`);
-                if (!el) continue;
+            }
+        }
+
+        for (let li = 0; li < layers.length; li++) {
+            const layer = layers[li];
+            const copy = layer.dataset && layer.dataset.copy !== undefined && layer.dataset.copy !== ''
+                ? String(layer.dataset.copy) : '0';
+            const els = layer.querySelectorAll('.piece[data-piece-id]');
+            for (let i = 0; i < els.length; i++) {
+                const el = els[i];
+                const rawId = el.dataset.pieceId || '';
+                const baseId = copy === '0' ? rawId : rawId.replace(/_p\d+$/, '');
+                const piece = pieceById.get(baseId);
+                if (!piece) continue;
                 const hidden = !showAll && !this.isPieceFogVisible(piece);
                 if (hidden) this.hidePieceForFog(el);
-                else this.revealPieceFromFog(piece);
+                else if (el.classList.contains('fog-hidden')) {
+                    el.classList.remove('fog-hidden');
+                    el.style.display = '';
+                }
             }
         }
     }

@@ -4,18 +4,21 @@
  *
  * 规则来源：用户 2026-12-22 晚《修正版阵型对应》
  *   - 破甲锥手 2 个及以上连续相邻（同玩家、同高度、非水、单格）成一字长蛇阵，不限旧 3~5 上限；
- *   - 成阵后无视每名成员自身 direction：每名成员的攻击范围重置为长蛇两端外侧格
- *     （横向=最左端左一格+最右端右一格；纵向=最上端上一格+最下端下一格；越界端忽略）；
- *   - 横/纵两条破甲锥长蛇交叉时两条都成阵（每名成员范围取并集）；
+ *   - 2026-12-22 澄清：攻击范围是单独的——只有首尾两名成员各有攻击范围，中间成员没有：
+ *     横向=最左成员→左侧外格、最右成员→右侧外格；纵向=最上成员→上方外格、最下成员→下方外格；
+ *     越界端忽略（该端点范围为空）；2 人蛇左右成员各只打本端；
+ *   - 横/纵多条破甲锥长蛇交叉/共用时都成阵：成员范围=各条蛇分配给自己（端点）的端格并集；
+ *     在某条蛇中间则该蛇不贡献；中间成员无范围；
  *   - 主游戏通过共享规则层 opt-in（armorSnakeSpecial）启用；RTS 不传标志、保持旧长蛇 3~5 / 无攻击范围；
  *   - 非全破甲锥线（含 2 破甲锥+1 其他）仍只按旧通用长蛇 3~5 规则，无破甲锥特殊攻击。
  *
  * 覆盖：
  *   A. 规则层 FormationRules：opt-in / 未 opt-in / 水与高度 / RTS 真实引擎
- *   B. 主游戏注册表 + ArmorDestroyerManager：2 横/纵、3/5/6 长线、反例、交叉并集、越界端、指示器/
- *      handleAttackKey/usedThisTurn/6 伤害+破甲穿透、非长蛇旧左右侧击
+ *   B. 主游戏注册表 + ArmorDestroyerManager：2 横/纵、3/5/6 长线、反例、交叉/共用端点、越界端、指示器/
+ *      handleAttackKey/usedThisTurn/6 伤害+破甲穿透、非长蛇旧左右侧击；只有首尾各有本端范围，中间无
  *   C. AP 回合快照（2→1/2、3→1/3、6→1/6）、存读档/续玩后保持、旧长蛇 id 回退
- *   D. 在线权威 AuthoritativeMatch：2 人蛇端格攻击 accepted / 目标掉血 / 方向无关 / 非端格拒绝 / 同成员每回合一次
+ *   D. 在线权威 AuthoritativeMatch：2 人蛇各只打本端 accepted / 另一端与非端格拒绝 / 方向无关 /
+ *      6 人蛇中间成员不可攻击、首尾各打本端 / 同成员每回合一次
  *
  * 用法：node tests/bugfix_armor_snake_test.js
  */
@@ -115,13 +118,27 @@ function candsByCells(cands, positions) {
     const target = positions.map(([r, c]) => rcKey(r, c)).sort().join('|');
     return cands.filter(c => c.cells.map(x => rcKey(x.row, x.col)).sort().join('|') === target);
 }
+/** 破甲锥长蛇：成员 i 按“只有首尾各有本端外侧格”应得的范围（中间成员 []；越界端忽略） */
+function armorMemberExpected(positions, i, direction, width = 10, height = 10) {
+    const sorted = positions.slice().sort((a, b) => direction === 'horizontal'
+        ? a[1] - b[1] || a[0] - b[0]
+        : a[0] - b[0] || a[1] - b[1]);
+    const pos = positions[i];
+    const isFirst = pos[0] === sorted[0][0] && pos[1] === sorted[0][1];
+    const isLast = pos[0] === sorted[sorted.length - 1][0] && pos[1] === sorted[sorted.length - 1][1];
+    if (!isFirst && !isLast) return [];
+    const cell = isFirst
+        ? (direction === 'horizontal' ? [pos[0], pos[1] - 1] : [pos[0] - 1, pos[1]])
+        : (direction === 'horizontal' ? [pos[0], pos[1] + 1] : [pos[0] + 1, pos[1]]);
+    return (cell[0] >= 0 && cell[0] < height && cell[1] >= 0 && cell[1] < width) ? [cell] : [];
+}
 
 (async () => {
     console.log('\n破甲锥手「一字长蛇阵·横行」测试\n' + '='.repeat(52));
 
     /* ═══════════════ A. 共享规则层 / RTS ═══════════════ */
 
-    await check('A1 规则层 opt-in：2/6 横、2 纵全破甲锥成阵且每成员范围=两端；1/2 弓/混合线不特殊', async () => {
+    await check('A1 规则层 opt-in：2/6 横、2 纵全破甲锥成阵；attackCells=两端，仅首尾各本端、中间无范围；1/2 弓/混合线不特殊', async () => {
         const FormationRules = gv('FormationRules');
         const armorRow2 = [[1, 1], [1, 2]];
         const armorRow6 = [[3, 0], [3, 1], [3, 2], [3, 3], [3, 4], [3, 5]];
@@ -151,11 +168,12 @@ function candsByCells(cands, positions) {
             assert(f.unitRangeMode === 'replace' && f.rangeSwitch && f.rangeSwitch.mode === 'replace', `${label}: 应切换成员攻击范围`);
             expectCells(f.attackCells, expectedEnds, `${label} attackCells`);
             assert(f.formationAttackCells.length === 0, `${label}: 应为单位归属而非阵型归属`);
-            for (const pos of positions) {
+            for (let i = 0; i < positions.length; i++) {
+                const pos = positions[i];
                 const id = `armor_destroyer_1_${pos[0]}_${pos[1]}`;
                 const ranges = f.unitAttackRanges[id];
                 assert(Array.isArray(ranges), `${label}: ${id} 缺少 unitAttackRanges`);
-                expectCells(ranges, expectedEnds, `${label} ${id} 成员范围`);
+                expectCells(ranges, armorMemberExpected(positions, i, expectedDirection), `${label} ${id} 成员范围`);
             }
             return f;
         };
@@ -181,7 +199,7 @@ function candsByCells(cands, positions) {
         assert(selected.length === 5, `detectAll 应得 5 个阵型，实际 ${selected.length}`);
         assert(selected.filter(c => c.armorSnake && c.attackMode === 'unit').length === 4, 'detectAll 中 4 个独立破甲锥段应带 unit 攻击归属：' + q(selected.map(c => ({ a: c.armorSnake, m: c.attackMode, n: c.memberIds.length }))));
         assert(selected.some(c => !c.armorSnake && c.attackMode === 'none' && c.memberIds.length === 3), '独占模式下重叠的通用 3 人蛇应占位且无攻击范围');
-        return 'opt-in：2横/6横(左端越界)/2纵/独立2横/混合线2人段；混合3连仍有通用none；1/2弓不成阵';
+        return 'opt-in：2横/6横(左端越界)/2纵/独立2横/混合线2人段；attackCells=两端、成员仅首尾各本端；混合3连仍有通用none；1/2弓不成阵';
     });
 
     await check('A2 规则层未 opt-in（RTS 旧规则）：2/6 破甲锥不成阵，3 破甲锥仅旧通用长蛇且无攻击', async () => {
@@ -281,10 +299,11 @@ function candsByCells(cands, positions) {
             const f = list[0];
             assert(f.player === expectedPlayer && f.attackMode === 'unit' && f.armorSnake === true, `${label}: player/attackMode 不对`);
             expectCells(f.attackCells, ends, `${label} 端格`);
-            for (const [r, c] of positions) {
+            for (let i = 0; i < positions.length; i++) {
+                const [r, c] = positions[i];
                 const id = `armor_destroyer_${expectedPlayer}_${r}_${c}`;
                 assert(f.memberIds.includes(id), `${label}: 成员应只含 P${expectedPlayer} 的 (${r},${c})，实际 ${q(f.memberIds)}`);
-                expectCells(f.unitAttackRanges[id], ends, `${label} 成员 (${r},${c}) 范围`);
+                expectCells(f.unitAttackRanges[id], armorMemberExpected(positions, i, f.direction), `${label} 成员 (${r},${c}) 范围`);
             }
             return f;
         };
@@ -307,7 +326,7 @@ function candsByCells(cands, positions) {
 
     /* ═══════════════ B. 主游戏注册表 + 管理器 ═══════════════ */
 
-    await check('B1 主游戏 2 人横/纵蛇：注册表 armorSnake+两端端格，8 方向下每成员范围都=两端；目标只取敌方存活', async () => {
+    await check('B1 主游戏 2 人横/纵蛇：注册表 armorSnake+两端端格，每名成员只打自己那端；目标只取敌方存活', async () => {
         const m = newMatch();
         try {
             const g = m.game, fm = g.formationManager, mgr = g.armorDestroyerManager;
@@ -325,32 +344,34 @@ function candsByCells(cands, positions) {
             assert(fH.formationAttackCells.length === 0 && fH.formationAttackRange.length === 0, '破甲锥蛇应为单位归属（无阵型攻击格）');
             expectCells(fH.attackCells, [[6, 7], [6, 10]], '2 人横蛇 attackCells');
             expectCells(fV.attackCells, [[9, 15], [12, 15]], '2 人纵蛇 attackCells');
-            for (const p of [h1, h2]) {
-                expectCells(fH.unitAttackRanges[String(p.id)], [[6, 7], [6, 10]], `横蛇 ${p.id} unitAttackRanges`);
-                expectCells(fm.getMemberAttackRanges(p), [[6, 7], [6, 10]], `横蛇 ${p.id} getMemberAttackRanges`);
-            }
-            for (const p of [v1, v2]) {
-                expectCells(fV.unitAttackRanges[String(p.id)], [[9, 15], [12, 15]], `纵蛇 ${p.id} unitAttackRanges`);
-                expectCells(fm.getMemberAttackRanges(p), [[9, 15], [12, 15]], `纵蛇 ${p.id} getMemberAttackRanges`);
-            }
+            // 2 人横蛇：左端 h1 只打左外格 (6,7)；右端 h2 只打右外格 (6,10)
+            expectCells(fH.unitAttackRanges[String(h1.id)], [[6, 7]], '横蛇左端 h1 unitAttackRanges');
+            expectCells(fm.getMemberAttackRanges(h1), [[6, 7]], '横蛇左端 h1 getMemberAttackRanges');
+            expectCells(fH.unitAttackRanges[String(h2.id)], [[6, 10]], '横蛇右端 h2 unitAttackRanges');
+            expectCells(fm.getMemberAttackRanges(h2), [[6, 10]], '横蛇右端 h2 getMemberAttackRanges');
+            // 2 人纵蛇：上端 v1 只打上外格 (9,15)；下端 v2 只打下外格 (12,15)
+            expectCells(fV.unitAttackRanges[String(v1.id)], [[9, 15]], '纵蛇上端 v1 unitAttackRanges');
+            expectCells(fm.getMemberAttackRanges(v1), [[9, 15]], '纵蛇上端 v1 getMemberAttackRanges');
+            expectCells(fV.unitAttackRanges[String(v2.id)], [[12, 15]], '纵蛇下端 v2 unitAttackRanges');
+            expectCells(fm.getMemberAttackRanges(v2), [[12, 15]], '纵蛇下端 v2 getMemberAttackRanges');
             const linkPairs = fH.links.map(l => `${l.from.row},${l.from.col}>${l.to.row},${l.to.col}`).sort();
             assert(q(linkPairs) === q(['6,8>6,7', '6,9>6,10']), '横蛇 links 应为左端→左外、右端→右外：' + q(linkPairs));
             const opts = fm.getAttackOptionsForPiece(h1);
             assert(opts.length === 1 && opts[0].kind === 'snake' && opts[0].formationOwned === false, 'getAttackOptionsForPiece 应给出单位归属的蛇选项：' + q(opts));
-            expectCells(opts[0].cells, [[6, 7], [6, 10]], 'getAttackOptionsForPiece 横蛇');
+            expectCells(opts[0].cells, [[6, 7]], 'getAttackOptionsForPiece 横蛇左端仅左外格');
+            const opts2 = fm.getAttackOptionsForPiece(h2);
+            assert(opts2.length === 1 && opts2[0].formationOwned === false, 'getAttackOptionsForPiece 横蛇右端应给出单位归属选项');
+            expectCells(opts2[0].cells, [[6, 10]], 'getAttackOptionsForPiece 横蛇右端仅右外格');
             assert(fm.getUnityFormationUnitCount(h1) === 2 && fm.getUnityFormationUnitCount(v2) === 2, '2 人蛇人数应为 2');
 
             // 方向无关：8 个方向逐一验证（含斜向）
             const dirs = ['up', 'up-right', 'right', 'down-right', 'down', 'down-left', 'left', 'up-left'];
             for (const dir of dirs) {
-                for (const p of [h1, h2]) {
-                    p.direction = dir;
-                    expectCells(mgr.getAttackPositions(p), [[6, 7], [6, 10]], `横蛇成员方向=${dir} getAttackPositions`);
-                }
-                for (const p of [v1, v2]) {
-                    p.direction = dir;
-                    expectCells(mgr.getAttackPositions(p), [[9, 15], [12, 15]], `纵蛇成员方向=${dir} getAttackPositions`);
-                }
+                h1.direction = dir; h2.direction = dir; v1.direction = dir; v2.direction = dir;
+                expectCells(mgr.getAttackPositions(h1), [[6, 7]], `横蛇左端方向=${dir} getAttackPositions`);
+                expectCells(mgr.getAttackPositions(h2), [[6, 10]], `横蛇右端方向=${dir} getAttackPositions`);
+                expectCells(mgr.getAttackPositions(v1), [[9, 15]], `纵蛇上端方向=${dir} getAttackPositions`);
+                expectCells(mgr.getAttackPositions(v2), [[12, 15]], `纵蛇下端方向=${dir} getAttackPositions`);
             }
             h1.direction = 'up-left'; h2.direction = 'down-right'; v1.direction = 'left'; v2.direction = 'up';
 
@@ -360,14 +381,16 @@ function candsByCells(cands, positions) {
             const eR = setEnemyHp(place(m, 'archer', 6, 10, 2));
             refresh(m);
             const targets = mgr.getAttackTargets(h1);
-            expectCells(targets, [[6, 7], [6, 10]], 'getAttackTargets 横蛇两端');
+            expectCells(targets, [[6, 7]], 'getAttackTargets 横蛇左端只取左外格');
             assert(targets.every(t => t.piece && t.piece.player === 2 && !t.piece.isDead), '目标应只含敌方存活单位');
-            assert(targets.some(t => t.piece === eL) && targets.some(t => t.piece === eR), '目标应指向两端敌人');
-            return '2 横/2 纵 armorSnake；两端端格；8 方向每成员范围一致；links 正确；目标=两端敌人';
+            assert(targets.some(t => t.piece === eL) && !targets.some(t => t.piece === eR), 'h1 目标应只指向左端敌人，不含右端');
+            expectCells(mgr.getAttackTargets(h2), [[6, 10]], 'getAttackTargets 横蛇右端只取右外格');
+            assert(mgr.getAttackTargets(h2).some(t => t.piece === eR) && !mgr.getAttackTargets(h2).some(t => t.piece === eL), 'h2 目标应只指向右端敌人');
+            return '2 横/2 纵 armorSnake；attackCells=两端，成员各只打本端（h1→(6,7)、h2→(6,10)）；8 方向一致；links 正确；目标只取本端敌人';
         } finally { m.dispose(); }
     });
 
-    await check('B2 主游戏 3/5/6 人横蛇：整条成阵不截断，端格=最外侧，每名成员（含中间）范围均为两端', async () => {
+    await check('B2 主游戏 3/5/6 人横蛇：整条成阵不截断，attackCells=最外侧两端；仅首尾各有本端，中间成员无范围', async () => {
         const m = newMatch();
         try {
             const g = m.game, fm = g.formationManager, mgr = g.armorDestroyerManager;
@@ -390,10 +413,12 @@ function candsByCells(cands, positions) {
                 assert(list.length === 1 && list[0].armorSnake === true && list[0].direction === 'horizontal', `${grp.n} 人蛇应恰好 1 条 horizontal armorSnake`);
                 const f = list[0];
                 expectCells(f.attackCells, grp.ends, `${grp.n} 人蛇 attackCells`);
-                for (const p of grp.pieces) {
-                    expectCells(f.unitAttackRanges[String(p.id)], grp.ends, `${grp.n} 人蛇 ${p.id} unitAttackRanges`);
-                    expectCells(fm.getMemberAttackRanges(p), grp.ends, `${grp.n} 人蛇 ${p.id} getMemberAttackRanges`);
-                    expectCells(mgr.getAttackPositions(p), grp.ends, `${grp.n} 人蛇 ${p.id} getAttackPositions`);
+                for (let i = 0; i < grp.pieces.length; i++) {
+                    const p = grp.pieces[i];
+                    const want = i === 0 ? [grp.ends[0]] : (i === grp.pieces.length - 1 ? [grp.ends[1]] : []);
+                    expectCells(f.unitAttackRanges[String(p.id)], want, `${grp.n} 人蛇 ${p.id} unitAttackRanges`);
+                    expectCells(fm.getMemberAttackRanges(p), want, `${grp.n} 人蛇 ${p.id} getMemberAttackRanges`);
+                    expectCells(mgr.getAttackPositions(p), want, `${grp.n} 人蛇 ${p.id} getAttackPositions`);
                     assert(fm.getUnityFormationUnitCount(p) === grp.n, `${grp.n} 人蛇成员人数应为 ${grp.n}，实际 ${fm.getUnityFormationUnitCount(p)}`);
                 }
             }
@@ -419,9 +444,11 @@ function candsByCells(cands, positions) {
                 const seven = snakes(m7).filter(f => f.memberIds.length === 7);
                 assert(seven.length === 1 && seven[0].armorSnake === true, '7 人全破甲锥连续线也应成阵（无上限）');
                 expectCells(seven[0].attackCells, [[18, 1], [18, 9]], '7 人蛇端格');
-                expectCells(m7.game.armorDestroyerManager.getAttackPositions(m7.game.grid[18][5]), [[18, 1], [18, 9]], '7 人蛇中间成员范围');
+                expectCells(m7.game.armorDestroyerManager.getAttackPositions(m7.game.grid[18][2]), [[18, 1]], '7 人蛇左端成员范围');
+                expectCells(m7.game.armorDestroyerManager.getAttackPositions(m7.game.grid[18][5]), [], '7 人蛇中间成员无范围');
+                expectCells(m7.game.armorDestroyerManager.getAttackPositions(m7.game.grid[18][8]), [[18, 9]], '7 人蛇右端成员范围');
             } finally { m7.dispose(); }
-            return '3/5/6 人（另 7 人）均整条成阵；端格最外侧；每成员含中间范围=两端；6 人标记 6 位置/#6';
+            return '3/5/6 人（另 7 人）均整条成阵；attackCells=最外侧两端；首端只打左端、尾端只打右端、中间无范围；6 人标记 6 位置/#6';
         } finally { m.dispose(); }
     });
 
@@ -459,36 +486,47 @@ function candsByCells(cands, positions) {
             // 端格：armor 段两端外侧格（行3 左端=友军弓所在格 (3,2)、右端 (3,5)；行7 左端=友军弓格 (7,2)、右端 (7,9)）
             expectCells(armor2.attackCells, [[3, 2], [3, 5]], '行3 armor2 attackCells');
             expectCells(armor6.attackCells, [[7, 2], [7, 9]], '行7 armor6 attackCells');
-            for (const p of [subA, subB]) {
-                expectCells(armor2.unitAttackRanges[String(p.id)], [[3, 2], [3, 5]], `行3 armor2 ${p.id} 成员范围`);
-                expectCells(fm.getMemberAttackRanges(p), [[3, 2], [3, 5]], `行3 armor2 ${p.id} getMemberAttackRanges`);
-                expectCells(mgr.getAttackPositions(p), [[3, 2], [3, 5]], `行3 armor2 ${p.id} getAttackPositions`);
-            }
-            for (const p of six) {
-                expectCells(armor6.unitAttackRanges[String(p.id)], [[7, 2], [7, 9]], `行7 armor6 ${p.id} 成员范围`);
-                expectCells(fm.getMemberAttackRanges(p), [[7, 2], [7, 9]], `行7 armor6 ${p.id} getMemberAttackRanges`);
-                expectCells(mgr.getAttackPositions(p), [[7, 2], [7, 9]], `行7 armor6 ${p.id} getAttackPositions`);
+            // 2 人段：左端 subA 只打左外格 (3,2)；右端 subB 只打右外格 (3,5)
+            expectCells(armor2.unitAttackRanges[String(subA.id)], [[3, 2]], '行3 armor2 左端 subA 成员范围');
+            expectCells(fm.getMemberAttackRanges(subA), [[3, 2]], '行3 armor2 左端 subA getMemberAttackRanges');
+            expectCells(mgr.getAttackPositions(subA), [[3, 2]], '行3 armor2 左端 subA getAttackPositions');
+            expectCells(armor2.unitAttackRanges[String(subB.id)], [[3, 5]], '行3 armor2 右端 subB 成员范围');
+            expectCells(fm.getMemberAttackRanges(subB), [[3, 5]], '行3 armor2 右端 subB getMemberAttackRanges');
+            expectCells(mgr.getAttackPositions(subB), [[3, 5]], '行3 armor2 右端 subB getAttackPositions');
+            // 6 人段：仅 six[0]→(7,2)、six[5]→(7,9)；中间 4 人无范围
+            for (let i = 0; i < six.length; i++) {
+                const p = six[i];
+                const want = i === 0 ? [[7, 2]] : (i === six.length - 1 ? [[7, 9]] : []);
+                expectCells(armor6.unitAttackRanges[String(p.id)], want, `行7 armor6 ${p.id} 成员范围`);
+                expectCells(fm.getMemberAttackRanges(p), want, `行7 armor6 ${p.id} getMemberAttackRanges`);
+                expectCells(mgr.getAttackPositions(p), want, `行7 armor6 ${p.id} getAttackPositions`);
             }
             expectCells(mgr.getAttackPositions(leadArcher), [], '弓手不是破甲锥→不参与破甲锥蛇范围');
             assert(!all.some(f => f.cells.some(c => c.row === 11)), '行11 单个破甲锥/2 弓不应成阵');
             expectCells(mgr.getAttackPositions(lone), [[10, 6], [12, 6]], '单个破甲锥仍走旧两翼范围');
 
-            // 目标只取敌方：行3 左端是友军弓 → 过滤；右端放敌人 → 命中且不伤友军弓
+            // 目标只取敌方：行3 左端是友军弓 → 过滤；右端放敌人 → 只有右端 subB 能命中且不伤友军弓
             assert(mgr.getAttackTargets(subA).length === 0, '端格无敌人时目标应为空（友军弓不算目标）');
             const e3 = setEnemyHp(place(m, 'archer', 3, 5, 2));
             const e7 = setEnemyHp(place(m, 'archer', 7, 9, 2));
             refresh(m);
-            expectCells(mgr.getAttackTargets(subA), [[3, 5]], '行3 破甲锥目标只取右端敌人（左端友军弓被过滤）');
+            expectCells(mgr.getAttackTargets(subA), [], '行3 左端 subA 只打左端友军弓 → 目标为空');
+            expectCells(mgr.getAttackTargets(subB), [[3, 5]], '行3 右端 subB 目标只取右端敌人');
             const archerHp0 = leadArcher.health;
-            assert(mgr.handleAttackKey([subA]) === true, '行3 armor2 成员攻击应执行');
+            assert(mgr.handleAttackKey([subA]) === false, '行3 左端 subA 本端无敌人 → 攻击不执行');
+            assert(mgr.handleAttackKey([subB]) === true, '行3 右端 subB 攻击应执行');
             assert(e3.health === 84, '行3 右端敌人应 90→84（6 伤害），实际 ' + e3.health);
             assert(leadArcher.health === archerHp0, '行3 友军弓在端格内不应受伤：' + q({ before: archerHp0, after: leadArcher.health }));
             const frontHp0 = frontArcher.health;
             const midSix = six[3];   // 6 人段中间成员
-            assert(mgr.handleAttackKey([midSix]) === true, '行7 armor6 中间成员攻击应执行');
+            expectCells(mgr.getAttackTargets(midSix), [], '行7 6 人段中间成员无目标（无攻击范围）');
+            assert(mgr.handleAttackKey([midSix]) === false, '行7 armor6 中间成员不能攻击');
+            assert(e7.health === 90, '行7 中间成员攻击被拒后右端敌人不应掉血，实际 ' + e7.health);
+            assert(mgr.handleAttackKey([six[5]]) === true, '行7 右端 six[5] 攻击应执行');
             assert(e7.health === 84, '行7 右端敌人应 90→84（6 伤害），实际 ' + e7.health);
             assert(frontArcher.health === frontHp0, '行7 友军弓在端格内不应受伤');
-            assert(mgr.getAttackTargets(midSix).length === 1 && mgr.getAttackTargets(midSix)[0].piece === e7, '行7 armor6 目标应只含右端敌人（左端友军弓被过滤）');
+            assert(mgr.getAttackTargets(six[5]).length === 1 && mgr.getAttackTargets(six[5])[0].piece === e7, '行7 armor6 右端 six[5] 目标应只含右端敌人（左端友军弓被过滤）');
+            expectCells(mgr.getAttackTargets(six[0]), [], '行7 左端 six[0] 只打左端友军弓 → 目标为空');
 
             // 标记：清空后重标——行3 破甲锥同时有通用 3 人标记 + armor 2 人标记；弓手只有通用 3 人；行7 破甲锥只有 6 人 armor 标记，友军弓无标记
             clearMarks(g);
@@ -509,11 +547,11 @@ function candsByCells(cands, positions) {
             assert(near(g.movementManager.getActionPointCost(midSix), 1 / 6), '行7 破甲锥成本应为 1/6，实际 ' + g.movementManager.getActionPointCost(midSix));
             assert([...midSix.turnStartFormations.keys()].every(k => /^cand:.+#6$/.test(k)) && midSix.turnStartFormations.size === 1, '行7 破甲锥快照应只带 #6：' + q([...midSix.turnStartFormations.keys()]));
             assert(frontArcher.turnStartFormationStatus === false && near(g.movementManager.getActionPointCost(frontArcher), 1), '行7 友军弓不在阵型→1 AP，实际 ' + g.movementManager.getActionPointCost(frontArcher));
-            return '混线：通用3+armor2 并存、目标仅敌人、友军端格不受伤；友军+6armor→armor6 且弓不在蛇/AP=1；标记/AP 与注册表一致';
+            return '混线：通用3+armor2 并存、仅端点各自打本端、中间无范围/不能攻击、友军端格不受伤；友军+6armor→armor6 且弓不在蛇/AP=1；标记/AP 与注册表一致';
         } finally { m.dispose(); }
     });
 
-    await check('B4 主游戏十字交叉 5 破甲锥：横/纵两条 3 人蛇都成阵，中心范围=四端并集；标记/AP 快照均保留两条', async () => {
+    await check('B4 主游戏十字交叉 5 破甲锥：横/纵两条 3 人蛇都成阵；中心为两条蛇的中间成员→无范围；四端成员各只打本端；共用端点并集另测', async () => {
         const m = newMatch();
         try {
             const g = m.game, fm = g.formationManager, mgr = g.armorDestroyerManager;
@@ -530,14 +568,25 @@ function candsByCells(cands, positions) {
             assert(fH.memberIds.includes(String(center.id)) && fV.memberIds.includes(String(center.id)), '中心应同时属于两条蛇');
             expectCells(fH.attackCells, [[10, 8], [10, 12]], '横蛇端格');
             expectCells(fV.attackCells, [[8, 10], [12, 10]], '纵蛇端格');
-            const union = [[10, 8], [10, 12], [8, 10], [12, 10]];
-            expectCells(mgr.getAttackPositions(center), union, '交叉中心 getAttackPositions 并集');
-            expectCells(fm.getMemberAttackRanges(center), union, '交叉中心 getMemberAttackRanges 并集');
-            assert(fm.getAttackOptionsForPiece(center).length === 2, '交叉中心应有两个阵型攻击选项');
-            expectCells(mgr.getAttackPositions(left), [[10, 8], [10, 12]], '左端成员仅横蛇端格');
-            expectCells(mgr.getAttackPositions(right), [[10, 8], [10, 12]], '右端成员仅横蛇端格');
-            expectCells(mgr.getAttackPositions(top), [[8, 10], [12, 10]], '上端成员仅纵蛇端格');
-            expectCells(mgr.getAttackPositions(bottom), [[8, 10], [12, 10]], '下端成员仅纵蛇端格');
+            // 2026-12-22 澄清：中心在横/纵两条蛇里都是“中间成员”→ 该两条蛇都不给它范围 → 无范围、无攻击选项
+            expectCells(mgr.getAttackPositions(center), [], '交叉中心（两条蛇的中间成员）getAttackPositions 应为空');
+            expectCells(fm.getMemberAttackRanges(center), [], '交叉中心 getMemberAttackRanges 应为空');
+            assert(fm.getAttackOptionsForPiece(center).length === 0, '交叉中心（非端点）不应有阵型攻击选项：' + q(fm.getAttackOptionsForPiece(center)));
+            // 四端成员各自只打本端
+            expectCells(mgr.getAttackPositions(left), [[10, 8]], '左端成员仅左外格');
+            expectCells(mgr.getAttackPositions(right), [[10, 12]], '右端成员仅右外格');
+            expectCells(mgr.getAttackPositions(top), [[8, 10]], '上端成员仅上外格');
+            expectCells(mgr.getAttackPositions(bottom), [[12, 10]], '下端成员仅下外格');
+            // 在四个端格放敌人：中心无法攻击；每个端点只命中自己那端的敌人
+            const eL = setEnemyHp(place(m, 'archer', 10, 8, 2));
+            const eR = setEnemyHp(place(m, 'archer', 10, 12, 2));
+            const eT = setEnemyHp(place(m, 'archer', 8, 10, 2));
+            const eB = setEnemyHp(place(m, 'archer', 12, 10, 2));
+            refresh(m);
+            assert(mgr.handleAttackKey([center]) === false, '交叉中心无范围，不能攻击');
+            assert(eL.health === 90 && eR.health === 90 && eT.health === 90 && eB.health === 90, '中心攻击被拒后四端敌人不应掉血');
+            assert(mgr.handleAttackKey([left]) === true, '左端成员攻击应执行');
+            assert(eL.health === 84 && eR.health === 90 && eT.health === 90 && eB.health === 90, '左端只应命中左外格敌人：' + q([eL.health, eR.health, eT.health, eB.health]));
 
             // checkSnakeFormations 标记：清空后重标，中心同时拥有横向+纵向两条 3 人标记
             clearMarks(g);
@@ -555,8 +604,43 @@ function candsByCells(cands, positions) {
             assert(near(g.movementManager.getActionPointCost(center), 1 / 3), '交叉中心首次移动应为 1/3 AP，实际 ' + g.movementManager.getActionPointCost(center));
             assert(center.turnStartFormations.size === 2 && [...center.turnStartFormations.keys()].every(k => /^cand:.+#3$/.test(k)), '交叉中心回合开始快照应为 2 条 #3：' + q([...center.turnStartFormations.keys()]));
             assert(fm.getUnityFormationUnitCountFromFormations(center.turnStartFormations) === 3, '交叉中心快照最大人数应为 3');
-            return '横/纵 3 人蛇并发；中心并集 4 格；标记 2 条；AP 快照 2×#3 → 1/3';
+            return '横/纵 3 人蛇并发；中心为中间成员→无范围/无选项/不能攻击；四端各只打本端；标记 2 条；AP 快照 2×#3 → 1/3';
         } finally { m.dispose(); }
+
+        // 共用端点（L 形两条 2 人蛇）：A 同时是横蛇左端与纵蛇上端 → 范围=两条蛇各自分给它的端格并集；
+        // B/C 只各拿自己那 1 格；其他成员不共享。
+        const m2 = newMatch();
+        try {
+            const g = m2.game, fm = g.formationManager, mgr = g.armorDestroyerManager;
+            const A = place(m2, 'armor_destroyer', 12, 10, 1, { direction: 'up-left' });
+            const B = place(m2, 'armor_destroyer', 12, 11, 1, { direction: 'left' });
+            const C = place(m2, 'armor_destroyer', 13, 10, 1, { direction: 'down' });
+            refresh(m2);
+            const all = snakes(m2);
+            assert(all.length === 2 && all.every(f => f.armorSnake === true), 'L 形应检出横/纵两条 armorSnake，实际 ' + all.length);
+            const fH = all.find(f => f.direction === 'horizontal'), fV = all.find(f => f.direction === 'vertical');
+            assert(fH && fV && fH.memberIds.length === 2 && fV.memberIds.length === 2, 'L 形应为两条 2 人蛇');
+            expectCells(fH.attackCells, [[12, 9], [12, 12]], 'L 横蛇 attackCells');
+            expectCells(fV.attackCells, [[11, 10], [14, 10]], 'L 纵蛇 attackCells');
+            // A 是两条蛇的端点：并集 = 左外格 (12,9) + 上外格 (11,10)
+            expectCells(mgr.getAttackPositions(A), [[12, 9], [11, 10]], '共用端点 A getAttackPositions 并集');
+            expectCells(fm.getMemberAttackRanges(A), [[12, 9], [11, 10]], '共用端点 A getMemberAttackRanges 并集');
+            const aOpts = fm.getAttackOptionsForPiece(A);
+            assert(aOpts.length === 2 && aOpts.every(o => o.cells.length === 1), '共用端点 A 应有两个阵型选项、各 1 格：' + q(aOpts));
+            assert(q(aOpts.map(o => rcKey(o.cells[0].row, o.cells[0].col)).sort()) === q(['11,10', '12,9']), 'A 两选项应分别为 (11,10)/(12,9)：' + q(aOpts));
+            // B/C 只各拿自己那 1 格，不共享 A 的并集
+            expectCells(mgr.getAttackPositions(B), [[12, 12]], 'B 只打横蛇右外格');
+            expectCells(mgr.getAttackPositions(C), [[14, 10]], 'C 只打纵蛇下外格');
+            expectCells(fm.getMemberAttackRanges(B), [[12, 12]], 'B 注册表范围');
+            expectCells(fm.getMemberAttackRanges(C), [[14, 10]], 'C 注册表范围');
+            // A 攻击同时命中两条蛇分给它的两个端格敌人
+            const e1 = setEnemyHp(place(m2, 'archer', 12, 9, 2));
+            const e2 = setEnemyHp(place(m2, 'archer', 11, 10, 2));
+            refresh(m2);
+            assert(mgr.handleAttackKey([A]) === true, '共用端点 A 攻击应执行');
+            assert(e1.health === 84 && e2.health === 84, 'A 应同时命中 (12,9)/(11,10) 两个端格敌人：' + q([e1.health, e2.health]));
+            return 'L 形共用端点：A=横左端∪纵上端=(12,9)/(11,10)；B/C 各仅本端 1 格；A 一次攻击双端命中';
+        } finally { m2.dispose(); }
     });
 
     await check('B5 越界端格忽略：贴近棋盘边界的 2 人横/纵蛇只返回界内端格', async () => {
@@ -572,13 +656,19 @@ function candsByCells(cands, positions) {
             refresh(m);
             const all = snakes(m);
             assert(all.length === 4 && all.every(f => f.armorSnake === true), `应有 4 条边界 armorSnake，实际 ${all.length}：${q(all.map(f => ({ d: f.direction, c: f.cells })))}`);
-            expectCells(mgr.getAttackPositions(hLeft1), [[0, 2]], '左上横蛇仅右端界内');
-            expectCells(mgr.getAttackPositions(hLeft2), [[0, 2]], '左上横蛇右端成员仅右端');
-            expectCells(mgr.getAttackPositions(hRight1), [[0, 47]], '右上横蛇仅左端界内');
-            expectCells(mgr.getAttackPositions(vTop1), [[2, 5]], '上边界纵蛇仅下端界内');
-            expectCells(mgr.getAttackPositions(vTop3), [[2, 45]], '右上纵蛇仅下端界内');
-            expectCells(fm.getMemberAttackRanges(hLeft1), [[0, 2]], '左上横蛇注册表范围仅界内');
-            expectCells(fm.getMemberAttackRanges(vTop1), [[2, 5]], '上边界纵蛇注册表范围仅界内');
+            // 越界端点的成员范围为空；另一端成员只拿自己那 1 格（2026-12-22 澄清）
+            expectCells(mgr.getAttackPositions(hLeft1), [], '左上横蛇左端越界→左端成员无范围');
+            expectCells(mgr.getAttackPositions(hLeft2), [[0, 2]], '左上横蛇右端成员仅右外格');
+            expectCells(mgr.getAttackPositions(hRight1), [[0, 47]], '右上横蛇左端成员仅左外格');
+            expectCells(mgr.getAttackPositions(hRight2), [], '右上横蛇右端越界→右端成员无范围');
+            expectCells(mgr.getAttackPositions(vTop1), [], '上边界纵蛇上端越界→上端成员无范围');
+            expectCells(mgr.getAttackPositions(vTop2), [[2, 5]], '上边界纵蛇下端成员仅下外格');
+            expectCells(mgr.getAttackPositions(vTop3), [], '右上纵蛇上端越界→上端成员无范围');
+            expectCells(mgr.getAttackPositions(vTop4), [[2, 45]], '右上纵蛇下端成员仅下外格');
+            expectCells(fm.getMemberAttackRanges(hLeft1), [], '左上横蛇左端越界→注册表范围为空');
+            expectCells(fm.getMemberAttackRanges(hLeft2), [[0, 2]], '左上横蛇右端注册表范围仅界内端格');
+            expectCells(fm.getMemberAttackRanges(vTop1), [], '上边界纵蛇上端越界→注册表范围为空');
+            expectCells(fm.getMemberAttackRanges(vTop2), [[2, 5]], '上边界纵蛇下端注册表范围仅界内端格');
             const fHl = fm.getFormationsForPiece(hLeft1.id).find(f => f.direction === 'horizontal');
             assert(fHl && fHl.links.length === 1 && fHl.links[0].from.col === 1 && fHl.links[0].to.row === 0 && fHl.links[0].to.col === 2, '越界端不应出现在 links，且应只保留界内端：' + q(fHl && fHl.links));
             expectCells(fHl.attackCells, [[0, 2]], '左上横蛇注册表 attackCells');
@@ -587,22 +677,22 @@ function candsByCells(cands, positions) {
             expectCells(fHr.attackCells, [[0, 47]], '右上横蛇注册表 attackCells');
             assert(fHr.links.length === 1 && fHr.links[0].from.col === 48 && fHr.links[0].to.col === 47, '右上横蛇越界右端不应进 links：' + q(fHr.links));
             assert(vTop2 && hRight2 && vTop4, '其余成员应已放置');
-            return '4 条边界蛇：左/上/右越界端均被忽略，仅保留界内端格与对应 links';
+            return '4 条边界蛇：左/上/右越界端均被忽略；越界端点成员无范围，另一端成员仅拿界内本端 1 格；links/attackCells 保留界内端';
         } finally { m.dispose(); }
     });
 
-    await check('B6 handleAttackKey/showAttackIndicators：每成员可打两端、每回合一次、两端同受击；6 基础伤害+破甲穿透生效', async () => {
+    await check('B6 handleAttackKey/showAttackIndicators：每成员只打自己那端、每回合一次；6 基础伤害+破甲穿透生效', async () => {
         const m = newMatch();
         try {
             const g = m.game, mgr = g.armorDestroyerManager;
-            const a = place(m, 'armor_destroyer', 10, 10, 1, { direction: 'up-left' });
-            const b = place(m, 'armor_destroyer', 10, 11, 1, { direction: 'down-right' });
+            const a = place(m, 'armor_destroyer', 10, 10, 1, { direction: 'up-left' });   // 左端 → (10,9)
+            const b = place(m, 'armor_destroyer', 10, 11, 1, { direction: 'down-right' }); // 右端 → (10,12)
             const left = setEnemyHp(place(m, 'archer', 10, 9, 2));
             const right = setEnemyHp(place(m, 'spearman', 10, 12, 2));
             refresh(m);
             assert(right.armor && right.armor.value === 3 && right.armor.durability === 8, '前置：长矛兵护甲应为 3/8，实际 ' + q(right.armor));
 
-            // showAttackIndicators：两个成员各贡献两端 → 唯二端格 + armor-destroyer 样式
+            // showAttackIndicators：a 只贡献左端 1 格、b 只贡献右端 1 格 → 共 2 输入格 + armor-destroyer 样式
             const origShowRange = mgr.showRangeCells;
             let captured = null;
             mgr.showRangeCells = (cells, spec) => {
@@ -613,37 +703,36 @@ function candsByCells(cands, positions) {
             try { indicatorCount = mgr.showAttackIndicators([a, b]); }
             finally { mgr.showRangeCells = origShowRange; }
             assert(captured && indicatorCount > 0, 'showAttackIndicators 应调用 showRangeCells 且有格子');
-            // 两个成员各自给出两端 → 4 个输入格，实际 showRangeCells 去重为唯二端格
             const uniqueIndicators = [...new Map(captured.cells.map(c => [rcKey(c.row, c.col), c])).values()];
             expectCells(uniqueIndicators, [[10, 9], [10, 12]], 'showAttackIndicators 指示格');
-            assert(captured.cells.length === 4, 'showAttackIndicators 应汇总两名成员各 2 格（共 4 输入格），实际 ' + captured.cells.length);
+            assert(captured.cells.length === 2, 'showAttackIndicators 应汇总两名成员各 1 格（共 2 输入格），实际 ' + captured.cells.length);
             assert(captured.spec && captured.spec.mode === 'absolute' && /armor-destroyer-attack/.test(captured.spec.className || ''), 'showAttackIndicators 样式/mode 不对：' + q(captured.spec));
 
-            // 仅 a 攻击：a 的范围=左右两端 → 两个端格敌人各受 6 伤害（左：无甲；右：护甲 3 被破甲 6 穿透仍为 6）
+            // 仅 a 攻击：a 是左端 → 只命中左端；右端（护甲 3）不受影响
             assert(mgr.handleAttackKey([a]) === true, 'handleAttackKey([a]) 应成功');
             assert(left.health === 84, `左端无甲目标应 90→84（6 伤害），实际 ${left.health}`);
-            assert(right.health === 84, `右端护甲 3 目标应 90→84（破甲 6 穿透全额 6），实际 ${right.health}`);
-            assert(right.armor.durability === 7, '破甲命中应扣 1 点护甲耐久（8→7），实际 ' + right.armor.durability);
+            assert(right.health === 90 && right.armor.durability === 8, `a 只打左端，右端不应掉血/掉甲：hp=${right.health} dur=${right.armor.durability}`);
             assert(mgr.usedThisTurn.has(a.id) && !mgr.usedThisTurn.has(b.id), '只有已行动的 a 应进入 usedThisTurn');
             // 同成员每回合一次：再次 handleAttackKey 不再造成伤害
             assert(mgr.handleAttackKey([a]) === false, '同一成员本回合第二次攻击应被拒');
-            assert(left.health === 84 && right.health === 84, '同成员第二次攻击不应再造成伤害');
+            assert(left.health === 84 && right.health === 90, '同成员第二次攻击不应再造成伤害');
 
-            // b 也攻击：同两个端格敌人再各受 6 伤害（两端同受两次）
+            // b 攻击：b 是右端 → 只命中右端；护甲 3 被破甲 6 穿透仍为 6 伤害，耐久 8→7
             assert(mgr.usedThisTurn.size === 1, '此时 usedThisTurn 应仍只有 1 人');
             assert(mgr.handleAttackKey([b]) === true, 'handleAttackKey([b]) 应成功');
-            assert(left.health === 78 && right.health === 78, `两名成员都打两端后两端应各受 12 伤害（90→78），实际左 ${left.health} 右 ${right.health}`);
-            assert(right.armor.durability === 6, '第二次破甲命中再扣 1 耐久（7→6），实际 ' + right.armor.durability);
+            assert(right.health === 84, `右端护甲 3 目标应 90→84（破甲 6 穿透全额 6），实际 ${right.health}`);
+            assert(right.armor.durability === 7, '破甲命中应扣 1 点护甲耐久（8→7），实际 ' + right.armor.durability);
+            assert(left.health === 84, 'b 只打右端，左端不应再掉血，实际 ' + left.health);
             assert(mgr.usedThisTurn.has(a.id) && mgr.usedThisTurn.has(b.id), '两名成员应都在 usedThisTurn 中');
             // 两人都用过后再调用 [a,b]：无任何效果
             assert(mgr.handleAttackKey([a, b]) === false, '两成员均已行动后 handleAttackKey([a,b]) 应返回 false');
-            assert(left.health === 78 && right.health === 78, '均行动过后血量不应再变');
+            assert(left.health === 84 && right.health === 84, '均行动过后血量不应再变');
 
             // 回合切换会通过统一管理器重置清空 usedThisTurn
             g.playerManager.currentPlayerId = 1;
             g.turnManager.resetAllManagersTurnUsage(1, 2);
             assert(mgr.usedThisTurn.size === 0, '回合切换 resetAllManagersTurnUsage 应清空破甲锥 usedThisTurn');
-            return '指示器=两端；a/b 各打一次 → 两端各 90→78；同成员二次拒绝；护甲 3 被穿透伤害 6 耐久 8→6；回合重置清空';
+            return '指示器=两端各 1 格（共 2 输入格）；a 只打左端 90→84、b 只打右端 90→84（护甲 3 穿透 6、耐久 8→7）；同成员二次拒绝；回合重置清空';
         } finally { m.dispose(); }
     });
 
@@ -716,11 +805,11 @@ function candsByCells(cands, positions) {
             const f9 = findArmor([[9, 3], [9, 4]], '行9');
             assert(f9.player === 1 && f9.memberIds.sort().join(',') === [String(p1a.id), String(p1b.id)].sort().join(','), '行9 armor 段成员应只含 P1 两人');
             expectCells(f9.attackCells, [[9, 2], [9, 5]], '行9 armor 段端格（两侧敌人格）');
-            expectCells(mgr.getAttackPositions(p1a), [[9, 2], [9, 5]], '行9 manager 端格');
-            expectCells(mgr.getAttackPositions(p1b), [[9, 2], [9, 5]], '行9 manager 第二成员端格');
-            expectCells(mgr.getAttackTargets(p1a), [[9, 2], [9, 5]], '行9 目标=两侧敌人');
+            expectCells(mgr.getAttackPositions(p1a), [[9, 2]], '行9 左端 p1a 只拿左外格');
+            expectCells(mgr.getAttackPositions(p1b), [[9, 5]], '行9 右端 p1b 只拿右外格');
+            expectCells(mgr.getAttackTargets(p1a), [[9, 2]], '行9 p1a 目标=左端敌人');
             assert(mgr.handleAttackKey([p1a]) === true, '行9 armor 段攻击应执行');
-            assert(eL.health === 84 && eR.health === 84, '行9 两端敌人应各受 6 伤害：' + q([eL.health, eR.health]));
+            assert(eL.health === 84 && eR.health === 90, '行9 p1a 只应命中左端敌人 90→84，右端不变：' + q([eL.health, eR.health]));
 
             // 行12：不同玩家邻居即断；P1/P2 各自 2 人段，端格落在对方破甲锥格上
             const f12p1 = findArmor([[12, 3], [12, 4]], '行12 P1');
@@ -729,18 +818,22 @@ function candsByCells(cands, positions) {
             assert(f12p2.player === 2 && f12p2.memberIds.sort().join(',') === [String(r1.id), String(r2.id)].sort().join(',') && !f12p2.memberIds.includes(String(q1.id)), '行12 P2 段应只含 P2 两名破甲锥：' + q(f12p2.memberIds));
             expectCells(f12p1.attackCells, [[12, 2], [12, 5]], '行12 P1 段端格（右端=相邻 P2 破甲锥格）');
             expectCells(f12p2.attackCells, [[12, 4], [12, 7]], '行12 P2 段端格（左端=相邻 P1 破甲锥格）');
-            expectCells(mgr.getAttackPositions(q1), [[12, 2], [12, 5]], '行12 P1 成员 manager 端格');
-            expectCells(mgr.getAttackPositions(r1), [[12, 4], [12, 7]], '行12 P2 成员 manager 端格');
-            expectCells(mgr.getAttackPositions(q2), [[12, 2], [12, 5]], '行12 P1 第二成员 manager 端格');
+            expectCells(mgr.getAttackPositions(q1), [[12, 2]], '行12 P1 左端 q1 只拿左外格');
+            expectCells(mgr.getAttackPositions(q2), [[12, 5]], '行12 P1 右端 q2 只拿右外格（相邻 P2 破甲锥格）');
+            expectCells(mgr.getAttackPositions(r1), [[12, 4]], '行12 P2 左端 r1 只拿左外格（相邻 P1 破甲锥格）');
+            expectCells(mgr.getAttackPositions(r2), [[12, 7]], '行12 P2 右端 r2 只拿右外格');
 
             // 行15：两端友军弓 → 端格=两个友军格；目标为空，攻击不执行，不伤友军
             const f15 = findArmor([[15, 3], [15, 4]], '行15');
             assert(f15.memberIds.sort().join(',') === [String(fA.id), String(fB.id)].sort().join(',') && !f15.memberIds.includes(String(fL.id)) && !f15.memberIds.includes(String(fR.id)), '行15 armor 段成员应只含 2 名破甲锥，不含友军弓');
             expectCells(f15.attackCells, [[15, 2], [15, 5]], '行15 armor 段端格（两侧友军弓格）');
-            expectCells(mgr.getAttackPositions(fA), [[15, 2], [15, 5]], '行15 manager 端格');
+            expectCells(mgr.getAttackPositions(fA), [[15, 2]], '行15 左端 fA 只拿左外格');
+            expectCells(mgr.getAttackPositions(fB), [[15, 5]], '行15 右端 fB 只拿右外格');
             assert(mgr.getAttackTargets(fA).length === 0, '行15 端格均为友军 → 目标为空');
+            assert(mgr.getAttackTargets(fB).length === 0, '行15 右端也是友军 → fB 目标为空');
             const fLhp = fL.health, fRhp = fR.health;
             assert(mgr.handleAttackKey([fA]) === false, '行15 端格仅友军 → 攻击不应执行');
+            assert(mgr.handleAttackKey([fB]) === false, '行15 fB 端格仅友军 → 攻击不应执行');
             assert(fL.health === fLhp && fR.health === fRhp, '行15 友军弓不应受伤：' + q([fL.health, fR.health]));
             assert(genericSnakes.some(f => f.cells.every(c => c.row === 15) && f.memberIds.length === 4), '行15 应仍有旧通用 4 人蛇（含两侧弓手）');
 
@@ -748,8 +841,10 @@ function candsByCells(cands, positions) {
             const f18 = findArmor([[18, 3], [18, 4]], '行18');
             assert(f18.memberIds.sort().join(',') === [String(edgeA.id), String(edgeB.id)].sort().join(','), '行18 armor 段成员应只含 2 名破甲锥');
             expectCells(f18.attackCells, [[18, 2], [18, 5]], '行18 armor 段端格（左敌右友）');
-            expectCells(mgr.getAttackPositions(edgeA), [[18, 2], [18, 5]], '行18 manager 端格');
+            expectCells(mgr.getAttackPositions(edgeA), [[18, 2]], '行18 左端 edgeA 只拿左外格（敌）');
+            expectCells(mgr.getAttackPositions(edgeB), [[18, 5]], '行18 右端 edgeB 只拿右外格（友）');
             expectCells(mgr.getAttackTargets(edgeA), [[18, 2]], '行18 目标只含左端敌人（右端友军弓被过滤）');
+            expectCells(mgr.getAttackTargets(edgeB), [], '行18 右端 edgeB 只打友军格 → 无目标');
             const friendHp0 = edgeFriend.health;
             assert(mgr.handleAttackKey([edgeA]) === true, '行18 armor 段攻击应执行');
             assert(edgeEnemy.health === 84, '行18 左端敌人应 90→84，实际 ' + edgeEnemy.health);
@@ -779,7 +874,7 @@ function candsByCells(cands, positions) {
             assert(near(g.movementManager.getActionPointCost(q1), 1 / 2), '行12 P1 破甲锥成本应为 1/2，实际 ' + g.movementManager.getActionPointCost(q1));
             assert(near(g.movementManager.getActionPointCost(fL), 1 / 4), '行15 友军弓成本应为 1/4，实际 ' + g.movementManager.getActionPointCost(fL));
             assert(near(g.movementManager.getActionPointCost(edgeFriend), 1 / 3), '行18 友军弓成本应为 1/3，实际 ' + g.movementManager.getActionPointCost(edgeFriend));
-            return '行9 敌夹2→armor2 伤两端；行12 P1/P2 各2 互为边界；行15 友夹2→通用4+armor2、不伤友军、AP 1/4；行18 敌友各端→目标仅敌、AP 1/3；标记与注册表一致';
+            return '行9 敌夹2→各打本端（p1a 仅伤左端）；行12 P1/P2 各2 互为边界、各只拿本端；行15 友夹2→通用4+armor2、两端均不伤友军、AP 1/4；行18 敌友各端→左端仅敌/右端无目标、AP 1/3；标记与注册表一致';
         } finally { m.dispose(); }
     });
 
@@ -856,7 +951,9 @@ function candsByCells(cands, positions) {
             // 续玩后重算回合开始快照：2/3/6 蛇仍被识别、成本不变
             g2.formationManager.refreshRegistry();
             assert(q(snakes(m2).map(f => f.memberIds.length).sort((a, b) => a - b)) === q([2, 3, 6]), '续玩后注册表应仍检出 2/3/6 三条蛇：' + q(snakes(m2).map(f => f.memberIds.length)));
-            expectCells(m2.game.armorDestroyerManager.getAttackPositions(g2.grid[9][4]), [[9, 1], [9, 8]], '续玩后 6 人蛇中间成员范围');
+            expectCells(m2.game.armorDestroyerManager.getAttackPositions(g2.grid[9][2]), [[9, 1]], '续玩后 6 人蛇左端成员范围');
+            expectCells(m2.game.armorDestroyerManager.getAttackPositions(g2.grid[9][4]), [], '续玩后 6 人蛇中间成员无范围');
+            expectCells(m2.game.armorDestroyerManager.getAttackPositions(g2.grid[9][7]), [[9, 8]], '续玩后 6 人蛇右端成员范围');
             snapshotAP(g2);
             for (const s of samples) {
                 const p = g2.grid[s.row][s.col];
@@ -878,18 +975,19 @@ function candsByCells(cands, positions) {
 
     /* ═══════════════ D. 在线权威 AuthoritativeMatch ═══════════════ */
 
-    await check('D1 权威 2 人蛇端格攻击：accepted/目标掉血、方向无关、非端格被拒、同成员每回合一次', async () => {
+    await check('D1 权威 2 人蛇端格攻击：accepted/目标掉血、方向无关、每人只打本端（另一端被拒）、非端格被拒、同成员每回合一次', async () => {
         const m = newMatch();
         try {
             const g = m.game, mgr = g.armorDestroyerManager;
-            const a = place(m, 'armor_destroyer', 10, 10, 1, { direction: 'right' });       // 主方向：旧范围=上/下两翼
-            const b = place(m, 'armor_destroyer', 10, 11, 1, { direction: 'up-left' });     // 斜向：旧规则完全无范围
+            const a = place(m, 'armor_destroyer', 10, 10, 1, { direction: 'right' });       // 左端 → (10,9)；主方向旧范围=上/下两翼
+            const b = place(m, 'armor_destroyer', 10, 11, 1, { direction: 'up-left' });     // 右端 → (10,12)；斜向旧规则无范围
             const left = setEnemyHp(place(m, 'archer', 10, 9, 2));
             const right = setEnemyHp(place(m, 'archer', 10, 12, 2));
             const trap = setEnemyHp(place(m, 'archer', 11, 10, 2));   // a 朝右时旧范围的下翼格（非端格）
             refresh(m);
             assert(g.playerManager.currentPlayerId === 1, '前置：当前行动方应为 P1，实际 ' + g.playerManager.currentPlayerId);
-            expectCells(mgr.getAttackTargets(a), [[10, 9], [10, 12]], '权威前置：a 目标应为两端敌人');
+            expectCells(mgr.getAttackTargets(a), [[10, 9]], '权威前置：a（左端）目标只含左端敌人');
+            expectCells(mgr.getAttackTargets(b), [[10, 12]], '权威前置：b（右端）目标只含右端敌人');
             assert(!mgr.getAttackTargets(a).some(t => t.piece === trap), 'a 目标不应包含旧两翼格 (11,10) 的敌人');
 
             // 非端格（旧两翼格）攻击：权威端按新范围拒绝，不得掉血/不得误伤端格
@@ -898,34 +996,43 @@ function candsByCells(cands, positions) {
             assert(trap.health === 90 && left.health === 90 && right.health === 90, '被拒攻击不应造成任何掉血：' + q([trap.health, left.health, right.health]));
             assert(!mgr.usedThisTurn.has(a.id), '被拒攻击不应消耗 a 的本回合攻击');
 
-            // a 朝右（旧规则会打上/下两翼）→ 权威端允许攻击左端格 (10,9)，命中 6 点
+            // 左端 a 攻击右端格（另一端）→ 不在自己的范围 → 拒绝，不消耗
+            const aWrong = await m.applyIntent(1, { type: 'attack', from: { row: 10, col: 10 }, target: { row: 10, col: 12 } });
+            assert(aWrong.ok === false && aWrong.code === 'illegal_attack', 'a（左端）攻击右端格应被拒：' + q({ ok: aWrong.ok, code: aWrong.code, err: aWrong.error, acc: aWrong.accepted }));
+            assert(right.health === 90 && left.health === 90 && !mgr.usedThisTurn.has(a.id), 'a 打另一端被拒后不得掉血/消耗');
+
+            // a 朝右（旧规则会打上/下两翼）→ 权威端允许攻击自己那端左端格 (10,9)，命中 6 点；只命中左端
             const rLeft = await m.applyIntent(1, { type: 'attack', from: { row: 10, col: 10 }, target: { row: 10, col: 9 } });
             assert(rLeft.ok, 'a 攻击左端格应 accepted：' + q({ ok: rLeft.ok, code: rLeft.code, err: rLeft.error, acc: rLeft.accepted }));
             assert(rLeft.accepted && rLeft.accepted.damaged === true && rLeft.accepted.targetId === left.id, 'a 左端攻击 accepted 应标记 damaged 且 targetId=左端敌人：' + q(rLeft.accepted));
             assert(rLeft.accepted.targetHp === 84 && left.health === 84, `左端目标应 90→84，实际 accepted=${rLeft.accepted && rLeft.accepted.targetHp} hp=${left.health}`);
-            // 每名成员范围=两端：a 的这次攻击同时覆盖右端在范围内的敌人；旧两翼格 (11,10) 的敌人不受影响
-            assert(right.health === 84 && trap.health === 90, 'a 的范围=两端：右端敌人也应受伤，旧两翼格不受伤：' + q([left.health, right.health, trap.health]));
+            assert(right.health === 90 && trap.health === 90, 'a 只打左端：右端敌人与旧两翼格均不受伤：' + q([left.health, right.health, trap.health]));
             assert(mgr.usedThisTurn.has(a.id), 'a 攻击后应进入 usedThisTurn');
-            // 同成员本回合再次攻击（即使目标是另一端）：管理器 usedThisTurn 拒绝，不再掉血
-            const againA = await m.applyIntent(1, { type: 'attack', from: { row: 10, col: 10 }, target: { row: 10, col: 12 } });
+            // 同成员本回合再次攻击：管理器 usedThisTurn 拒绝，不再掉血
+            const againA = await m.applyIntent(1, { type: 'attack', from: { row: 10, col: 10 }, target: { row: 10, col: 9 } });
             assert(againA.ok === false && againA.code === 'illegal_attack', '同一成员 a 本回合第二次攻击应被拒：' + q({ ok: againA.ok, code: againA.code, acc: againA.accepted }));
-            assert(left.health === 84 && right.health === 84, 'a 被拒的第二次攻击不应再造成伤害：' + q([left.health, right.health]));
+            assert(left.health === 84 && right.health === 90, 'a 被拒的第二次攻击不应再造成伤害：' + q([left.health, right.health]));
 
-            // b 斜向朝 up-left（旧规则无范围）→ 权威端允许攻击右端格 (10,12)，两端敌人再各受 6 点
+            // 右端 b 攻击左端格（另一端）→ 拒绝，不消耗
+            const bWrong = await m.applyIntent(1, { type: 'attack', from: { row: 10, col: 11 }, target: { row: 10, col: 9 } });
+            assert(bWrong.ok === false && bWrong.code === 'illegal_attack', 'b（右端）攻击左端格应被拒：' + q({ ok: bWrong.ok, code: bWrong.code, err: bWrong.error, acc: bWrong.accepted }));
+            assert(left.health === 84 && right.health === 90 && !mgr.usedThisTurn.has(b.id), 'b 打另一端被拒后不得掉血/消耗');
+
+            // b 斜向朝 up-left（旧规则无范围）→ 权威端允许攻击自己那端右端格 (10,12)，只命中右端
             const rRight = await m.applyIntent(1, { type: 'attack', from: { row: 10, col: 11 }, target: { row: 10, col: 12 } });
             assert(rRight.ok, 'b（斜向）攻击右端格应 accepted（方向无关）：' + q({ ok: rRight.ok, code: rRight.code, err: rRight.error, acc: rRight.accepted }));
             assert(rRight.accepted && rRight.accepted.damaged === true && rRight.accepted.targetId === right.id, 'b 右端攻击 accepted 应标记 damaged 且 targetId=右端敌人：' + q(rRight.accepted));
-            assert(right.health === 78 && rRight.accepted.targetHp === 78, `右端目标应 84→78，实际 accepted=${rRight.accepted && rRight.accepted.targetHp} hp=${right.health}`);
-            assert(left.health === 78 && trap.health === 90, 'b 攻击后左端敌人也应再受 6 点（同两端范围），旧两翼格不变：' + q([left.health, right.health, trap.health]));
+            assert(right.health === 84 && rRight.accepted.targetHp === 84, `右端目标应 90→84，实际 accepted=${rRight.accepted && rRight.accepted.targetHp} hp=${right.health}`);
+            assert(left.health === 84 && trap.health === 90, 'b 只打右端：左端敌人不再掉血、旧两翼格不变：' + q([left.health, right.health, trap.health]));
             assert(mgr.usedThisTurn.has(a.id) && mgr.usedThisTurn.has(b.id), 'a、b 都应已进入 usedThisTurn');
             const againB = await m.applyIntent(1, { type: 'attack', from: { row: 10, col: 11 }, target: { row: 10, col: 12 } });
             assert(againB.ok === false && againB.code === 'illegal_attack', '同一成员 b 本回合第二次攻击应被拒');
-            assert(left.health === 78 && right.health === 78, 'b 被拒的第二次攻击不应再造成伤害');
-            return `非端格(11,10) 拒绝；a 朝右打左端→两端 90→84；b 斜向打右端→两端 84→78（各两次 6 伤害）；同成员二次均拒`;
+            assert(left.health === 84 && right.health === 84, 'b 被拒的第二次攻击不应再造成伤害');
+            return '非端格(11,10)拒；a 打右端被拒→打左端 90→84；b 打左端被拒→打右端 90→84；各只命中本端、旧两翼格不变；同成员二次均拒';
         } finally { m.dispose(); }
     });
 
-    await check('D2 权威 6 人蛇中间成员攻击端格：打破旧 3~5 上限，端格以整条最外侧为准', async () => {
+    await check('D2 权威 6 人蛇：中间成员无范围/不能攻击；首尾各只打本端（最外侧端格）', async () => {
         const m = newMatch();
         try {
             const g = m.game;
@@ -935,16 +1042,26 @@ function candsByCells(cands, positions) {
             const rightEnd = setEnemyHp(place(m, 'archer', 10, 10, 2));
             const inner = setEnemyHp(place(m, 'archer', 11, 6, 2));   // 蛇身下侧相邻格（旧两翼/非端格）
             refresh(m);
-            // 6 人蛇：任意成员（取中间 (10,6)）攻击范围=两端 (10,3)/(10,10)，不应把内部相邻格当端格
+            // 6 人蛇：中间成员 (10,6) 无范围；左端 members[0] 只打 (10,3)，右端 members[5] 只打 (10,10)
             const centerMember = members[2];
-            expectCells(g.armorDestroyerManager.getAttackPositions(centerMember), [[10, 3], [10, 10]], '6 人蛇中间成员范围');
+            expectCells(g.armorDestroyerManager.getAttackPositions(centerMember), [], '6 人蛇中间成员无范围');
+            expectCells(g.armorDestroyerManager.getAttackPositions(members[0]), [[10, 3]], '6 人蛇左端成员仅左外格');
+            expectCells(g.armorDestroyerManager.getAttackPositions(members[5]), [[10, 10]], '6 人蛇右端成员仅右外格');
             const bad = await m.applyIntent(1, { type: 'attack', from: { row: 10, col: 6 }, target: { row: 11, col: 6 } });
             assert(bad.ok === false && bad.code === 'illegal_attack', '攻击蛇身相邻非端格 (11,6) 应被拒：' + q({ ok: bad.ok, code: bad.code }));
-            assert(inner.health === 90, '非端格敌人不应受伤');
-            const r = await m.applyIntent(1, { type: 'attack', from: { row: 10, col: 6 }, target: { row: 10, col: 3 } });
-            assert(r.ok && r.accepted && r.accepted.damaged === true && r.accepted.targetHp === 84, '6 人蛇中间成员攻击最左端 (10,3) 应击中 90→84：' + q({ ok: r.ok, code: r.code, err: r.error, acc: r.accepted }));
-            assert(leftEnd.health === 84 && rightEnd.health === 84 && inner.health === 90, '两端端格敌人各受 6 伤害，相邻非端格不受伤：' + q([leftEnd.health, rightEnd.health, inner.health]));
-            return '6 人蛇中间成员范围=(10,3)/(10,10)；相邻格攻击被拒；两端 90→84、相邻格不变';
+            const midAttack = await m.applyIntent(1, { type: 'attack', from: { row: 10, col: 6 }, target: { row: 10, col: 3 } });
+            assert(midAttack.ok === false && midAttack.code === 'illegal_attack', '中间成员攻击端格也应被拒（无攻击范围）：' + q({ ok: midAttack.ok, code: midAttack.code, err: midAttack.error, acc: midAttack.accepted }));
+            assert(inner.health === 90 && leftEnd.health === 90 && rightEnd.health === 90, '中间成员被拒后不应掉血：' + q([leftEnd.health, rightEnd.health, inner.health]));
+            assert(!g.armorDestroyerManager.usedThisTurn.has(centerMember.id), '中间成员被拒后不应消耗攻击次数');
+            // 左端成员只打左端
+            const rL = await m.applyIntent(1, { type: 'attack', from: { row: 10, col: 4 }, target: { row: 10, col: 3 } });
+            assert(rL.ok && rL.accepted && rL.accepted.damaged === true && rL.accepted.targetHp === 84, '6 人蛇左端成员攻击 (10,3) 应击中 90→84：' + q({ ok: rL.ok, code: rL.code, err: rL.error, acc: rL.accepted }));
+            assert(leftEnd.health === 84 && rightEnd.health === 90 && inner.health === 90, '左端成员只应命中左端：' + q([leftEnd.health, rightEnd.health, inner.health]));
+            // 右端成员只打右端
+            const rR = await m.applyIntent(1, { type: 'attack', from: { row: 10, col: 9 }, target: { row: 10, col: 10 } });
+            assert(rR.ok && rR.accepted && rR.accepted.damaged === true && rR.accepted.targetHp === 84, '6 人蛇右端成员攻击 (10,10) 应击中 90→84：' + q({ ok: rR.ok, code: rR.code, err: rR.error, acc: rR.accepted }));
+            assert(leftEnd.health === 84 && rightEnd.health === 84 && inner.health === 90, '两端各 90→84，相邻非端格不受伤：' + q([leftEnd.health, rightEnd.health, inner.health]));
+            return '6 人蛇：中间成员无范围/攻击端格被拒；左端仅打 (10,3)、右端仅打 (10,10)；两端各 90→84、相邻格不变';
         } finally { m.dispose(); }
     });
 

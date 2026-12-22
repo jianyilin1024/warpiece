@@ -60,6 +60,7 @@ class SelectionManager {
         if (!this.game.gameActive) return;
         
         const piece = this.game.grid[row][col];
+        if (piece && piece.isStructure) return;
         if (piece) {
             this.clearSelection();
             

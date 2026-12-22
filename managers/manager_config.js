@@ -143,6 +143,7 @@ const MANAGER_CONFIG = {
         { name: 'healthBarController', class: HealthBarController },
         { name: 'directionArrowManager', class: DirectionArrowManager },
         { name: 'structureManager', class: StructureManager },
+        { name: 'fortificationManager', class: FortificationManager },
         { name: 'formationEffectsManager', class: FormationEffectsManager },
         { name: 'trainingManager', class: TrainingManager },
         { name: 'movementManager', class: MovementManager },

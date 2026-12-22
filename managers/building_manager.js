@@ -28,15 +28,64 @@ class BuildingManager {
         ];
         this.selectedDeploymentIndex = 0;
         this.deleteMode = false;
+        // ── 选卡系统 + 开局建筑（2026-12-22）────────────────────────────
+        // 部署面板只显示当前玩家 loadout 里的单位与建筑；军旗免费固定、不占卡槽。
+        this._panelUnits = null;                 // 本次生成部署面板时该玩家的可用单位（与按钮顺序一致）
+        this.selectedDeploymentBuildingId = null; // 当前选中的开局建筑（campfire/wall/arrow_tower/banner）
+        this.deploymentBuildingDirection = 'right'; // wall: right|left|down|up；banner: horizontal|vertical
+        this._deploymentBuildingCatalog = [
+            { id: 'campfire', name: '篝火', icon: '🔥', price: 6, width: 1, height: 1, health: 12, category: 'fortification', desc: '开局布设，点亮周围 7 格视野' },
+            { id: 'wall', name: '城墙', icon: '🧱', price: 8, width: 4, height: 1, health: 32, category: 'fortification', desc: '4×1 城墙，可旋转方向，只留一面出入口' },
+            { id: 'arrow_tower', name: '箭塔', icon: '🏹', price: 12, width: 2, height: 2, health: 40, category: 'fortification', desc: '2×2 箭塔：其上单位灵活射击，高度 +3' }
+        ];
+        this.DEPLOYMENT_BANNER = { id: 'banner', name: '军旗', icon: '🚩', price: 0, width: 1, height: 3, health: 100, category: 'banner', desc: '1×3 军旗，免费且必定携带；被击倒或我方单位全灭即失败' };
+    }
+
+    /** 选卡模块（浏览器 / headless / server 沙箱都通过 window.DeploymentLoadout 暴露） */
+    _loadoutApi() {
+        try { if (typeof window !== 'undefined' && window.DeploymentLoadout) return window.DeploymentLoadout; } catch (_) { /* ignore */ }
+        try { if (typeof DeploymentLoadout !== 'undefined' && DeploymentLoadout) return DeploymentLoadout; } catch (_) { /* ignore */ }
+        return null;
+    }
+
+    /** 当前玩家可用的部署单位（按 loadout 过滤；legacy 无选卡 → 全部） */
+    getDeploymentUnitsForPlayer(playerId) {
+        const dl = this._loadoutApi();
+        if (!dl) return this.deploymentUnits;
+        let loadout = null;
+        try { loadout = dl.getLoadout(this.game, playerId); } catch (_) { loadout = null; }
+        if (!loadout || loadout.legacy) return this.deploymentUnits;
+        const allowed = new Set(loadout.units || []);
+        return this.deploymentUnits.filter(u => allowed.has(u.id));
+    }
+
+    /** 当前玩家可用的开局建筑（按 loadout 过滤；legacy 无选卡 → 全部三种） */
+    getDeploymentBuildingsForPlayer(playerId) {
+        const dl = this._loadoutApi();
+        if (!dl) return [];
+        let loadout = null;
+        try { loadout = dl.getLoadout(this.game, playerId); } catch (_) { loadout = null; }
+        if (!loadout || loadout.legacy) return this._deploymentBuildingCatalog.slice();
+        const allowed = new Set(loadout.buildings || []);
+        return this._deploymentBuildingCatalog.filter(b => allowed.has(b.id));
+    }
+
+    /** 当前布阵玩家可用的单位列表（供键盘 W/S、高亮、面板生成共用） */
+    _navDeploymentUnits() {
+        return Array.isArray(this._panelUnits) ? this._panelUnits : this.getDeploymentUnitsForPlayer(this.getActivePreparationPlayer());
     }
 
     initializeDeploymentMode() {
         this.selectedDeploymentIndex = 0;
         this.deleteMode = false;
+        this.selectedDeploymentBuildingId = null;
         this.exitBuildingMode();
         
-        if (this.deploymentUnits.length > 0) {
-            const unit = this.deploymentUnits[0];
+        // 只自动选中当前玩家 loadout 里有的单位（legacy 无 loadout → 全部）
+        const units = this._navDeploymentUnits();
+        this._panelUnits = units;
+        if (units.length > 0) {
+            const unit = units[0];
             this.enterDeploymentMode(unit);
         }
         this.updateDeploymentSelection();
@@ -65,6 +114,9 @@ class BuildingManager {
                     this.handleDeploymentKeyW();
                 } else if (e.key === 's' || e.key === 'S') {
                     this.handleDeploymentKeyS();
+                } else if (e.key === 'r' || e.key === 'R') {
+                    // 开局建筑朝向：城墙 4 向 / 军旗横竖（也可点面板里的「旋转朝向」按钮）
+                    this.rotateDeploymentBuildingDirection();
                 }
             }
         });
@@ -78,14 +130,16 @@ class BuildingManager {
     }
     
     handleDeploymentKeyW() {
-        if (this.deploymentUnits.length === 0) return;
+        const units = this._navDeploymentUnits();
+        if (units.length === 0) return;
+        this.selectedDeploymentBuildingId = null;
 
         if (this.selectedDeploymentIndex < 0) {
             this.selectedDeploymentIndex = 0;
         } else {
             this.selectedDeploymentIndex--;
             if (this.selectedDeploymentIndex < 0) {
-                this.selectedDeploymentIndex = this.deploymentUnits.length;
+                this.selectedDeploymentIndex = units.length;
             }
         }
 
@@ -94,13 +148,15 @@ class BuildingManager {
     }
 
     handleDeploymentKeyS() {
-        if (this.deploymentUnits.length === 0) return;
+        const units = this._navDeploymentUnits();
+        if (units.length === 0) return;
+        this.selectedDeploymentBuildingId = null;
 
         if (this.selectedDeploymentIndex < 0) {
             this.selectedDeploymentIndex = 0;
         } else {
             this.selectedDeploymentIndex++;
-            if (this.selectedDeploymentIndex > this.deploymentUnits.length) {
+            if (this.selectedDeploymentIndex > units.length) {
                 this.selectedDeploymentIndex = 0;
             }
         }
@@ -110,13 +166,15 @@ class BuildingManager {
     }
 
     updatePlacementMode() {
-        if (this.selectedDeploymentIndex === this.deploymentUnits.length) {
+        const units = this._navDeploymentUnits();
+        if (this.selectedDeploymentIndex === units.length) {
             if (!this.deleteMode) {
                 this.exitBuildingMode();
                 this.enterDeleteMode();
             }
         } else if (this.selectedDeploymentIndex >= 0) {
-            const unit = this.deploymentUnits[this.selectedDeploymentIndex];
+            const unit = units[this.selectedDeploymentIndex];
+            if (!unit) return;
             if (this.deleteMode) {
                 this.exitDeleteMode();
             }
@@ -130,10 +188,11 @@ class BuildingManager {
         // 没有进入放置/删除模式时不显示选中高亮，避免“看起来选了战斧兵但实际没选”
         const showSelection = this.buildingMode || this.deleteMode;
         let selectedButton = null;
-        this.deploymentUnits.forEach((unit, index) => {
+        const units = this._navDeploymentUnits();
+        units.forEach((unit, index) => {
             const button = document.getElementById(`deploy-unit-${unit.id}`);
             if (button) {
-                if (showSelection && !this.deleteMode && index === this.selectedDeploymentIndex) {
+                if (showSelection && !this.deleteMode && !this.selectedDeploymentBuildingId && index === this.selectedDeploymentIndex) {
                     button.classList.add('selected-deployment-unit');
                     selectedButton = button;
                 } else {
@@ -142,9 +201,19 @@ class BuildingManager {
             }
         });
 
+        // 开局建筑 / 军旗按钮高亮
+        document.querySelectorAll('#building-panel-content .deploy-building-button').forEach(button => {
+            const bid = button.getAttribute('data-deploy-building');
+            if (showSelection && !this.deleteMode && this.selectedDeploymentBuildingId === bid) {
+                button.classList.add('selected-deployment-unit');
+            } else {
+                button.classList.remove('selected-deployment-unit');
+            }
+        });
+
         const deleteButton = document.getElementById('deploy-unit-delete');
         if (deleteButton) {
-            if (showSelection && this.deleteMode && this.selectedDeploymentIndex === this.deploymentUnits.length) {
+            if (showSelection && this.deleteMode && this.selectedDeploymentIndex === units.length) {
                 deleteButton.classList.add('selected-deployment-unit');
                 selectedButton = deleteButton;
             } else {
@@ -155,11 +224,13 @@ class BuildingManager {
         if (selectedButton) {
             selectedButton.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
         }
+        this.updateDeploymentDirectionUI();
     }
     
     getSelectedDeploymentUnit() {
-        if (this.selectedDeploymentIndex >= 0 && this.selectedDeploymentIndex < this.deploymentUnits.length) {
-            return this.deploymentUnits[this.selectedDeploymentIndex];
+        const units = this._navDeploymentUnits();
+        if (this.selectedDeploymentIndex >= 0 && this.selectedDeploymentIndex < units.length) {
+            return units[this.selectedDeploymentIndex];
         }
         return null;
     }
@@ -180,10 +251,17 @@ class BuildingManager {
     }
     
     setupDeploymentPanelListeners() {
-        this.deploymentUnits.forEach((unit, index) => {
+        // 幂等：initializeGame 里 initializeActionManager → buildingManager.setupListeners 会再调一次；
+        // 同一批按钮只绑一次，否则建筑/军旗按钮会被“选中→再点取消”连点两次而失效。
+        const panel = document.getElementById('building-panel-content');
+        if (panel && panel.getAttribute('data-deploy-listeners') === '1') return;
+        if (panel) panel.setAttribute('data-deploy-listeners', '1');
+        const units = this._navDeploymentUnits();
+        units.forEach((unit, index) => {
             const button = document.getElementById(`deploy-unit-${unit.id}`);
             if (button) {
                 button.addEventListener('click', () => {
+                    this.selectedDeploymentBuildingId = null;
                     this.selectedDeploymentIndex = index;
                     this.updatePlacementMode();
                     this.updateDeploymentSelection();
@@ -191,10 +269,28 @@ class BuildingManager {
             }
         });
 
+        // 开局建筑（篝火/城墙/箭塔）与免费军旗：选中后点击地图放置
+        document.querySelectorAll('#building-panel-content .deploy-building-button').forEach(button => {
+            const bid = button.getAttribute('data-deploy-building');
+            if (!bid) return;
+            button.addEventListener('click', () => {
+                this.selectDeploymentBuilding(bid);
+            });
+        });
+        const rotateBtn = document.getElementById('deploy-rotate-direction');
+        if (rotateBtn) {
+            rotateBtn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                this.rotateDeploymentBuildingDirection();
+            });
+        }
+
         const deleteButton = document.getElementById('deploy-unit-delete');
         if (deleteButton) {
             deleteButton.addEventListener('click', () => {
-                this.selectedDeploymentIndex = this.deploymentUnits.length;
+                this.selectedDeploymentBuildingId = null;
+                this.selectedDeploymentIndex = units.length;
                 this.updatePlacementMode();
                 this.updateDeploymentSelection();
             });
@@ -442,6 +538,8 @@ class BuildingManager {
         
         if (this.game.gameMode === 'deployment') {
             this.updateDeploymentButtons();
+            this.selectedDeploymentBuildingId = null;
+            this.updateDeploymentSelection();
         } else {
             this.updateBuildingButtons();
         }
@@ -637,6 +735,17 @@ class BuildingManager {
         const def = this.deploymentUnits.find(u => u.id === unitId);
         if (!def) return null;
 
+        // 选卡限制：只能放置自己 loadout 里选中的单位（legacy 无 loadout → 全量允许）
+        const dl = this._loadoutApi();
+        if (dl) {
+            let allowed = true;
+            try { allowed = dl.isUnitAllowed(this.game, playerId, unitId); } catch (_) { allowed = true; }
+            if (!allowed) {
+                if (this.game.displayManager) this.game.displayManager.showMessage(`「${def.name}」不在你的出征选卡中`);
+                return null;
+            }
+        }
+
         // 阶段与归属门禁：部署放子只能发生在准备阶段；联机只能操作自己的布阵。
         if (this.game.gameMode === 'deployment' && !this.game.isPreparationPhase) return null;
         if (this.game.isOnlineMode && this.game.onlinePlayerId) {
@@ -691,6 +800,11 @@ class BuildingManager {
                 return;
             }
             const unit = this.selectedBuilding;
+            if (unit && (unit.category === 'fortification' || unit.category === 'banner' || unit.id === 'banner')) {
+                // 篝火 / 城墙 / 箭塔 / 军旗：交给 fortificationManager 原子校验金币与占格
+                this.placeDeploymentBuilding(unit, row, col, currentPlayer);
+                return;
+            }
             this.placeDeploymentUnit(row, col, unit.id, currentPlayer);
             return;
         }
@@ -729,6 +843,216 @@ class BuildingManager {
                 alert('建造失败！该位置可能被占用。');
             }
         }
+    }
+
+    /* ───────────────────────── 选卡系统：开局建筑 / 军旗 / 朝向 ───────────────────────── */
+
+    /** 在部署面板里选中一个开局建筑（campfire/wall/arrow_tower）或免费军旗（banner）。 */
+    selectDeploymentBuilding(buildingId) {
+        if (this.game.gameMode === 'deployment' && !this.game.isPreparationPhase) {
+            if (this.game.displayManager) this.game.displayManager.showMessage('准备阶段已结束，无法放置建筑');
+            return false;
+        }
+        const player = this.getActivePreparationPlayer();
+        let def = null;
+        if (buildingId === 'banner') {
+            def = this.DEPLOYMENT_BANNER;
+        } else {
+            const allowed = this.getDeploymentBuildingsForPlayer(player);
+            def = allowed.find(b => b.id === buildingId) || null;
+        }
+        if (!def) {
+            if (this.game.displayManager) this.game.displayManager.showMessage('该建筑不在你的出征选卡中');
+            return false;
+        }
+        // 再点一次已选中的建筑 → 取消选中
+        if (this.buildingMode && this.selectedBuilding && this.selectedBuilding.id === def.id) {
+            this.exitBuildingMode();
+            this.updateDeploymentSelection();
+            return true;
+        }
+        this.exitDeleteMode();
+        const price = Number(def.price) || 0;
+        if (price > 0 && this.game.playerManager.getGold(player) < price) {
+            this.selectedDeploymentBuildingId = null;
+            if (this.game.displayManager) this.game.displayManager.showMessage(`金币不足！${def.name}需要 ${price} 金币`);
+            return false;
+        }
+        this.selectedDeploymentBuildingId = def.id;
+        if (def.id === 'banner' && this.deploymentBuildingDirection !== 'vertical') this.deploymentBuildingDirection = 'horizontal';
+        if (def.id === 'wall' && ['right', 'left', 'down', 'up'].indexOf(this.deploymentBuildingDirection) === -1) this.deploymentBuildingDirection = 'right';
+        const ok = this.enterDeploymentMode(def);
+        if (!ok) this.selectedDeploymentBuildingId = null;
+        this.updateDeploymentSelection();
+        return !!ok;
+    }
+
+    /** 旋转当前建筑朝向：城墙 right→left→down→up；军旗 horizontal↔vertical。 */
+    rotateDeploymentBuildingDirection() {
+        if (!this.buildingMode || !this.selectedBuilding) return false;
+        const id = this.selectedBuilding.id;
+        if (id === 'wall') {
+            const order = ['right', 'left', 'down', 'up'];
+            const i = order.indexOf(this.deploymentBuildingDirection);
+            this.deploymentBuildingDirection = order[(i + 1) % order.length];
+        } else if (id === 'banner') {
+            this.deploymentBuildingDirection = this.deploymentBuildingDirection === 'vertical' ? 'horizontal' : 'vertical';
+        } else {
+            return false;
+        }
+        this.updateDeploymentDirectionUI();
+        if (this.game.displayManager) this.game.displayManager.showMessage(`${this.selectedBuilding.name}朝向：${this.getDeploymentDirectionLabel()}`);
+        return true;
+    }
+
+    getDeploymentDirectionLabel() {
+        switch (this.deploymentBuildingDirection) {
+            case 'left': return '← 入口在右（横向）';
+            case 'down': return '↓ 入口在上（纵向）';
+            case 'up': return '↑ 入口在下（纵向）';
+            case 'vertical': return '↕ 竖向（1×3）';
+            case 'horizontal': return '↔ 横向（3×1）';
+            case 'right':
+            default: return '→ 入口在左（横向）';
+        }
+    }
+
+    /** 刷新面板里的朝向按钮（只在选中城墙/军旗时显示）。 */
+    updateDeploymentDirectionUI() {
+        const row = document.getElementById('deploy-direction-row');
+        if (!row) return;
+        const b = this.selectedBuilding;
+        const needs = !!(this.buildingMode && b && (b.id === 'wall' || b.id === 'banner'));
+        if (!needs) {
+            row.classList.add('deploy-direction-row-hidden');
+            return;
+        }
+        row.classList.remove('deploy-direction-row-hidden');
+        const btn = document.getElementById('deploy-rotate-direction');
+        if (btn) {
+            btn.textContent = '旋转朝向 (R)：' + this.getDeploymentDirectionLabel();
+            btn.setAttribute('data-direction', this.deploymentBuildingDirection || '');
+        }
+    }
+
+    /**
+     * 统一开局建筑放置入口（UI 点击 / 测试 / AI 均可调用）。
+     * - 军旗免费固定、不占卡槽、不受 loadout 限制；其余建筑必须在玩家 loadout.buildings 内。
+     * - 金币/准备阶段/半区/地形/重叠均由 game.fortificationManager.placeDeploymentBuilding 原子校验并扣费，
+     *   本方法不重复扣钱；fortificationManager 未就绪时明确提示并返回 ok:false。
+     * @param {object|string} item 建筑对象或 id（campfire|wall|arrow_tower|banner）
+     * @returns {{ok:boolean, reason?:string, message?:string, structure?:object, cost?:number}}
+     */
+    placeDeploymentBuilding(item, row, col, playerId) {
+        const id = (typeof item === 'string') ? item : (item && item.id);
+        const pid = Number(playerId) === 2 ? 2 : 1;
+        if (!id) return { ok: false, reason: 'bad_item', message: '无效的建筑' };
+        const meta = (id === 'banner')
+            ? this.DEPLOYMENT_BANNER
+            : (this._deploymentBuildingCatalog.find(b => b.id === id) || { id, name: id, price: 0 });
+        const fail = (reason, message) => {
+            if (message && this.game.displayManager) this.game.displayManager.showMessage(message);
+            return { ok: false, reason, message };
+        };
+        if (this.game.gameMode === 'deployment' && !this.game.isPreparationPhase) {
+            return fail('not_preparation', '准备阶段已结束，无法放置建筑');
+        }
+        if (this.game.isOnlineMode && this.game.onlinePlayerId &&
+            Number(this.game.onlinePlayerId) !== pid) {
+            return fail('not_your_seat', '只能在自己的回合布阵');
+        }
+        // 半区校验（提前反馈；fortificationManager 内部还有同一道校验）
+        if (this.game.gameMode === 'deployment' && typeof this.game.gridSizeX === 'number') {
+            const midCol = Math.floor(this.game.gridSizeX / 2);
+            if ((pid === 1 && Number(col) >= midCol) || (pid === 2 && Number(col) < midCol)) {
+                return fail('out_of_zone', '只能把建筑放在己方半场');
+            }
+        }
+        if (id !== 'banner') {
+            const dl = this._loadoutApi();
+            if (dl && !dl.isBuildingAllowed(this.game, pid, id)) {
+                return fail('not_in_loadout', `「${meta.name}」不在你的出征选卡中`);
+            }
+        }
+        const fm = this.game.fortificationManager;
+        const hasUnified = !!(fm && typeof fm.placeDeploymentBuilding === 'function');
+        const individualApi = {
+            campfire: 'placeCampfire', wall: 'placeWall', arrow_tower: 'placeArrowTower', banner: 'placeBanner'
+        }[id];
+        const hasIndividual = !!(fm && individualApi && typeof fm[individualApi] === 'function');
+        if (!hasUnified && !hasIndividual) {
+            return fail('fortification_unavailable', '建筑系统尚未就绪，暂时无法放置' + meta.name + '（请稍后再试或向维护者反馈）');
+        }
+        let direction;
+        if (id === 'wall') {
+            direction = ['right', 'left', 'down', 'up'].indexOf(this.deploymentBuildingDirection) !== -1
+                ? this.deploymentBuildingDirection : 'right';
+        } else if (id === 'banner') {
+            direction = this.deploymentBuildingDirection === 'vertical' ? 'vertical' : 'horizontal';
+        }
+        // 3.0 在线权威：建筑/军旗放置交给服务端统一校验与广播，本地不预测（等待 prep_place_building 事件/快照）
+        if (this.game.isOnlineMode && (this.game.authorityMode || this.game.isOnlineMode) &&
+            this.game.onlineBattle && typeof this.game.onlineBattle.sendIntent === 'function') {
+            if (!this.game.onlineBattle.connected) {
+                return fail('offline', '尚未连接服务器，稍后再试');
+            }
+            this.game.onlineBattle.sendIntent({ type: 'prepPlaceBuilding', buildingId: id, row, col, direction });
+            return { ok: true, pending: true, cost: Number(meta.price) || 0 };
+        }
+        let res = null;
+        try {
+            if (hasUnified) {
+                res = fm.placeDeploymentBuilding(id, row, col, pid, direction);
+            } else {
+                // 兼容只有独立 API 的 fortificationManager：
+                //   placeCampfire(player,row,col) / placeWall(player,row,col,direction) /
+                //   placeArrowTower(player,row,col) / placeBanner(player,row,col,direction)
+                // 返回值可能是结构对象、null，或 {ok:false,reason,message}。
+                let raw;
+                if (id === 'banner') raw = fm.placeBanner(pid, row, col, direction);
+                else if (id === 'wall') raw = fm.placeWall(pid, row, col, direction);
+                else if (id === 'arrow_tower') raw = fm.placeArrowTower(pid, row, col);
+                else raw = fm.placeCampfire(pid, row, col);
+                if (raw && raw.ok === false) {
+                    res = raw;
+                } else if (raw) {
+                    const structure = raw.structure || raw;
+                    const rawCost = raw.cost != null ? raw.cost : structure.cost;
+                    res = { ok: true, structure: structure, cost: rawCost != null ? rawCost : (Number(meta.price) || 0) };
+                } else {
+                    res = { ok: false, reason: 'rejected', message: `无法在此放置${meta.name}（位置被占、超出半场或金币不足）` };
+                }
+            }
+        } catch (e) {
+            console.warn('[BuildingManager] 放置开局建筑异常:', e && e.message);
+            return fail('error', `放置${meta.name}时出错：${e && e.message ? e.message : '未知错误'}`);
+        }
+        if (!res || !res.ok) {
+            const reason = (res && res.reason) || 'rejected';
+            const fallback = reason === 'not_enough_gold'
+                ? `金币不足！${meta.name}需要 ${meta.price} 金币`
+                : (reason === 'banner_exists' ? '每方只能放置一面军旗' : `无法在此放置${meta.name}`);
+            const message = (res && res.message) || fallback;
+            if (this.game.displayManager) this.game.displayManager.showMessage(message);
+            return { ok: false, reason, message };
+        }
+        const cost = (res.cost != null) ? res.cost : (Number(meta.price) || 0);
+        // 记录历史：只有 fortificationManager 提供可撤销入口时才压栈，避免 Ctrl+Z 弹出却撤不掉
+        const canUndo = typeof fm.removeDeploymentBuilding === 'function' || typeof fm.undoLastPlacement === 'function'
+            || typeof fm.removeStructure === 'function' || typeof fm.removeStructureById === 'function';
+        // 军旗不进撤销栈（移除军旗会触发 bannerDestroyed / 判负）；其余建筑可 Ctrl+Z 撤销并返还金币
+        if (canUndo && id !== 'banner' && Array.isArray(this.placementHistory)) {
+            this.placementHistory.push({
+                type: 'fortification', buildingId: id, player: pid, row, col, cost,
+                structure: res.structure || null, meta
+            });
+        }
+        if (this.game.updateGameInfo) this.game.updateGameInfo();
+        try { this.updateDeploymentPanel(); } catch (_) { /* ignore */ }
+        if (this.game.displayManager) {
+            this.game.displayManager.showMessage(`已放置${meta.name}${cost > 0 ? '（-' + cost + ' 金币）' : ''}`);
+        }
+        return res;
     }
 
     undoLastPlacement() {
@@ -789,6 +1113,35 @@ class BuildingManager {
                 this.game.structureManager.removeCampfire(lastAction.structure.id);
                 this.game.playerManager.players[lastAction.player].gold += lastAction.cost;
                 this.game.updateGameInfo();
+                return true;
+            }
+        } else if (lastAction.type === 'fortification') {
+            // 开局建筑（城墙/箭塔/篝火）：走 fortificationManager 撤销，返还金币
+            const fm = this.game.fortificationManager;
+            const structure = lastAction.structure;
+            let removed = false;
+            try {
+                if (fm) {
+                    if (lastAction.buildingId === 'campfire' && this.game.structureManager &&
+                        typeof this.game.structureManager.removeCampfire === 'function' &&
+                        structure && structure.id) {
+                        removed = !!this.game.structureManager.removeCampfire(structure.id);
+                    }
+                    if (!removed && typeof fm.removeDeploymentBuilding === 'function' && structure) {
+                        removed = !!fm.removeDeploymentBuilding(structure);
+                    }
+                    if (!removed && typeof fm.removeStructure === 'function' && structure) {
+                        removed = !!fm.removeStructure(structure);
+                    }
+                }
+            } catch (e) { console.warn('[BuildingManager] 撤销开局建筑失败:', e && e.message); }
+            if (removed) {
+                if (lastAction.cost > 0) this.game.playerManager.addGold(lastAction.player, lastAction.cost);
+                if (this.game.updateGameInfo) this.game.updateGameInfo();
+                try { this.updateDeploymentPanel(); } catch (_) { /* ignore */ }
+                if (this.game.displayManager) {
+                    this.game.displayManager.showMessage(`已撤销${lastAction.meta && lastAction.meta.name ? lastAction.meta.name : '建筑'}，返还${lastAction.cost || 0}金币`);
+                }
                 return true;
             }
         }
@@ -866,10 +1219,27 @@ class BuildingManager {
         const currentPlayer = this.getActivePreparationPlayer();
         const gold = this.game.playerManager.getGold(currentPlayer);
         const isPreparation = this.game.isPreparationPhase;
+        // 按当前布阵玩家的 12 槽选卡过滤：只显示选中的单位 + 建筑（legacy 无 loadout → 全量）
+        const deployUnits = this.getDeploymentUnitsForPlayer(currentPlayer);
+        const deployBuildings = this.getDeploymentBuildingsForPlayer(currentPlayer);
+        this._panelUnits = deployUnits;
+
+        // 面板重生成后修正下标 / 清理已不适用于当前玩家的选中建筑
+        if (this.selectedDeploymentIndex > deployUnits.length) this.selectedDeploymentIndex = deployUnits.length;
+        if (this.buildingMode && this.selectedBuilding && this.selectedBuilding.id !== 'banner' &&
+            ['campfire', 'wall', 'arrow_tower'].indexOf(this.selectedBuilding.id) !== -1 &&
+            !deployBuildings.some(b => b.id === this.selectedBuilding.id)) {
+            this.exitBuildingMode();
+            this.selectedDeploymentBuildingId = null;
+        }
 
         let html = '';
 
-        this.deploymentUnits.forEach(unit => {
+        html += `<div class="deploy-section-label"><span>单位</span><span class="deploy-section-hint">只显示选卡内的单位</span></div>`;
+        if (deployUnits.length === 0) {
+            html += `<div class="deploy-empty-hint">你的选卡中没有单位，仍可布设建筑与军旗</div>`;
+        }
+        deployUnits.forEach(unit => {
             const canAfford = gold >= unit.basePrice;
             const costColor = canAfford ? '#4ade80' : '#ef4444';
             const disabled = !isPreparation ? 'disabled style="opacity: 0.5; cursor: not-allowed;"' : '';
@@ -883,6 +1253,41 @@ class BuildingManager {
             `;
         });
 
+        // ── 开局建筑（篝火 / 城墙 / 箭塔）：占卡槽，按 loadout 过滤 ──────────
+        // 军旗（免费 · 不占卡槽 · 每方 1 面）与建筑同区，始终显示（不受 loadout 限制）。
+        const buildingDisabled = !isPreparation ? 'disabled style="opacity: 0.5; cursor: not-allowed;"' : '';
+        html += `<div class="deploy-section-label"><span>开局建筑 · 军旗</span><span class="deploy-section-hint">建筑占槽 · 军旗免费</span></div>`;
+        if (deployBuildings.length === 0) {
+            html += `<div class="deploy-empty-hint">未选建筑；军旗免费固定携带</div>`;
+        }
+        deployBuildings.forEach(b => {
+            const bColor = gold >= b.price ? '#4ade80' : '#ef4444';
+            html += `
+                <button class="building-button deploy-building-button" id="deploy-building-${b.id}" data-deploy-building="${b.id}" title="${b.name} - ${b.price}金币 · 占 ${b.width}×${b.height} 格" ${buildingDisabled}>
+                    <span class="building-icon deploy-building-icon" aria-hidden="true">${b.icon}</span>
+                    <span class="building-name">${b.name}</span>
+                    <span class="building-cost" style="color: ${bColor}">${b.price}金·${b.width}×${b.height}</span>
+                </button>
+            `;
+        });
+        html += `
+            <button class="building-button deploy-building-button deploy-banner-button" id="deploy-building-banner" data-deploy-building="banner" title="军旗 - 免费 · 1×3 · 每方 1 面；被击倒或我方单位全灭即失败" ${buildingDisabled}>
+                <span class="building-icon deploy-building-icon" aria-hidden="true">${this.DEPLOYMENT_BANNER.icon}</span>
+                <span class="building-name">军旗</span>
+                <span class="building-cost" style="color: #f7c948">免费·1×3</span>
+            </button>
+        `;
+
+        // 朝向控制（选中城墙 / 军旗时显示；R 键同效）
+        const b = this.selectedBuilding;
+        const needsDirection = !!(this.buildingMode && b && (b.id === 'wall' || b.id === 'banner'));
+        html += `
+            <div class="deploy-direction-row${needsDirection ? '' : ' deploy-direction-row-hidden'}" id="deploy-direction-row">
+                <button type="button" class="deploy-rotate-button" id="deploy-rotate-direction">旋转朝向 (R)：${this.getDeploymentDirectionLabel()}</button>
+                <span class="deploy-direction-hint">城墙只留一面可进出；军旗占 1×3</span>
+            </div>
+        `;
+
         const deleteDisabled = !isPreparation ? 'disabled style="opacity: 0.5; cursor: not-allowed;"' : '';
         html += `
             <button class="building-button deploy-unit-button delete-button" id="deploy-unit-delete" title="删除单位 - 点击地图上的单位删除" ${deleteDisabled}>
@@ -892,11 +1297,13 @@ class BuildingManager {
             </button>
         `;
 
+        panelContent.classList.add('deployment-panel-content');
+        panelContent.setAttribute('data-deploy-listeners', '0');
         panelContent.innerHTML = html;
 
         // 渲染每个单位的图片素材（多层叠加）
         if (typeof UnitRenderer !== 'undefined') {
-            this.deploymentUnits.forEach(unit => {
+            deployUnits.forEach(unit => {
                 const imgContainer = document.getElementById(`deploy-unit-img-${unit.id}`);
                 if (!imgContainer) return;
                 try {
@@ -914,13 +1321,14 @@ class BuildingManager {
         if (isPreparation) {
             this.setupDeploymentPanelListeners();
         }
+        this.updateDeploymentDirectionUI();
     }
     
     updateDeploymentPanel() {
         const currentPlayer = this.getActivePreparationPlayer();
         const gold = this.game.playerManager.getGold(currentPlayer);
         
-        this.deploymentUnits.forEach(unit => {
+        this._navDeploymentUnits().forEach(unit => {
             const button = document.getElementById(`deploy-unit-${unit.id}`);
             if (!button) return;
             
@@ -929,6 +1337,13 @@ class BuildingManager {
                 costElement.style.color = gold >= unit.basePrice ? '#4ade80' : '#ef4444';
             }
         });
+        this.getDeploymentBuildingsForPlayer(currentPlayer).forEach(b => {
+            const button = document.getElementById(`deploy-building-${b.id}`);
+            if (!button) return;
+            const costElement = button.querySelector('.building-cost');
+            if (costElement) costElement.style.color = gold >= b.price ? '#4ade80' : '#ef4444';
+        });
+        this.updateDeploymentDirectionUI();
     }
 }
 

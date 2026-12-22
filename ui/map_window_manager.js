@@ -9,6 +9,10 @@ class MapWindowManager {
         this._suppressClickUntil = 0;
         this.lastMouseX = 0;
         this.lastMouseY = 0;
+        /** 拖拽/缩放期间用 rAF 合并 transform 写入（鼠标事件频率可远高于刷新率） */
+        this._transformRaf = null;
+        this._mapContainerEl = null;
+        this._flushTransform = this._flushTransform.bind(this);
         
         this.initializeMapDragZoom();
     }
@@ -40,7 +44,8 @@ class MapWindowManager {
             this.mapTransform.y += deltaY;
             if (deltaX !== 0 || deltaY !== 0) this.dragMoved = true;
 
-            this.updateMapTransform();
+            // 只更新数据 + 预约一帧，避免每个 mousemove（可 200+Hz）都写 transform
+            this._scheduleTransform();
 
             this.lastMouseX = e.clientX;
             this.lastMouseY = e.clientY;
@@ -49,6 +54,12 @@ class MapWindowManager {
         // 鼠标释放事件（结束拖拽）
         document.addEventListener('mouseup', () => {
             if (this.isDragging) {
+                // 落点这一帧的位移必须生效（不能丢掉最后一段鼠标增量）
+                if (this._transformRaf != null) {
+                    cancelAnimationFrame(this._transformRaf);
+                    this._transformRaf = null;
+                    this._flushTransform();
+                }
                 const moved = this.dragMoved;
                 this.isDragging = false;
                 this.dragMoved = false;
@@ -94,8 +105,30 @@ class MapWindowManager {
     
     // 更新地图变换（滚筒模式：自由滚动 + 投影管理）
     updateMapTransform() {
-        const mapContainer = document.getElementById('map-container');
+        // 外部主动调用（重置视图/镜头定位）走同步路径，保证调用方立即读到新 transform
+        if (this._transformRaf != null) {
+            cancelAnimationFrame(this._transformRaf);
+            this._transformRaf = null;
+        }
+        this._flushTransform();
+    }
+
+    /** 拖拽热路径：合并到下一帧统一写 transform + 同步投影 */
+    _scheduleTransform() {
+        if (this._transformRaf != null) return;
+        this._transformRaf = requestAnimationFrame(() => {
+            this._transformRaf = null;
+            this._flushTransform();
+        });
+    }
+
+    _flushTransform() {
+        const mapContainer = (this._mapContainerEl && this._mapContainerEl.isConnected)
+            ? this._mapContainerEl
+            : (this._mapContainerEl = document.getElementById('map-container'));
         if (mapContainer) {
+            // 用 2D translate（与旧版一致）：实测 translate3d/will-change 会把 7000+ 格子的整张地图
+            // 提升为巨型合成层，软件合成/低端 GPU 上反而更慢；2D transform 让 Chromium 复用网格缓存。
             mapContainer.style.transform = `translate(${this.mapTransform.x}px, ${this.mapTransform.y}px) scale(${this.mapTransform.scale})`;
         }
         if (this.game.scrollingMap && this.game.projectionManager) {
@@ -306,6 +339,8 @@ class MapWindowManager {
     
     // 处理鼠标移动（显示坐标）
     handleMouseMove(e) {
+        // 拖拽中不更新坐标显示：既无必要，也避免额外 getComputedStyle 强制样式计算
+        if (this.isDragging) return;
         // 获取鼠标在游戏容器中的相对位置
         const gameContainer = document.querySelector('.game-container');
         if (!gameContainer) return;
@@ -316,25 +351,11 @@ class MapWindowManager {
         
         // 检查鼠标是否在游戏容器内
         if (mouseX >= 0 && mouseX <= rect.width && mouseY >= 0 && mouseY <= rect.height) {
-            // 考虑地图变换（缩放和偏移）
-            const mapContainer = document.getElementById('map-container');
-            const computedStyle = window.getComputedStyle(mapContainer);
-            const transform = computedStyle.transform;
-            
-            let scale = 1;
-            let translateX = 0;
-            let translateY = 0;
-            
-            // 解析transform矩阵
-            if (transform && transform !== 'none') {
-                const matrix = transform.match(/matrix\(([^)]+)\)/);
-                if (matrix) {
-                    const values = matrix[1].split(',').map(parseFloat);
-                    scale = values[0]; // 缩放值
-                    translateX = values[4]; // X偏移
-                    translateY = values[5]; // Y偏移
-                }
-            }
+            // 直接读自身维护的 mapTransform（与 transform 写入同源），
+            // 避免每次 mousemove 都 getComputedStyle → 强制样式重算
+            const scale = this.mapTransform.scale || 1;
+            const translateX = this.mapTransform.x || 0;
+            const translateY = this.mapTransform.y || 0;
             
             // 计算在网格中的坐标
             const cellSize = 30; // 每个格子30px（调整为新 grid size）

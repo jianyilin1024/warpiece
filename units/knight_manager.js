@@ -9,12 +9,13 @@ class KnightManager extends UnitManager {
 
     /** 骑士：3 格直冲 + 两翼；attackMode=extended 时改为 4 格直线 */
     renderKnightIndicators(piece, append) {
-        if (!piece || !piece.direction) return 0;
+        if (!piece) return 0;
         let direction = piece.direction;
         if (this.game.knightApprenticeManager) {
             const formationInfo = this.game.knightApprenticeManager.isInReverseWedgeFormation(piece);
             if (formationInfo) direction = formationInfo.direction;
         }
+        if (!direction) return 0;
         const extended = piece.attackMode === 'extended';
         return this.showConeIndicators(piece, direction, {
             maxRange: extended ? 4 : 3,
@@ -92,19 +93,19 @@ class KnightManager extends UnitManager {
     }
     
     getAttackRange(piece) {
-        if (!piece || !piece.direction) return [];
-        
-        const validDirections = ['right', 'left', 'up', 'down'];
-        if (!validDirections.includes(piece.direction)) {
-            return [];
-        }
-        
-        let attackDirection = piece.direction;
-        
+        if (!piece) return [];
+        let formationInfo = null;
         if (this.game.knightApprenticeManager) {
-            const formationInfo = this.game.knightApprenticeManager.isInReverseWedgeFormation(piece);
-            if (formationInfo) {
-                attackDirection = formationInfo.direction;
+            formationInfo = this.game.knightApprenticeManager.isInReverseWedgeFormation(piece);
+        }
+        // 2026-12-22 澄清：在合法矢型阵中时攻击方向一律按阵型方向（与自身 facing 无关，
+        // 斜向/反向朝向的骑士核心同样可以按阵型方向攻击）；不在阵中才沿用旧的“仅主方向可攻击”。
+        let attackDirection = formationInfo ? formationInfo.direction : piece.direction;
+        if (!attackDirection) return [];
+        if (!formationInfo) {
+            const validDirections = ['right', 'left', 'up', 'down'];
+            if (!validDirections.includes(attackDirection)) {
+                return [];
             }
         }
         

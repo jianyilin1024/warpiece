@@ -351,18 +351,97 @@ class WarPieceGame {
         const standardBtn = document.getElementById('standard-mode-btn');
         const deploymentBtn = document.getElementById('deployment-mode-btn');
         
+        // 大更新（2026-12-22）：经营模式入口隐藏 —— 只保留排兵布阵可选。
+        // 注意是「隐藏」不是删除：旧存档/旧测试仍可通过内部路径进入标准模式；
+        // 界面上按钮不可见、不可聚焦、不参与 Tab 顺序。
         if (standardBtn) {
-            standardBtn.addEventListener('click', () => {
+            standardBtn.style.display = 'none';
+            standardBtn.setAttribute('aria-hidden', 'true');
+            standardBtn.tabIndex = -1;
+            standardBtn.onclick = () => {
                 this.gameMode = 'standard';
                 this.startGame();
-            });
+            };
         }
-        
+        // 文案更新：选卡 → 布阵 → 开战
+        try {
+            const subtitle = modeScreen && modeScreen.querySelector('.mode-subtitle');
+            if (subtitle) subtitle.textContent = '选择随机地图，挑选 12 张出征卡牌';
+            const modeTitle = modeScreen && modeScreen.querySelector('.mode-choice-title');
+            if (modeTitle) modeTitle.textContent = '选择游戏模式';
+            if (deploymentBtn) {
+                const desc = deploymentBtn.querySelector('.mode-desc');
+                if (desc) desc.textContent = '从 14 单位 / 15 卡牌 / 3 建筑中自由挑选 12 项，秘密搭配、布阵开战';
+                const badge = deploymentBtn.querySelector('.mode-badge');
+                if (badge) badge.textContent = '唯一模式';
+            }
+        } catch (_) { /* 文案更新失败不影响流程 */ }
+
         if (deploymentBtn) {
-            deploymentBtn.addEventListener('click', () => {
+            deploymentBtn.onclick = () => {
+                if (this._loadoutFlowBusy) return;
                 this.gameMode = 'deployment';
-                this.startGame();
-            });
+                // 不再直接 startGame：先进入 PvZ 风格选卡界面（选满 12 项确认后再开局）
+                this.beginLoadoutSelectionAndStart();
+            };
+        }
+    }
+
+    /**
+     * 模式页点击「排兵布阵」后的选卡入口：
+     *  - 热座：P1 选卡 → 隐私交接遮罩 → P2 选卡 → 开局；
+     *  - 人机：玩家选卡 → AI 秘密选卡 → 开局；
+     *  - AI 对战：双方自动秘密选卡 → 直接开局；
+     *  - 取消：回到模式选择页。
+     * 选卡结果由 LoadoutSelection 写入 sessionStorage（wp_deployment_loadouts），
+     * startGame → initializeGame 时读取并写入 game.deploymentConfig.loadouts。
+     */
+    async beginLoadoutSelectionAndStart() {
+        if (this._loadoutFlowBusy) return;
+        this.gameMode = 'deployment';
+        const mode = this.aiVersusAi ? 'ai_vs_ai'
+            : ((this.gameModeType === 'ai' || this.aiPlayerId) ? 'ai' : 'hotseat');
+
+        if (mode === 'ai_vs_ai') {
+            // 两个 AI：自动各选 12 项（不展示给任何人），直接开局
+            const DL = (typeof window !== 'undefined') ? window.DeploymentLoadout : null;
+            if (DL) {
+                try { DL.writeStoredLoadouts({ 1: DL.chooseAILoadout(1), 2: DL.chooseAILoadout(2) }); } catch (_) { /* ignore */ }
+            }
+            this.startGame();
+            return;
+        }
+
+        this._loadoutFlowBusy = true;
+        let res = null;
+        try {
+            res = await this.showLoadoutSelection({ mode });
+        } finally {
+            this._loadoutFlowBusy = false;
+        }
+        if (!res || res.cancelled) return;   // 取消选卡：留在模式选择页
+        this.startGame();
+    }
+
+    /**
+     * 打开选卡界面（可供 root / 在线流程 / 测试直接调用）。
+     * @param {object} options { mode?:'hotseat'|'ai'|'ai_vs_ai'|'online', playerId?:number, ... }
+     * @returns {Promise<{loadouts?:object, cancelled?:boolean}>}
+     */
+    async showLoadoutSelection(options = {}) {
+        const LS = (typeof window !== 'undefined') ? window.LoadoutSelection : null;
+        if (!LS || typeof LS.open !== 'function') {
+            console.warn('[Loadout] 选卡界面未加载（ui/loadout_selection.js），跳过选卡');
+            return { cancelled: true, unavailable: true };
+        }
+        const mode = options.mode || (this.aiVersusAi ? 'ai_vs_ai'
+            : ((this.gameModeType === 'ai' || this.aiPlayerId) ? 'ai' : 'hotseat'));
+        try {
+            const res = await LS.open(Object.assign({ game: this, mode }, options));
+            return res || { cancelled: true };
+        } catch (e) {
+            console.warn('[Loadout] 选卡流程异常，按 legacy 规则继续:', e && e.message);
+            return { cancelled: true, error: e };
         }
     }
     
@@ -435,8 +514,20 @@ class WarPieceGame {
     }
     
     initializeGame(skipRenderGrid = false) {
+        // 新开局：应用选卡结果（sessionStorage → deploymentConfig.loadouts）+ AI 自动选卡；
+        // 读档 / 导入地图 / 在线不覆盖（已有 loadout 或 legacy 全量）。
+        try { this._applyDeploymentLoadoutsForNewGame(); } catch (e) { console.warn('[Loadout] 应用新局选卡失败:', e && e.message); }
+        // 选卡在 CardManager 构造之后才确定：在初始化/渲染手牌前按玩家卡池重抽初始牌
+        try {
+            if (this.cardManager && typeof this.cardManager.applyAllPlayerLoadouts === 'function') {
+                this.cardManager.applyAllPlayerLoadouts();
+            }
+        } catch (e) { console.warn('[Loadout] 应用玩家选卡池失败:', e && e.message); }
+
         this.gameInitManager.initializeGame(skipRenderGrid);
         this._gameInitialized = true;
+        // AI 对战（双方 AI）：新开局时 P1 也由 AI 布阵（旧流程只自动调度 P2；读档由 resumeAITurnIfNeeded 兜底）
+        try { this._triggerAiVersusAiDeployment(); } catch (e) { console.warn('[AI vs AI] 触发自动布阵失败:', e && e.message); }
         // 在线模式：镜头初始对准自己的半场/大营（P2 不再停留在左半边 P1 基地）
         if (this.isOnlineMode && this.onlinePlayerId && this.mapWindowManager &&
             typeof this.mapWindowManager.centerOnPlayerBase === 'function') {
@@ -479,6 +570,167 @@ class WarPieceGame {
                 window.LocalAutoResume.attach(this);
             }
         } catch (e) { console.warn('[AutoResume] 挂载失败:', e && e.message); }
+
+        // 在线排兵布阵：权威快照里没有本地玩家 loadout 时，弹出同款选卡界面（选完即开始布阵）。
+        // 已有 loadout（重连/续玩/root 已同步）则跳过；标准模式/预置单位地图不弹。
+        if (this.isOnlineMode && this.gameMode === 'deployment') {
+            setTimeout(() => {
+                try { this.maybeShowOnlineLoadoutSelection(); } catch (e) { console.warn('[Loadout] 在线选卡触发失败:', e && e.message); }
+            }, 200);
+        }
+    }
+
+    /* ───────────────────────── 12 卡槽选卡：新局应用 / 在线 hook ───────────────────────── */
+
+    /** AI 对战新开局：若 P1 也由 AI 控制，延迟触发其自动布阵（之后 autoSkip → P2 AI → 战斗）。 */
+    _triggerAiVersusAiDeployment() {
+        if (!this.aiVersusAi || this.loadedFromSave || this.isOnlineMode) return;
+        const self = this;
+        setTimeout(() => {
+            try {
+                if (!self.isPreparationPhase || !self.aiVersusAi || self.isOnlineMode) return;
+                if ((self.preparationPhasePlayer || 1) !== 1) return;
+                if (self.aiDeploymentManager && typeof self.aiDeploymentManager.executeDeployment === 'function') {
+                    self.aiDeploymentManager.executeDeployment();
+                }
+            } catch (e) { console.warn('[AI vs AI] 自动布阵失败:', e && e.message); }
+        }, 350);
+    }
+
+    /**
+     * 新开局时把选卡结果写入 game.deploymentConfig.loadouts：
+     *  - 来源：已有的 deploymentConfig.loadouts（root/测试预设）优先，其次 sessionStorage 暂存；
+     *  - AI 座位（aiPlayerId / aiVersusAi）缺省时自动 chooseAILoadout() 补齐（不展示给玩家）；
+     *  - 读档（loadedFromSave）、导入地图（pendingMapData）、在线（isOnlineMode）不处理；
+     *  - 双方都没有 loadout → 不写 loadouts（legacy 全量，兼容旧测试/旧地图）。
+     * @returns {boolean} 是否写入了 loadouts
+     */
+    _applyDeploymentLoadoutsForNewGame() {
+        try {
+            if (this.loadedFromSave || this.isOnlineMode) return false;
+            if (this.pendingMapData) return false; // 导入的旧地图：legacy 全量兼容
+            // 只有排兵布阵新局才应用 12 槽选卡；经营模式（已隐藏，仅旧存档/内部路径）保持全量
+            if (this.gameMode !== 'deployment') return false;
+            const DL = (typeof window !== 'undefined') ? window.DeploymentLoadout : null;
+            if (!DL) return false;
+            if (!this.deploymentConfig || typeof this.deploymentConfig !== 'object') this.deploymentConfig = {};
+            const existing = (this.deploymentConfig.loadouts && typeof this.deploymentConfig.loadouts === 'object')
+                ? this.deploymentConfig.loadouts : {};
+            let stored = {};
+            try { stored = DL.readStoredLoadouts() || {}; } catch (_) { stored = {}; }
+            const out = {};
+            for (const pid of [1, 2]) {
+                const raw = existing[pid] || existing[String(pid)] || stored[pid] || stored[String(pid)];
+                if (!raw) continue;
+                let v = null;
+                try { v = DL.validateLoadout(raw); } catch (_) { v = null; }
+                if (v && v.valid) out[pid] = DL.normalizeLoadout(raw);
+            }
+            // AI 座位自动秘密选卡（AI 对战两个座位；人机只补 AI 座位）
+            const aiIds = this.aiVersusAi ? [1, 2]
+                : (this.gameModeType === 'ai' && this.aiPlayerId ? [Number(this.aiPlayerId) === 1 ? 1 : 2] : []);
+            for (const pid of aiIds) {
+                if (!out[pid]) {
+                    try { out[pid] = DL.chooseAILoadout(pid); } catch (_) { /* ignore */ }
+                }
+            }
+            if (Object.keys(out).length === 0) return false;
+            this.deploymentConfig.loadouts = out;
+            return true;
+        } catch (e) {
+            console.warn('[Loadout] 新局选卡应用失败（按 legacy 继续）:', e && e.message);
+            return false;
+        }
+    }
+
+    /** 在线：本地玩家确认选卡后写入 deploymentConfig 并发送 setLoadout 意图（root 约定）。 */
+    submitOnlineLoadout(loadout, playerId) {
+        if (!loadout) return false;
+        const DL = (typeof window !== 'undefined') ? window.DeploymentLoadout : null;
+        const pid = Number(playerId || this.onlinePlayerId) === 2 ? 2 : 1;
+        let normalized = loadout;
+        try { if (DL) normalized = DL.normalizeLoadout(loadout); } catch (_) { /* keep */ }
+        if (!this.deploymentConfig || typeof this.deploymentConfig !== 'object') this.deploymentConfig = {};
+        if (!this.deploymentConfig.loadouts || typeof this.deploymentConfig.loadouts !== 'object') this.deploymentConfig.loadouts = {};
+        this.deploymentConfig.loadouts[pid] = normalized;
+        this._pendingOnlineLoadout = normalized;
+        // 在线只发自己的 loadout；不要为在线生成 AI loadout，也不要写对手的
+        const ob = this.onlineBattle;
+        let sent = false;
+        try {
+            if (ob && typeof ob.sendIntent === 'function' && ob.connected) {
+                ob.sendIntent({ type: 'setLoadout', loadout: normalized });
+                sent = true;
+            }
+        } catch (e) { console.warn('[Loadout] 发送 setLoadout 失败:', e && e.message); }
+        if (!sent) {
+            // 断线/重连中：连接恢复后补发一次（也可由 root 调 resendOnlineLoadout()）
+            try {
+                if (ob && typeof ob.on === 'function') {
+                    const self = this;
+                    ob.on('onConnectionChange', (connected) => { if (connected) self.resendOnlineLoadout(); });
+                }
+            } catch (_) { /* ignore */ }
+        }
+        try { this._refreshDeploymentAfterLoadout(); } catch (e) { console.warn('[Loadout] 刷新布阵面板失败:', e && e.message); }
+        return true;
+    }
+
+    /** 补发尚未被服务器确认的在线 loadout（连接恢复 / root 可手动调用）。 */
+    resendOnlineLoadout() {
+        const loadout = this._pendingOnlineLoadout;
+        if (!loadout) return false;
+        const ob = this.onlineBattle;
+        try {
+            if (ob && typeof ob.sendIntent === 'function' && ob.connected) {
+                ob.sendIntent({ type: 'setLoadout', loadout });
+                return true;
+            }
+        } catch (e) { console.warn('[Loadout] 补发 setLoadout 失败:', e && e.message); }
+        return false;
+    }
+
+    /** 在线选卡后：按新 loadout 重建布阵面板（不是在线时不调用）。 */
+    _refreshDeploymentAfterLoadout() {
+        const bm = this.buildingManager;
+        if (!bm) return;
+        try {
+            bm.exitDeleteMode();
+            bm.generateDeploymentPanel();
+            if (this.isPreparationPhase && typeof bm.initializeDeploymentMode === 'function') {
+                bm.initializeDeploymentMode();
+            } else if (typeof bm.updateDeploymentSelection === 'function') {
+                bm.updateDeploymentSelection();
+            }
+        } catch (e) { console.warn('[Loadout] 重建部署面板失败:', e && e.message); }
+        if (typeof this.updateGameInfo === 'function') this.updateGameInfo();
+    }
+
+    /**
+     * 在线排兵布阵：初始化完成后，如果本地玩家还没有 loadout（快照未带），
+     * 打开同款选卡 overlay；选完写入本地并发送 setLoadout（见 submitOnlineLoadout）。
+     * 重连/续玩（快照已有 loadout）、预置单位地图、标准模式不会弹出。
+     */
+    async maybeShowOnlineLoadoutSelection() {
+        if (!this.isOnlineMode || this.gameMode !== 'deployment') return false;
+        if (this._onlineLoadoutFlowShown || this._onlineLoadoutSent) return false;
+        if (this.pendingMapData && Array.isArray(this.pendingMapData.units) && this.pendingMapData.units.length > 0) {
+            // 预置单位的旧地图：legacy 全量，不弹选卡
+            this._onlineLoadoutFlowShown = true;
+            return false;
+        }
+        const DL = (typeof window !== 'undefined') ? window.DeploymentLoadout : null;
+        const LS = (typeof window !== 'undefined') ? window.LoadoutSelection : null;
+        if (!DL || !LS || typeof LS.open !== 'function') return false;
+        const myId = Number(this.onlinePlayerId) === 2 ? 2 : 1;
+        let cur = null;
+        try { cur = DL.getLoadout(this, myId); } catch (_) { cur = null; }
+        if (cur && cur.legacy === false) { this._onlineLoadoutFlowShown = true; return false; }
+        this._onlineLoadoutFlowShown = true;
+        const res = await this.showLoadoutSelection({ mode: 'online', playerId: myId });
+        if (!res || res.cancelled) return false;
+        this._onlineLoadoutSent = true;
+        return true;
     }
     
     isPositionInBase(row, col, player) {
@@ -1042,6 +1294,10 @@ class WarPieceGame {
         if (this.shieldBearerManager) {
             this.shieldBearerManager.updateAllShieldBearersProtectionRange();
         }
+        // 3.0 城墙/箭塔/军旗：修复单位离开/阵亡后的结构占位，并同步箭塔光环（高度+3/灵活射击）
+        if (this.fortificationManager && typeof this.fortificationManager.syncSentinels === 'function') {
+            try { this.fortificationManager.syncSentinels(); } catch (_) { /* 结构同步不应阻断 UI 刷新 */ }
+        }
     }
     
     updateCardPoolDebugInfo() {
@@ -1517,6 +1773,24 @@ class WarPieceGame {
                     if (this.reloadAllPieces) this.reloadAllPieces();
                 } finally {
                     this._onlinePrepReceiving = false;
+                }
+                return;
+            }
+
+            case 'prep_place_building': {
+                // 3.0 在线权威：对手/服务端下发建筑（军旗/城墙/箭塔/篝火）落位
+                const st = (data && (data.structure || data)) || null;
+                if (st && this.fortificationManager && typeof this.fortificationManager.applyRemotePlacement === 'function') {
+                    this._onlinePrepReceiving = true;
+                    try {
+                        this.fortificationManager.applyRemotePlacement(st);
+                        if (this.buildingManager && this.buildingManager.updateDeploymentPanel) {
+                            try { this.buildingManager.updateDeploymentPanel(); } catch (_) { /* ignore */ }
+                        }
+                        if (this.updateGameInfo) this.updateGameInfo();
+                    } finally {
+                        this._onlinePrepReceiving = false;
+                    }
                 }
                 return;
             }

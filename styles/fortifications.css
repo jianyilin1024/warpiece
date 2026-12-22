@@ -1,0 +1,123 @@
+/* 3.0 大更新：军旗 / 城墙 / 箭塔（DOM 覆盖层，位于单位之下） */
+.fortification {
+    position: absolute;
+    box-sizing: border-box;
+    pointer-events: none;
+    z-index: 4;
+    transition: opacity .18s ease, filter .18s ease;
+}
+.fortification .fort-img {
+    width: 100%;
+    height: 100%;
+    object-fit: fill;
+    display: block;
+    filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.45));
+    user-select: none;
+}
+.fortification .fort-hp {
+    position: absolute;
+    left: 8%;
+    right: 8%;
+    bottom: -7px;
+    height: 5px;
+    background: rgba(12, 14, 18, 0.82);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    border-radius: 3px;
+    overflow: hidden;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+.fortification .fort-hp-fill {
+    height: 100%;
+    width: 100%;
+    background: linear-gradient(90deg, #43d17a, #b8f08a);
+    transition: width .18s ease;
+}
+.fortification.fort-low .fort-hp-fill {
+    background: linear-gradient(90deg, #e04b3a, #ffb15c);
+}
+.fortification.fort-banner .fort-hp {
+    height: 6px;
+    bottom: -9px;
+    border-color: rgba(255, 224, 140, 0.55);
+}
+.fortification.fort-banner.player1 .fort-hp-fill {
+    background: linear-gradient(90deg, #3f8cff, #91d0ff);
+}
+.fortification.fort-banner.player2 .fort-hp-fill {
+    background: linear-gradient(90deg, #ff5a5a, #ffc0a0);
+}
+.fort-entry {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: rgba(20, 16, 12, 0.86);
+    color: #ffe08a;
+    border: 1px solid rgba(255, 224, 138, 0.7);
+    font-size: 13px;
+    font-weight: 700;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+    text-shadow: 0 0 4px rgba(255, 205, 90, 0.8);
+}
+.fort-entry-left { left: -11px; top: 50%; transform: translateY(-50%); }
+.fort-entry-right { right: -11px; top: 50%; transform: translateY(-50%) scaleX(-1); }
+.fort-entry-top { top: -11px; left: 50%; transform: translateX(-50%) rotate(90deg); }
+.fort-entry-bottom { bottom: -11px; left: 50%; transform: translateX(-50%) rotate(-90deg); }
+
+/* 部署面板：开局建筑 / 军旗按钮组 */
+.deploy-buildings-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 4px 0 8px;
+    padding: 6px;
+    border-radius: 8px;
+    background: rgba(28, 22, 16, 0.55);
+    border: 1px solid rgba(196, 158, 96, 0.25);
+}
+.deploy-building-btn {
+    position: relative;
+    min-width: 58px;
+    padding: 6px 8px 4px;
+    border-radius: 7px;
+    border: 1px solid rgba(178, 138, 82, 0.5);
+    background: linear-gradient(180deg, rgba(62, 47, 32, 0.95), rgba(38, 28, 20, 0.95));
+    color: #f4e6c8;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    font-size: 11px;
+    transition: transform .12s ease, border-color .12s ease, box-shadow .12s ease;
+}
+.deploy-building-btn:hover { border-color: #ffd884; transform: translateY(-1px); }
+.deploy-building-btn.selected {
+    border-color: #ffd884;
+    box-shadow: 0 0 0 2px rgba(255, 216, 132, 0.28), 0 4px 12px rgba(0, 0, 0, 0.45);
+    background: linear-gradient(180deg, rgba(95, 69, 38, 0.98), rgba(54, 38, 24, 0.98));
+}
+.deploy-building-btn .db-icon { font-size: 18px; line-height: 1; }
+.deploy-building-btn .db-cost { font-size: 10px; color: #ffd884; }
+.deploy-building-btn .db-name { font-weight: 700; }
+.deploy-direction-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 2px 0 6px;
+}
+.deploy-direction-row.deploy-direction-row-hidden { display: none; }
+#deploy-rotate-direction {
+    flex: 1;
+    padding: 6px 8px;
+    border-radius: 7px;
+    border: 1px dashed rgba(255, 216, 132, 0.55);
+    background: rgba(40, 31, 22, 0.9);
+    color: #ffe7ae;
+    cursor: pointer;
+    font-size: 11px;
+}
+#deploy-rotate-direction:hover { background: rgba(70, 52, 32, 0.95); }

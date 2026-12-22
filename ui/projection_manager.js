@@ -20,6 +20,9 @@ class MapProjectionManager {
         /** 已按哪组列×行渲染投影（地图尺寸变化时用于判断是否要重建投影格子） */
         this._projectedCols = game.gridSizeX;
         this._projectedRows = game.gridSizeY;
+        /** 网格单元格模板缓存：新建滚筒副本时 clone 模板，避免每次重建 1500 个 cell 的 JS/样式开销 */
+        this._cellTemplate = null;
+        this._cellTemplateKey = '';
         // 在 map-container 中创建或查找共享迷雾层
         this.fogCanvas = domCache.get('fog-layer');
         // 显式设置 map-container 的尺寸，覆盖 CSS width:fit-content 的约束
@@ -68,6 +71,8 @@ class MapProjectionManager {
             }
             this._projectedCols = cols;
             this._projectedRows = rows;
+            this._cellTemplate = null;
+            this._cellTemplateKey = '';
             this._lastMin = undefined;
             this._lastMax = undefined;
             // 让下一次投影/迷雾同步按新尺寸重建（仅在真实浏览器且已有镜头管理器时）
@@ -144,7 +149,14 @@ class MapProjectionManager {
         gridEl.className = 'grid projection-grid' + (isPrimary ? ' primary-grid' : '');
         if (isPrimary) gridEl.id = 'game-grid';
         gridEl.style.cssText = 'display:grid;grid-template-columns:repeat(' + this.game.gridSizeX + ',' + this.cellSize + 'px);grid-template-rows:repeat(' + this.game.gridSizeY + ',' + this.cellSize + 'px);gap:' + this.gap + 'px;pointer-events:auto;width:100%';
-        this._renderCellsInto(gridEl);
+        // 优先从缓存模板快速复制（每个副本仍拥有独立 DOM 节点）；模板失效时回退逐格渲染
+        const tpl = this._getCellTemplate();
+        if (tpl) {
+            const clone = tpl.cloneNode(true);
+            while (clone.firstChild) gridEl.appendChild(clone.firstChild);
+        } else {
+            this._renderCellsInto(gridEl);
+        }
         root.appendChild(gridEl);
 
         // 棋子层
@@ -255,6 +267,19 @@ class MapProjectionManager {
         gridEl.appendChild(frag);
     }
 
+    /** 取得/构建当前地图尺寸的网格模板（detached；仅作 clone 源，不挂到页面） */
+    _getCellTemplate() {
+        const gm = this.game.gridManager;
+        const key = this.game.gridSizeX + 'x' + this.game.gridSizeY + ':' + (gm && gm.heightDisplayActive ? 'h1' : 'h0');
+        if (this._cellTemplate && this._cellTemplateKey === key) return this._cellTemplate;
+        const tpl = document.createElement('div');
+        this._renderCellsInto(tpl);
+        if (!tpl.firstChild) return null;
+        this._cellTemplate = tpl;
+        this._cellTemplateKey = key;
+        return tpl;
+    }
+
     /** 调整 fog canvas 位置和尺寸以覆盖所有投影 */
     _updateFogSize() {
         if (!this.fogCanvas || this._lastMin === undefined) return;
@@ -266,16 +291,20 @@ class MapProjectionManager {
         const newW = this.gridW * totalCopies;
         const newH = this.gridH;
 
-        // 更新 fog canvas
-        this.fogCanvas.style.left = leftEdge + 'px';
-        this.fogCanvas.style.width = newW + 'px';
-        this.fogCanvas.style.height = newH + 'px';
-        if (this.fogCanvas.width !== newW || this.fogCanvas.height !== newH) {
-            this.fogCanvas.width = newW;
-            this.fogCanvas.height = newH;
+        // 两层迷雾 canvas（第一层不透明地形遮罩 + 第二层半透明单位遮罩）同步 left/尺寸
+        if (typeof fow.syncLayerGeometry === 'function') {
+            fow.syncLayerGeometry(leftEdge, newW, newH);
+        } else {
+            this.fogCanvas.style.left = leftEdge + 'px';
+            this.fogCanvas.style.width = newW + 'px';
+            this.fogCanvas.style.height = newH + 'px';
+            if (this.fogCanvas.width !== newW || this.fogCanvas.height !== newH) {
+                this.fogCanvas.width = newW;
+                this.fogCanvas.height = newH;
+            }
+            fow._canvasWidth = newW;
+            fow._canvasHeight = newH;
         }
-        fow._canvasWidth = newW;
-        fow._canvasHeight = newH;
 
         // 重绘迷雾（canvas.width resize 已清空像素缓冲）
         if (this.game.gameActive) {
@@ -287,7 +316,10 @@ class MapProjectionManager {
 
     /** 在所有投影的棋子层中创建棋子元素 */
     addPieceToAllProjections(row, col, player, pieceId, createFn) {
-        for (const [, p] of this.projections) {
+        for (const [copyIndex, p] of this.projections) {
+            // 投影 0 已经有原始棋子元素（renderPiece 里 append 到主 pieces-layer），
+            // 不再额外 clone 一份 _p0（历史上会在主投影里叠出双份单位 DOM）。
+            if (Number(copyIndex) === 0) continue;
             // createFn(piecesEl, copyIndex) → 创建并追加元素
             createFn(p.piecesEl, Number(p.root.dataset.copy));
         }

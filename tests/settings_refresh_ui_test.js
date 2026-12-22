@@ -67,22 +67,24 @@ function q(v) { try { return JSON.stringify(v); } catch (_) { return String(v); 
         console.log('\n设置面板 / 随机地图 / 高度数字 / 刷新自动续玩（真实 Edge）\n' + '='.repeat(76));
 
         await check('S0 模式命名与默认：排兵布阵模式为默认（首位+默认标记），原标准模式更名经营模式；在线房间默认排兵布阵', async () => {
-            const onlineDefault = await evalJS(`(() => { const r = document.querySelector('input[name="room-mode"]:checked'); const labels = [...document.querySelectorAll('.mode-radio-label')].map(x => x.textContent.trim()); return { value: r && r.value, labels }; })()`);
+            const onlineDefault = await evalJS(`(() => { const r = document.querySelector('input[name="room-mode"]:checked'); const labels = [...document.querySelectorAll('.mode-radio-label')].filter(x => { const lab = x.closest('.mode-radio'); return getComputedStyle(x).display !== 'none' && (!lab || getComputedStyle(lab).display !== 'none'); }).map(x => x.textContent.trim()); return { value: r && r.value, labels }; })()`);
             assert(onlineDefault.value === 'deployment', '在线创建房间默认模式应为排兵布阵（deployment）：' + q(onlineDefault));
-            assert(onlineDefault.labels.some(x => x.includes('排兵布阵模式')) && onlineDefault.labels.some(x => x === '经营模式'), '在线房间模式标签应包含排兵布阵模式/经营模式：' + q(onlineDefault.labels));
+            // 3.0 大更新：经营（大营）模式入口隐藏，只保留排兵布阵
+            assert(onlineDefault.labels.some(x => x.includes('排兵布阵模式')) && !onlineDefault.labels.some(x => x === '经营模式'), '在线房间只应显示排兵布阵模式（经营模式入口应隐藏）：' + q(onlineDefault.labels));
             await clickText('热座对战');
             await clickText('开始新游戏');
             await waitFor(async () => (await evalJS('location.pathname')) === '/index.html', 30000, '模式页入口');
             await waitFor(async () => await evalJS(`typeof game !== 'undefined' && !!document.getElementById('mode-selection-screen') && getComputedStyle(document.getElementById('mode-selection-screen')).display !== 'none'`), 25000, '模式选择页');
             await sleep(350);
-            const modes = await evalJS(`(() => { const btns = [...document.querySelectorAll('#mode-selection-screen .mode-button')]; return { order: btns.map(b => b.id), names: btns.map(b => (b.querySelector('.mode-name') || {}).textContent || ''), descs: btns.map(b => (b.querySelector('.mode-desc') || {}).textContent || ''), badge: (document.querySelector('.mode-button.default-mode .mode-badge') || {}).textContent || '', firstIsDefault: !!(btns[0] && btns[0].classList.contains('default-mode')) }; })()`);
-            assert(q(modes.order) === q(['deployment-mode-btn', 'standard-mode-btn']), '模式选择应把排兵布阵模式排在首位：' + q(modes.order));
-            assert(modes.names[0] === '排兵布阵模式' && modes.names[1] === '经营模式', '模式名称应为排兵布阵模式/经营模式：' + q(modes.names));
-            assert(modes.firstIsDefault && modes.badge.trim() === '默认', '排兵布阵模式缺少默认标记：' + q(modes));
-            assert(/经营/.test(modes.descs[1]) && /大营|训练|卡牌/.test(modes.descs[1]), '经营模式描述应体现经营成长：' + q(modes.descs[1]));
+            const modes = await evalJS(`(() => { const all = [...document.querySelectorAll('#mode-selection-screen .mode-button')]; const btns = all.filter(b => getComputedStyle(b).display !== 'none' && b.offsetParent !== null); return { order: btns.map(b => b.id), allCount: all.length, names: btns.map(b => (b.querySelector('.mode-name') || {}).textContent || ''), descs: btns.map(b => (b.querySelector('.mode-desc') || {}).textContent || ''), badge: (document.querySelector('.mode-button.default-mode .mode-badge') || {}).textContent || '', firstIsDefault: !!(btns[0] && btns[0].classList.contains('default-mode')), standardHidden: !!(document.getElementById('standard-mode-btn') && getComputedStyle(document.getElementById('standard-mode-btn')).display === 'none') }; })()`);
+            assert(q(modes.order) === q(['deployment-mode-btn']), '3.0 模式选择只应显示排兵布阵：' + q(modes.order));
+            assert(modes.standardHidden && modes.allCount === 2, '经营模式按钮应在 DOM 保留但隐藏：' + q(modes));
+            assert(modes.names[0] === '排兵布阵模式', '可见模式应为排兵布阵模式：' + q(modes.names));
+            // 3.0：经营入口隐藏后，排兵布阵是唯一可见模式（徽标从“默认”改为“唯一模式”，仍保留 default-mode）
+            assert(modes.firstIsDefault && (modes.badge.trim() === '默认' || modes.badge.trim() === '唯一模式'), '排兵布阵模式缺少默认/唯一模式标记：' + q(modes));
             await shot('00-mode-selection-default.png');
             await goto(base + '/start.html');
-            return `模式顺序=${modes.names.join(' / ')}；首位默认标记=「${modes.badge.trim()}」；在线房间默认=${onlineDefault.value}；标签=${onlineDefault.labels.join(' / ')}`;
+            return `可见模式=${modes.names.join(' / ')}（经营按钮隐藏）；首位默认标记=「${modes.badge.trim()}」；在线房间默认=${onlineDefault.value}；可见标签=${onlineDefault.labels.join(' / ')}`;
         });
 
         await check('S1 设置按钮取代旧主题药丸：面板含迷雾/主题/高度数字/附加显示项；主题可切；Esc 可关', async () => {
@@ -322,6 +324,18 @@ function q(v) { try { return JSON.stringify(v); } catch (_) { return String(v); 
             const clearedOnNew = await evalJS(`!sessionStorage.getItem('wp.autoResume.v1')`);
             assert(clearedOnNew, '点击“开始新游戏”后旧自动快照未清掉（旧局=' + oldAuto + '）');
             await click('#deployment-mode-btn');
+            // 3.0：选卡（热座 P1→P2 应用推荐配置）后进入布阵
+            await waitFor(async () => await evalJS(`!!(window.LoadoutSelection && LoadoutSelection.isOpen())`), 15000, '选卡界面');
+            await sleep(250);
+            await evalJS(`(() => { LoadoutSelection.applyRecommend(); LoadoutSelection.confirmCurrent(); return true; })()`);
+            await sleep(550);
+            await evalJS(`(() => { const b = document.getElementById('loadout-handoff-next'); if (b) b.click(); return true; })()`);
+            await sleep(450);
+            await waitFor(async () => await evalJS(`!!(window.LoadoutSelection && LoadoutSelection.isOpen())`), 10000, 'P2 选卡界面');
+            await sleep(200);
+            await evalJS(`(() => { LoadoutSelection.applyRecommend(); LoadoutSelection.confirmCurrent(); return true; })()`);
+            await waitFor(async () => await evalJS(`(!window.LoadoutSelection) || !LoadoutSelection.isOpen()`), 15000, '选卡完成');
+            await sleep(400);
             await waitGame(`game._gameInitialized && game.gameMode === 'deployment' && game.isPreparationPhase`, '新布阵局就绪');
             const fresh = await evalJS(`(() => { const g = game; return { current: g.playerManager.currentPlayerId, round: g.turnManager.roundNumber, prep: g.isPreparationPhase, fog: g.fogOfWarManager && g.fogOfWarManager.fogEnabled, resumed: !!g.resumedFromAutoResume, mode: g.gameMode }; })()`);
             assert(fresh.prep && fresh.current === 1 && fresh.round === 1, '新局不是初始布阵状态（可能误恢复旧局）：' + q(fresh));

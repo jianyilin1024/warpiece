@@ -121,6 +121,10 @@ class AttackManager {
             } else if (validation.entityType === 'shield') {
                 hitResult = this._processShieldHit(validation.entity, attacker, baseDamage,
                     config.axeWarriorAttack || false, showVisualEffect);
+            } else if (validation.entityType === 'structure') {
+                hitResult = this._processStructureHit(validation.entity, attacker, baseDamage, row, col, {
+                    isRangedAttack, showVisualEffect, armorPenetration: (config && config.armorPenetration) || 0
+                });
             } else {
                 hitResult = { entity: null, entityType: null, damage: 0, killed: false, shieldDamaged: false };
             }
@@ -130,7 +134,7 @@ class AttackManager {
             results.hits.push(hitResult);
             results.totalDamage += (hitResult.damage || 0);
             // 盾牌破碎不是单位死亡：不把盾兵本体塞进 killedUnits（否则击杀统计/死亡处理会误判）
-            if (hitResult.killed && hitResult.entityType !== 'shield') results.killedUnits.push(hitResult.entity);
+            if (hitResult.killed && hitResult.entityType !== 'shield' && hitResult.entityType !== 'structure') results.killedUnits.push(hitResult.entity);
             if (hitResult.shieldDamaged) results.damagedShields.push(hitResult.shieldInfo);
 
             // ── 记录本回合攻击 ──
@@ -421,6 +425,45 @@ class AttackManager {
         return { entity: camp, entityType: 'trainingCamp', damage: baseDamage, killed: false };
     }
 
+    /**
+     * 3.0 大更新：军旗 / 城墙 / 箭塔受击。
+     * 结构无护甲，直接扣 HP；由 FortificationManager 统一管理占位、摧毁与胜负。
+     */
+    _processStructureHit(structure, attacker, baseDamage, row, col, config) {
+        config = config || {};
+        const fm = this.game.fortificationManager;
+        if (!fm || !structure || structure.isDestroyed) {
+            return { entity: structure || null, entityType: 'structure', damage: 0, killed: false };
+        }
+        const dmg = Math.max(1, Math.round(Number(baseDamage) || 0));
+        const res = fm.damageStructure(structure, dmg, attacker);
+        if (config.showVisualEffect !== false) this._showDamageEffect(row, col, res.damage || 0);
+        // 在线：结构受伤也广播 attack 事件，让权威端 _judge 判定生效并让对手看到伤害
+        if (this.game.isOnlineMode && this.game.onlineSync && !this.game.onlineSync._receiving &&
+            res.damage > 0 && attacker) {
+            try {
+                this.game.onlineSync.broadcast('attack', {
+                    targetId: null,
+                    targetStructureId: structure.id,
+                    remainingHealth: structure.health,
+                    damage: res.damage,
+                    attackerId: attacker.id || null,
+                    attackerRow: attacker.row,
+                    attackerCol: attacker.col,
+                    targetRow: row,
+                    targetCol: col
+                });
+            } catch (_) { /* ignore */ }
+        }
+        if (res.killed) {
+            try {
+                if (this.game.checkGameEnd) this.game.checkGameEnd();
+                if (this.game.updateGameInfo) this.game.updateGameInfo();
+            } catch (_) { /* ignore */ }
+        }
+        return { entity: structure, entityType: 'structure', damage: res.damage || 0, killed: !!res.killed };
+    }
+
     _processShieldHit(shieldBearer, attacker, baseDamage, isAxeWarrior, showVisualEffect, damageCap = Infinity) {
         const none = {
             entity: shieldBearer || null, entityType: 'shield',
@@ -493,6 +536,11 @@ class AttackManager {
 
         // 优先级: 存活单位 > 敌方基地 > 敌方训练营 > 盾牌
         // grid 中无死亡单位（DeadUnitBoard 即时清空），piece 存在即存活
+        if (piece && piece.isStructure) {
+            if (Number(piece.player) === Number(attackingPlayer)) return { valid: false, reason: 'friendly_fire' };
+            if (piece.isDestroyed || piece.isDead) return { valid: false, reason: 'no_valid_target' };
+            return { valid: true, entity: piece, entityType: 'structure' };
+        }
         if (piece) {
             if (piece.player === attackingPlayer) {
                 return { valid: false, reason: 'friendly_fire' };

@@ -209,12 +209,11 @@
                 if (!samePlayer(ctx, members)) continue;
                 const formationDir = oppositeDir(dirFromDelta(missing.row - er, missing.col - ec));
                 if (!formationDir) continue;
-                // 主游戏 opt-in 严格校验（RTS 不启用）：成员当前朝向必须等于矢型阵方向，
-                // 且本回合首次移动方向（若已移动）也必须等于阵型方向（后退/横移/斜移都不算），
-                // 另与 isInReverseWedgeFormation 一致：成员所在格不能是水域。
+                // 主游戏 opt-in 严格校验（RTS 不启用）：只校验本回合首次移动方向（若已移动）
+                // 必须等于阵型方向（后退/横移/斜移都不算），另与 isInReverseWedgeFormation 一致：
+                // 成员所在格不能是水域。2026-12-22 澄清：不再校验成员当前 facing（任意朝向均生效）。
                 // 目的：让注册表 / 回合开始 AP 快照与真正攻击门禁的成员资格一致。
                 if (ctx.strictKnightArrow) {
-                    if (members.some(u => normalizeDir(ctx.dir(u)) !== formationDir)) continue;
                     if (members.some(u => {
                         const firstDir = ctx.arrowFirstMoveDir(u);
                         if (firstDir === undefined || firstDir === null) return false;
@@ -645,7 +644,8 @@
         if (armorSnake) {
             candidate.armorSnake = true;
             // 端点来源标注（文档 links）：最外端成员 → 该端外侧攻击格。
-            // 攻击归属仍是「每名成员都能攻击这两个端格」，links 只说明端格来自哪名成员。
+            // 2026-12-22 澄清：攻击范围是单独的——只有首尾两名成员各自拥有本端外侧格，
+            // 中间成员没有攻击范围；links 同时说明端格归属哪名端点成员。
             candidate.links = buildArmorSnakeLinks(ctx, members, candidate.direction === 'horizontal');
         }
         return candidate;
@@ -705,34 +705,32 @@
         const members = f.members;
 
         if (f.kind === 'snake' && f.armorSnake) {
-            // 破甲锥一字长蛇：无视每名成员自身方向；每名成员攻击范围 = 长蛇两端外侧格
+            // 破甲锥一字长蛇：无视每名成员自身方向；只有首尾两名成员各有攻击范围
+            // （横向：最左成员→左侧外格、最右成员→右侧外格；纵向同理），中间成员 = []。
+            // 十字交叉/共用多条长蛇时，各候选分别给出自己分配给成员的端格，由注册表/管理器取并集。
             const horizontal = f.direction === 'horizontal';
-            let ends = [];
-            if (members.length >= 2) {
-                if (horizontal) {
-                    const row = ctx.row(members[0]);
-                    let minCol = Infinity, maxCol = -Infinity;
-                    for (const u of members) {
-                        minCol = Math.min(minCol, ctx.col(u));
-                        maxCol = Math.max(maxCol, ctx.col(u));
-                    }
-                    ends = [{ row, col: minCol - 1 }, { row, col: maxCol + 1 }];
-                } else {
-                    const col = ctx.col(members[0]);
-                    let minRow = Infinity, maxRow = -Infinity;
-                    for (const u of members) {
-                        minRow = Math.min(minRow, ctx.row(u));
-                        maxRow = Math.max(maxRow, ctx.row(u));
-                    }
-                    ends = [{ row: minRow - 1, col }, { row: maxRow + 1, col }];
+            f.unitAttackRanges = {};
+            for (const u of members) f.unitAttackRanges[ctx.id(u)] = [];
+            const sorted = members.slice().sort((a, b) => horizontal
+                ? ctx.col(a) - ctx.col(b) || ctx.row(a) - ctx.row(b)
+                : ctx.row(a) - ctx.row(b) || ctx.col(a) - ctx.col(b));
+            if (sorted.length >= 2) {
+                const first = sorted[0];
+                const last = sorted[sorted.length - 1];
+                const firstCell = horizontal
+                    ? { row: ctx.row(first), col: ctx.col(first) - 1 }
+                    : { row: ctx.row(first) - 1, col: ctx.col(first) };
+                const lastCell = horizontal
+                    ? { row: ctx.row(last), col: ctx.col(last) + 1 }
+                    : { row: ctx.row(last) + 1, col: ctx.col(last) };
+                if (ctx.inBounds(firstCell.row, firstCell.col)) {
+                    f.unitAttackRanges[ctx.id(first)] = [{ row: firstCell.row, col: firstCell.col }];
+                }
+                if (ctx.inBounds(lastCell.row, lastCell.col)) {
+                    f.unitAttackRanges[ctx.id(last)] = [{ row: lastCell.row, col: lastCell.col }];
                 }
             }
-            ends = ends.filter(c => ctx.inBounds(c.row, c.col));
-            f.unitAttackRanges = {};
-            for (const u of members) {
-                f.unitAttackRanges[ctx.id(u)] = ends.map(c => ({ row: c.row, col: c.col }));
-            }
-            f.attackCells = ends.map(c => ({ row: c.row, col: c.col }));
+            f.attackCells = unionRanges(f.unitAttackRanges);
             return;
         }
 
@@ -778,7 +776,11 @@
             f.unitAttackRanges = {};
             for (const u of members) {
                 const cells = [];
-                const unitDir = normalizeDir(ctx.dir(u)) || f.direction;
+                // 主游戏（strict）：攻击方向一律按阵型方向，与成员自身 facing 无关（2026-12-22 澄清）；
+                // RTS 等未 opt-in 的旧调用方保持旧行为：按成员自身朝向。
+                const unitDir = ctx.strictKnightArrow
+                    ? (f.direction || 'right')
+                    : (normalizeDir(ctx.dir(u)) || f.direction);
                 const off = DIRS[unitDir] || DIRS.right;
                 const side = { row: off.col, col: -off.row };
                 for (let i = 1; i <= 3; i++) {

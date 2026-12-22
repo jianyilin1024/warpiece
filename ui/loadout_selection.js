@@ -1,0 +1,842 @@
+/**
+ * ui/loadout_selection.js — PvZ 风格「12 卡槽选卡」全屏界面（2026-12-22 大更新）
+ *
+ * 入口：window.LoadoutSelection.open({ game, mode, playerId? })
+ *   mode = 'hotseat' | 'ai' | 'ai_vs_ai' | 'online'
+ *   - hotseat：玩家 1 选满 12 → 隐私交接遮罩（不显示 P1 选择）→ 玩家 2 选满 12 → 返回双方 loadouts；
+ *   - ai：人类选满 12 → AI 用 DeploymentLoadout.chooseAILoadout 秘密选卡（不展示）→ 返回双方 loadouts；
+ *   - ai_vs_ai：双方自动秘密选卡（不打开界面，直接返回）；
+ *   - online：本地玩家选满 12 → game.submitOnlineLoadout(loadout, myId)（写 deploymentConfig + 发 setLoadout intent）→ 返回。
+ *
+ * 本地模式确认后写入 sessionStorage（wp_deployment_loadouts，键 1/2），
+ * game.startGame → initializeGame 时由 DeploymentLoadout 读取并写入 game.deploymentConfig.loadouts。
+ * 在线模式不写双方暂存，也不为在线生成 AI loadout。
+ *
+ * 可访问性：role=dialog / aria-modal、键盘 Tab 可操作、Esc 取消、选中按钮 aria-pressed。
+ * 纯前端，不依赖任何 Manager；无 DOM 环境（headless）加载本脚本不会报错。
+ */
+(function () {
+    'use strict';
+
+    var SLOT_COUNT = 12;
+    var TAB_ORDER = ['unit', 'card', 'building'];
+    var KIND_META = {
+        unit: {
+            label: '单位', icon: '⚔️', title: '单位卡库',
+            hint: '布阵时只能放置你选中的单位 —— 挑出你的主力阵容',
+            empty: '没有选中任何单位'
+        },
+        card: {
+            label: '卡牌', icon: '✨', title: '卡牌卡库',
+            hint: '抽卡时只会抽到你选中的卡牌 —— 每张按原卡池数量配置，抽完不补',
+            empty: '没有选中任何卡牌'
+        },
+        building: {
+            label: '建筑', icon: '🏰', title: '建筑卡库',
+            hint: '开局布设、占 1 个卡槽 —— 军旗免费固定携带，不占卡槽',
+            empty: '没有选中任何建筑'
+        }
+    };
+    var SEAT_NAMES = { 1: '玩家 1', 2: '玩家 2' };
+    var DIRECTION_LABELS = {
+        right: '→ 入口在左（横向）', left: '← 入口在右（横向）',
+        down: '↓ 入口在上（纵向）', up: '↑ 入口在下方（纵向）'
+    };
+
+    var state = {
+        open: false,
+        game: null,
+        mode: 'hotseat',
+        online: false,
+        aiId: null,
+        humanId: null,
+        playerId: 1,
+        stageIndex: 0,
+        stages: [1, 2],
+        order: [],            // [{kind,id}] 按点击顺序（卡槽从左到右）
+        tab: 'unit',
+        picked: {},           // 热座：P1 的选择暂存在内存（DOM 不显示）
+        handoff: false,
+        promise: null,
+        prevModeDisplay: null,
+        escHandler: null,
+        toastTimer: null,
+        focusKey: null,
+        lastDir: null
+    };
+
+    var els = {}; // 缓存 DOM 引用
+
+    function dl() {
+        try { if (typeof window !== 'undefined' && window.DeploymentLoadout) return window.DeploymentLoadout; } catch (_) { /* ignore */ }
+        try { if (typeof DeploymentLoadout !== 'undefined' && DeploymentLoadout) return DeploymentLoadout; } catch (_) { /* ignore */ }
+        return null;
+    }
+
+    function isBrowser() {
+        try {
+            return typeof document !== 'undefined' && typeof window !== 'undefined' &&
+                document && typeof document.createElement === 'function' && document.body &&
+                typeof window.navigator !== 'undefined' && window.navigator.userAgent !== 'warpiece-authoritative';
+        } catch (_) { return false; }
+    }
+
+    function catalogFor(kind) {
+        var D = dl();
+        if (!D) return [];
+        if (kind === 'unit') return D.units || [];
+        if (kind === 'card') return D.cards || [];
+        return D.buildings || [];
+    }
+
+    function entryFor(kind, id) {
+        var D = dl();
+        return D ? D.getEntry(kind, id) : null;
+    }
+
+    function total() { return state.order.length; }
+    function isSelected(kind, id) {
+        return state.order.some(function (it) { return it.kind === kind && it.id === id; });
+    }
+    function countOf(kind) {
+        return state.order.filter(function (it) { return it.kind === kind; }).length;
+    }
+
+    /** 当前卡槽 → {units, cards, buildings}（严格 12 项校验交给 DeploymentLoadout） */
+    function buildLoadout() {
+        var out = { units: [], cards: [], buildings: [] };
+        state.order.forEach(function (it) {
+            if (it.kind === 'unit') out.units.push(it.id);
+            else if (it.kind === 'card') out.cards.push(it.id);
+            else if (it.kind === 'building') out.buildings.push(it.id);
+        });
+        return out;
+    }
+
+    function setOrderFromLoadout(loadout) {
+        var D = dl();
+        var n = loadout && typeof loadout === 'object' ? loadout : {};
+        var order = [];
+        var push = function (kind, ids) {
+            (Array.isArray(ids) ? ids : []).forEach(function (id) {
+                if (order.length >= SLOT_COUNT) return;
+                if (!entryFor(kind, id)) return;
+                if (order.some(function (x) { return x.id === id; })) return;
+                order.push({ kind: kind, id: id });
+            });
+        };
+        push('unit', n.units);
+        push('card', n.cards);
+        push('building', n.buildings);
+        // 若不足 12（外部传入不完整 loadout），保持原样，不自动补齐
+        state.order = order;
+    }
+
+    /* ───────────────────────── DOM 构建 ───────────────────────── */
+
+    function ensureDom() {
+        if (els.root && document.body.contains(els.root)) return;
+        var root = document.getElementById('loadout-screen');
+        if (!root) {
+            root = document.createElement('div');
+            root.id = 'loadout-screen';
+            root.className = 'loadout-screen';
+            root.setAttribute('role', 'dialog');
+            root.setAttribute('aria-modal', 'true');
+            root.setAttribute('aria-labelledby', 'loadout-title');
+            root.setAttribute('aria-hidden', 'true');
+            root.innerHTML = [
+                '<div class="loadout-atmosphere" aria-hidden="true">',
+                '  <span class="loadout-glow loadout-glow--a"></span>',
+                '  <span class="loadout-glow loadout-glow--b"></span>',
+                '  <span class="loadout-glow loadout-glow--c"></span>',
+                '  <span class="loadout-runes">⚔ ✦ ♜ ✦ ⚔</span>',
+                '</div>',
+                '<div class="loadout-shell" id="loadout-shell">',
+                '  <header class="loadout-header">',
+                '    <div class="loadout-brand">',
+                '      <div class="loadout-emblem" aria-hidden="true"><span>♞</span></div>',
+                '      <div class="loadout-brand-text">',
+                '        <h1 class="loadout-title" id="loadout-title">列王征阵</h1>',
+                '        <p class="loadout-subtitle">战前选卡 · 排兵布阵</p>',
+                '      </div>',
+                '    </div>',
+                '    <div class="loadout-head-right">',
+                '      <div class="loadout-seat" id="loadout-seat-badge"><span class="loadout-seat-dot"></span><span id="loadout-seat-text">玩家 1 选卡</span></div>',
+                '      <button type="button" class="loadout-close" id="loadout-close" title="返回" aria-label="关闭选卡界面">✕</button>',
+                '    </div>',
+                '  </header>',
+                '  <section class="loadout-tray" aria-label="出征卡槽">',
+                '    <div class="loadout-tray-top">',
+                '      <div class="loadout-tray-heading">',
+                '        <span class="loadout-tray-icon" aria-hidden="true">🎴</span>',
+                '        <h2 class="loadout-tray-title">出征卡槽</h2>',
+                '        <span class="loadout-counter" id="loadout-counter">已选 <b>0</b> / 12</span>',
+                '        <span class="loadout-remain" id="loadout-remain">还差 12 项</span>',
+                '      </div>',
+                '      <div class="loadout-tray-actions">',
+                '        <button type="button" class="loadout-mini loadout-mini--gold" id="loadout-recommend" title="填入一套攻守均衡的推荐配置">✨ 推荐配置</button>',
+                '        <button type="button" class="loadout-mini" id="loadout-random" title="随机搭配 12 项">🎲 随机搭配</button>',
+                '        <button type="button" class="loadout-mini" id="loadout-clear" title="清空卡槽">🧹 清空</button>',
+                '      </div>',
+                '    </div>',
+                '    <div class="loadout-slots" id="loadout-slots"></div>',
+                '    <div class="loadout-tray-foot">',
+                '      <span class="loadout-secret"><span class="loadout-lock" aria-hidden="true">🔒</span> 对手看不到你的选择 —— 只有实际出兵、出牌才会暴露</span>',
+                '      <span class="loadout-banner-free"><span aria-hidden="true">🚩</span> 军旗免费固定携带 · 不占卡槽</span>',
+                '    </div>',
+                '  </section>',
+                '  <section class="loadout-main">',
+                '    <aside class="loadout-side">',
+                '      <nav class="loadout-tabs" id="loadout-tabs" role="tablist" aria-label="卡库分类"></nav>',
+                '      <div class="loadout-note">',
+                '        <div class="loadout-note-title"><span aria-hidden="true">🧭</span> 出征须知</div>',
+                '        <ul class="loadout-note-list">',
+                '          <li><b>12</b> 个卡槽自由混搭：全带兵、全带卡，或兵 / 卡 / 建筑混编。</li>',
+                '          <li>布阵只可放置选中的 <b>单位</b> 与 <b>建筑</b>；抽卡只会抽到选中的 <b>卡牌</b>。</li>',
+                '          <li>🚩 军旗每方免费固定 1 面，不占卡槽。</li>',
+                '          <li>选卡是秘密的：对手只能从你实际使用的兵种与卡牌来推算。</li>',
+                '        </ul>',
+                '      </div>',
+                '    </aside>',
+                '    <div class="loadout-library">',
+                '      <div class="loadout-library-head">',
+                '        <div class="loadout-library-titles">',
+                '          <h2 class="loadout-library-title" id="loadout-library-title">单位卡库</h2>',
+                '          <p class="loadout-library-sub" id="loadout-library-sub">布阵时只能放置你选中的单位</p>',
+                '        </div>',
+                '        <span class="loadout-library-count" id="loadout-library-count">已选 0 / 14</span>',
+                '      </div>',
+                '      <div class="loadout-grid" id="loadout-grid" role="list" aria-label="可选卡牌"></div>',
+                '    </div>',
+                '  </section>',
+                '  <footer class="loadout-footer">',
+                '    <div class="loadout-footer-info">',
+                '      <span class="loadout-footer-flag" aria-hidden="true">⚑</span>',
+                '      <span id="loadout-footer-text">选满 12 项即可确认出征</span>',
+                '    </div>',
+                '    <div class="loadout-footer-actions">',
+                '      <button type="button" class="loadout-btn-ghost" id="loadout-cancel">返回</button>',
+                '      <button type="button" class="loadout-cta" id="loadout-confirm" disabled><span class="loadout-cta-icon" aria-hidden="true">⚔</span><span class="loadout-cta-text" id="loadout-cta-text">开始战斗</span><span class="loadout-cta-glow" aria-hidden="true"></span></button>',
+                '    </div>',
+                '  </footer>',
+                '</div>',
+                '<div class="loadout-handoff" id="loadout-handoff" hidden>',
+                '  <div class="loadout-handoff-card" role="document">',
+                '    <div class="loadout-handoff-emblem" aria-hidden="true">🤫</div>',
+                '    <div class="loadout-handoff-kicker">秘密选卡已完成</div>',
+                '    <h2 class="loadout-handoff-title" id="loadout-handoff-title">玩家 1 已秘密选卡</h2>',
+                '    <p class="loadout-handoff-text" id="loadout-handoff-text">请把设备交给 <b>玩家 2</b>。接下来的选卡界面不会显示玩家 1 选择了什么。</p>',
+                '    <div class="loadout-handoff-actions">',
+                '      <button type="button" class="loadout-cta" id="loadout-handoff-next"><span class="loadout-cta-icon" aria-hidden="true">👉</span><span class="loadout-cta-text" id="loadout-handoff-next-text">玩家 2 开始选卡</span></button>',
+                '      <button type="button" class="loadout-btn-ghost" id="loadout-handoff-back">返回重选</button>',
+                '    </div>',
+                '    <div class="loadout-handoff-hint">玩家 2 确认后，双方将同时进入布阵阶段。</div>',
+                '  </div>',
+                '</div>',
+                '<div class="loadout-toast" id="loadout-toast" role="status" aria-live="polite"></div>'
+            ].join('\n');
+            document.body.appendChild(root);
+        }
+        root = document.getElementById('loadout-screen');
+        els.root = root;
+        els.shell = document.getElementById('loadout-shell');
+        els.seatBadge = document.getElementById('loadout-seat-badge');
+        els.seatText = document.getElementById('loadout-seat-text');
+        els.close = document.getElementById('loadout-close');
+        els.cancel = document.getElementById('loadout-cancel');
+        els.counter = document.getElementById('loadout-counter');
+        els.remain = document.getElementById('loadout-remain');
+        els.slots = document.getElementById('loadout-slots');
+        els.tabs = document.getElementById('loadout-tabs');
+        els.grid = document.getElementById('loadout-grid');
+        els.libTitle = document.getElementById('loadout-library-title');
+        els.libSub = document.getElementById('loadout-library-sub');
+        els.libCount = document.getElementById('loadout-library-count');
+        els.footerText = document.getElementById('loadout-footer-text');
+        els.confirm = document.getElementById('loadout-confirm');
+        els.ctaText = document.getElementById('loadout-cta-text');
+        els.recommend = document.getElementById('loadout-recommend');
+        els.random = document.getElementById('loadout-random');
+        els.clear = document.getElementById('loadout-clear');
+        els.handoff = document.getElementById('loadout-handoff');
+        els.handoffTitle = document.getElementById('loadout-handoff-title');
+        els.handoffText = document.getElementById('loadout-handoff-text');
+        els.handoffNext = document.getElementById('loadout-handoff-next');
+        els.handoffNextText = document.getElementById('loadout-handoff-next-text');
+        els.handoffBack = document.getElementById('loadout-handoff-back');
+        els.toast = document.getElementById('loadout-toast');
+        bindEvents();
+    }
+
+    function bindEvents() {
+        if (els._bound) return;
+        els._bound = true;
+        if (els.close) els.close.addEventListener('click', function () { cancelFlow(); });
+        if (els.cancel) els.cancel.addEventListener('click', function () { cancelFlow(); });
+        if (els.confirm) els.confirm.addEventListener('click', function () { confirmCurrent(); });
+        if (els.recommend) els.recommend.addEventListener('click', function () { applyRecommend(); });
+        if (els.random) els.random.addEventListener('click', function () { applyRandom(); });
+        if (els.clear) els.clear.addEventListener('click', function () { clearSelection(); });
+        if (els.tabs) els.tabs.addEventListener('click', function (e) {
+            var btn = e.target && e.target.closest ? e.target.closest('.loadout-tab') : null;
+            if (!btn) return;
+            setTab(btn.getAttribute('data-tab'));
+        });
+        if (els.grid) els.grid.addEventListener('click', function (e) {
+            var card = e.target && e.target.closest ? e.target.closest('.loadout-card') : null;
+            if (!card) return;
+            toggle(card.getAttribute('data-kind'), card.getAttribute('data-id'));
+        });
+        if (els.slots) els.slots.addEventListener('click', function (e) {
+            var slot = e.target && e.target.closest ? e.target.closest('.loadout-slot.is-filled') : null;
+            if (!slot) return;
+            removeItem(slot.getAttribute('data-kind'), slot.getAttribute('data-id'));
+        });
+        if (els.handoffNext) els.handoffNext.addEventListener('click', function () { handoffNext(); });
+        if (els.handoffBack) els.handoffBack.addEventListener('click', function () { handoffBack(); });
+    }
+
+    /* ───────────────────────── 渲染 ───────────────────────── */
+
+    function pad2(n) { return n < 10 ? '0' + n : String(n); }
+
+    /** 渲染真实单位像素素材（失败时保留 emoji 兜底） */
+    function decorateUnitSprites(scope, playerId) {
+        if (!scope || typeof UnitRenderer === 'undefined' || !UnitRenderer || typeof UnitRenderer.render !== 'function') return;
+        var nodes = scope.querySelectorAll('[data-unit-sprite]');
+        for (var i = 0; i < nodes.length; i++) {
+            var node = nodes[i];
+            var id = node.getAttribute('data-unit-sprite');
+            try {
+                node.classList.add('wp-unit-sprite');
+                UnitRenderer.render(node, { type: id, direction: 'right', occupiedCells: null }, playerId === 2 ? 2 : 1, {});
+            } catch (e) { /* 素材渲染失败保留 emoji */ }
+        }
+    }
+
+    function slotArtHtml(item, forTray) {
+        var e = entryFor(item.kind, item.id);
+        if (!e) return '';
+        if (item.kind === 'unit') {
+            return '<span class="' + (forTray ? 'loadout-slot-art' : 'loadout-card-sprite') + ' loadout-unit-sprite" data-unit-sprite="' + e.id + '" aria-hidden="true"></span>';
+        }
+        return '<span class="' + (forTray ? 'loadout-slot-emoji' : 'loadout-card-emoji') + '" aria-hidden="true">' + e.icon + '</span>';
+    }
+
+    function renderTray() {
+        if (!els.slots) return;
+        var keepScroll = els.slots.scrollLeft;
+        var html = [];
+        for (var i = 0; i < SLOT_COUNT; i++) {
+            var item = state.order[i];
+            if (!item) {
+                html.push(
+                    '<div class="loadout-slot is-empty" data-slot="' + i + '" aria-hidden="true">' +
+                    '<span class="loadout-slot-index">' + pad2(i + 1) + '</span>' +
+                    '<span class="loadout-slot-plus">＋</span>' +
+                    '</div>'
+                );
+                continue;
+            }
+            var e = entryFor(item.kind, item.id);
+            if (!e) continue;
+            var art = item.kind === 'unit'
+                ? '<span class="loadout-slot-art loadout-unit-sprite" data-unit-sprite="' + e.id + '" aria-hidden="true"></span>'
+                : '<span class="loadout-slot-art loadout-slot-art--emoji"><span class="loadout-slot-emoji" aria-hidden="true">' + e.icon + '</span></span>';
+            html.push(
+                '<button type="button" class="loadout-slot is-filled loadout-slot--' + item.kind + '" data-kind="' + item.kind + '" data-id="' + e.id + '" data-slot="' + i + '"' +
+                ' title="点击移出卡槽：' + e.name + '" aria-label="移出 ' + e.name + '（' + KIND_META[item.kind].label + '）">' +
+                '<span class="loadout-slot-band" aria-hidden="true"></span>' +
+                '<span class="loadout-slot-index">' + pad2(i + 1) + '</span>' +
+                art +
+                '<span class="loadout-slot-name">' + e.name + '</span>' +
+                '<span class="loadout-slot-cost"><b>' + e.cost + '</b><i>' + (item.kind === 'card' ? '费' : '金') + '</i></span>' +
+                '<span class="loadout-slot-remove" aria-hidden="true">×</span>' +
+                '</button>'
+            );
+        }
+        els.slots.innerHTML = html.join('');
+        decorateUnitSprites(els.slots, state.playerId);
+        els.slots.scrollLeft = keepScroll;
+    }
+
+    function renderTabs() {
+        if (!els.tabs) return;
+        els.tabs.innerHTML = TAB_ORDER.map(function (kind) {
+            var meta = KIND_META[kind];
+            var all = catalogFor(kind).length;
+            var sel = countOf(kind);
+            var active = state.tab === kind;
+            return '<button type="button" role="tab" class="loadout-tab loadout-tab--' + kind + (active ? ' is-active' : '') + '"' +
+                ' data-tab="' + kind + '" id="loadout-tab-' + kind + '" aria-selected="' + (active ? 'true' : 'false') + '" aria-controls="loadout-grid" tabindex="' + (active ? '0' : '-1') + '">' +
+                '<span class="loadout-tab-icon" aria-hidden="true">' + meta.icon + '</span>' +
+                '<span class="loadout-tab-text"><span class="loadout-tab-label">' + meta.label + '</span>' +
+                '<span class="loadout-tab-count">已选 <b>' + sel + '</b> / ' + all + '</span></span>' +
+                '<span class="loadout-tab-badge">' + sel + '</span>' +
+                '</button>';
+        }).join('');
+    }
+
+    function cardHtml(kind, e, idx, selected) {
+        var meta = KIND_META[kind];
+        var costLabel = kind === 'card' ? '费' : '金';
+        var typeLine = kind === 'unit' ? (e.role + ' · 单位')
+            : kind === 'card' ? ((e.cardType === 'instant' ? '即时' : (e.cardType === 'unit' ? '指定单位' : '范围')) + ' · 卡牌')
+            : (e.width + '×' + e.height + ' 格 · 建筑');
+        var art = kind === 'unit'
+            ? '<span class="loadout-card-art loadout-card-art--unit"><span class="loadout-card-sprite loadout-unit-sprite" data-unit-sprite="' + e.id + '" aria-hidden="true"></span></span>'
+            : '<span class="loadout-card-art loadout-card-art--' + kind + '"><span class="loadout-card-emoji" aria-hidden="true">' + e.icon + '</span></span>';
+        return '<button type="button" role="listitem" class="loadout-card loadout-card--' + kind + (selected ? ' is-selected' : '') + '"' +
+            ' data-kind="' + kind + '" data-id="' + e.id + '" aria-pressed="' + (selected ? 'true' : 'false') + '"' +
+            ' aria-label="' + e.name + '，' + e.cost + ' ' + costLabel + '，' + typeLine + (selected ? '，已选' : '，未选') + '"' +
+            ' title="' + e.name + ' · ' + e.desc + '" style="--i:' + Math.min(idx, 14) + '">' +
+            '<span class="loadout-card-top">' +
+            '<span class="loadout-card-left"><span class="loadout-card-check" aria-hidden="true">✓</span>' +
+            '<span class="loadout-card-kind">' + meta.label + '</span></span>' +
+            '<span class="loadout-card-cost"><b>' + e.cost + '</b><i>' + costLabel + '</i></span>' +
+            '</span>' +
+            art +
+            '<span class="loadout-card-body">' +
+            '<span class="loadout-card-name">' + e.name + '</span>' +
+            '<span class="loadout-card-meta">' + typeLine + '</span>' +
+            '<span class="loadout-card-desc">' + e.desc + '</span>' +
+            '</span>' +
+            '</button>';
+    }
+
+    function renderLibrary() {
+        if (!els.grid) return;
+        var kind = state.tab;
+        var meta = KIND_META[kind];
+        var list = catalogFor(kind);
+        var keepScroll = els.grid.scrollTop;
+        if (els.libTitle) els.libTitle.textContent = meta.title;
+        if (els.libSub) els.libSub.textContent = meta.hint;
+        if (els.libCount) els.libCount.textContent = '已选 ' + countOf(kind) + ' / ' + list.length;
+        var html = list.map(function (e, idx) { return cardHtml(kind, e, idx, isSelected(kind, e.id)); });
+        els.grid.innerHTML = html.join('');
+        decorateUnitSprites(els.grid, state.playerId);
+        els.grid.scrollTop = keepScroll;
+        // 焦点恢复（键盘/点击切换后保持在同一张卡上）
+        if (state.focusKey) {
+            try {
+                var node = els.grid.querySelector('.loadout-card[data-kind="' + state.focusKey.kind + '"][data-id="' + state.focusKey.id + '"]');
+                if (node && document.activeElement && document.activeElement !== document.body) node.focus({ preventScroll: true });
+            } catch (_) { /* ignore */ }
+        }
+    }
+
+    function renderStatus() {
+        var n = total();
+        var remain = Math.max(0, SLOT_COUNT - n);
+        if (els.counter) els.counter.innerHTML = '已选 <b>' + n + '</b> / ' + SLOT_COUNT;
+        if (els.remain) {
+            els.remain.textContent = remain > 0 ? ('还差 ' + remain + ' 项') : '卡槽已满 · 可以出征';
+            els.remain.classList.toggle('is-full', remain === 0);
+        }
+        if (els.confirm) els.confirm.disabled = n !== SLOT_COUNT;
+        if (els.root) els.root.classList.toggle('loadout-is-full', n === SLOT_COUNT);
+        if (els.footerText) {
+            if (n === SLOT_COUNT) {
+                els.footerText.textContent = state.mode === 'online'
+                    ? '已选满 12 项 —— 确认后即可开始布阵（对手看不到你的搭配）'
+                    : (state.mode === 'hotseat' && state.playerId === 1
+                        ? '已选满 12 项 —— 确认后请把设备交给玩家 2 秘密选卡'
+                        : '已选满 12 项 —— 确认出征，进入布阵阶段');
+            } else {
+                els.footerText.textContent = n === 0
+                    ? '从下方卡库自由挑选 12 项（单位 / 卡牌 / 建筑任意混搭）'
+                    : '还差 ' + remain + ' 项 —— 选满 12 项即可确认出征';
+            }
+        }
+        if (els.ctaText) {
+            els.ctaText.textContent = state.mode === 'online' ? '确认出征'
+                : (state.mode === 'hotseat' && state.playerId === 1 ? '确认选卡 · 交给玩家 2' : '开始战斗');
+        }
+        if (els.seatText) {
+            if (state.mode === 'online') els.seatText.textContent = (SEAT_NAMES[state.playerId] || ('玩家 ' + state.playerId)) + '（你）· 在线选卡';
+            else if (state.mode === 'ai') els.seatText.textContent = (SEAT_NAMES[state.playerId] || ('玩家 ' + state.playerId)) + ' 选卡 · 人机对战';
+            else els.seatText.textContent = (SEAT_NAMES[state.playerId] || ('玩家 ' + state.playerId)) + ' 秘密选卡';
+        }
+        if (els.seatBadge) els.seatBadge.setAttribute('data-seat', String(state.playerId));
+    }
+
+    function renderAll() {
+        renderTray();
+        renderTabs();
+        renderLibrary();
+        renderStatus();
+    }
+
+    function toast(msg) {
+        if (!els.toast || !msg) return;
+        els.toast.textContent = msg;
+        els.toast.classList.add('is-show');
+        if (state.toastTimer) clearTimeout(state.toastTimer);
+        state.toastTimer = setTimeout(function () {
+            if (els.toast) els.toast.classList.remove('is-show');
+            state.toastTimer = null;
+        }, 1700);
+    }
+
+    /* ───────────────────────── 选择操作 ───────────────────────── */
+
+    function toggle(kind, id) {
+        if (!state.open || state.handoff) return false;
+        if (!entryFor(kind, id)) return false;
+        state.focusKey = { kind: kind, id: id };
+        if (isSelected(kind, id)) { removeItem(kind, id); return true; }
+        if (total() >= SLOT_COUNT) {
+            toast('卡槽已满（12 / 12）—— 先点卡槽或已选卡牌移出一项');
+            shakeTray();
+            return false;
+        }
+        state.order.push({ kind: kind, id: id });
+        renderAll();
+        return true;
+    }
+
+    function removeItem(kind, id) {
+        var before = state.order.length;
+        state.order = state.order.filter(function (it) { return !(it.kind === kind && it.id === id); });
+        if (state.order.length === before) return false;
+        state.focusKey = { kind: kind, id: id };
+        renderAll();
+        return true;
+    }
+
+    function clearSelection() {
+        if (!state.open || state.handoff) return;
+        state.order = [];
+        state.focusKey = null;
+        renderAll();
+    }
+
+    function applyRecommend() {
+        if (!state.open || state.handoff) return;
+        var D = dl();
+        if (!D || typeof D.generateDefaultLoadout !== 'function') return;
+        setOrderFromLoadout(D.generateDefaultLoadout());
+        state.focusKey = null;
+        renderAll();
+        toast('已填入推荐配置：8 单位 · 2 建筑 · 2 卡牌');
+    }
+
+    function applyRandom() {
+        if (!state.open || state.handoff) return;
+        var D = dl();
+        if (!D || typeof D.generateRandomLoadout !== 'function') return;
+        setOrderFromLoadout(D.generateRandomLoadout());
+        state.focusKey = null;
+        renderAll();
+        toast('已随机搭配 12 项 —— 不喜欢可以再摇一次');
+    }
+
+    function shakeTray() {
+        if (!els.slots) return;
+        els.slots.classList.remove('is-shake');
+        // 触发重排以重播动画
+        void els.slots.offsetWidth;
+        els.slots.classList.add('is-shake');
+        setTimeout(function () { if (els.slots) els.slots.classList.remove('is-shake'); }, 420);
+    }
+
+    function setTab(kind) {
+        if (TAB_ORDER.indexOf(kind) === -1 || state.tab === kind) return;
+        state.tab = kind;
+        state.focusKey = null;
+        renderTabs();
+        var grid = els.grid;
+        if (grid) grid.scrollTop = 0;
+        renderLibrary();
+    }
+
+    /* ───────────────────────── 流程控制 ───────────────────────── */
+
+    function seatFromGame(game, mode, options) {
+        game = game || {};
+        if (mode === 'online') {
+            var pid = Number(options && options.playerId != null ? options.playerId : game.onlinePlayerId);
+            return { online: true, playerId: pid === 2 ? 2 : 1 };
+        }
+        if (mode === 'ai') {
+            var ai = Number(options && options.aiPlayerId != null ? options.aiPlayerId : game.aiPlayerId);
+            if (ai !== 1 && ai !== 2) ai = 2;
+            return { aiId: ai, humanId: ai === 1 ? 2 : 1 };
+        }
+        return {};
+    }
+
+    function showOverlay() {
+        ensureDom();
+        // 在线对局：房间已开局，必须完成 12 槽选卡（服务端在任一方提交后要求双方都提交），
+        // 因此隐藏关闭/返回按钮并拦截 Esc，避免误关导致双方软锁；测试/root 可调 close() 强制关闭。
+        const online = state.mode === 'online';
+        if (els.close) els.close.style.display = online ? 'none' : '';
+        if (els.cancel) els.cancel.style.display = online ? 'none' : '';
+        if (els.root) {
+            els.root.classList.add('is-open');
+            els.root.setAttribute('aria-hidden', 'false');
+        }
+        try { document.body.classList.add('loadout-open'); } catch (_) { /* ignore */ }
+        if (!state.escHandler) {
+            state.escHandler = function (e) {
+                if (!state.open) return;
+                if (e.key === 'Escape') {
+                    try { e.preventDefault(); } catch (_) { /* ignore */ }
+                    cancelFlow();
+                }
+            };
+            document.addEventListener('keydown', state.escHandler);
+        }
+    }
+
+    function hideOverlay() {
+        if (els.root) {
+            els.root.classList.remove('is-open');
+            els.root.setAttribute('aria-hidden', 'true');
+        }
+        try { document.body.classList.remove('loadout-open'); } catch (_) { /* ignore */ }
+        if (state.escHandler) {
+            try { document.removeEventListener('keydown', state.escHandler); } catch (_) { /* ignore */ }
+            state.escHandler = null;
+        }
+    }
+
+    function showHandoffFor(playerWhoFinished, nextPlayer) {
+        state.handoff = true;
+        state.picked[playerWhoFinished] = buildLoadout();
+        if (els.toast) els.toast.classList.remove('is-show');
+        if (els.shell) els.shell.style.display = 'none';
+        if (els.handoff) els.handoff.hidden = false;
+        if (els.handoffTitle) els.handoffTitle.textContent = (SEAT_NAMES[playerWhoFinished] || ('玩家 ' + playerWhoFinished)) + ' 已秘密选卡';
+        if (els.handoffText) {
+            els.handoffText.innerHTML = '请把设备交给 <b>' + (SEAT_NAMES[nextPlayer] || ('玩家 ' + nextPlayer)) + '</b>。接下来的选卡界面不会显示' +
+                (SEAT_NAMES[playerWhoFinished] || ('玩家 ' + playerWhoFinished)) + '选择了什么。';
+        }
+        if (els.handoffNextText) els.handoffNextText.textContent = (SEAT_NAMES[nextPlayer] || ('玩家 ' + nextPlayer)) + ' 开始选卡';
+        // 隐私：交接时清掉界面里的卡槽 DOM，P1 已选内容不留在 DOM 中
+        if (els.slots) els.slots.innerHTML = '';
+        if (els.grid) els.grid.innerHTML = '';
+        if (els.tabs) els.tabs.innerHTML = '';
+        try { if (els.handoffNext) els.handoffNext.focus({ preventScroll: true }); } catch (_) { /* ignore */ }
+    }
+
+    function hideHandoff() {
+        state.handoff = false;
+        if (els.handoff) els.handoff.hidden = true;
+        if (els.shell) els.shell.style.display = '';
+    }
+
+    function handoffNext() {
+        if (!state.open || !state.handoff) return;
+        hideHandoff();
+        state.stageIndex = 1;
+        state.playerId = state.stages[1] || 2;
+        state.order = [];       // 玩家 2 从空卡槽开始；不会看到 P1 的选择
+        state.tab = 'unit';
+        state.focusKey = null;
+        renderAll();
+        try { if (els.close) els.close.focus({ preventScroll: true }); } catch (_) { /* ignore */ }
+    }
+
+    function handoffBack() {
+        if (!state.open || !state.handoff) return;
+        hideHandoff();
+        state.stageIndex = 0;
+        state.playerId = state.stages[0] || 1;
+        setOrderFromLoadout(state.picked[state.playerId] || null);
+        state.tab = 'unit';
+        state.focusKey = null;
+        renderAll();
+    }
+
+    function confirmCurrent() {
+        if (!state.open || state.handoff) return false;
+        var D = dl();
+        if (!D) return false;
+        var sel = buildLoadout();
+        var v = D.validateLoadout(sel);
+        if (!v.valid) {
+            toast(v.errors && v.errors[0] ? v.errors[0] : '请先选满 12 项');
+            shakeTray();
+            return false;
+        }
+        if (state.mode === 'online') {
+            var myId = state.playerId === 2 ? 2 : 1;
+            finishOnline(sel, myId);
+            return true;
+        }
+        if (state.mode === 'ai') {
+            var aiId = state.aiId === 1 ? 1 : 2;
+            var humanId = aiId === 1 ? 2 : 1;
+            var loadouts = {};
+            loadouts[humanId] = sel;
+            try { loadouts[aiId] = D.chooseAILoadout(aiId); } catch (_) { loadouts[aiId] = D.chooseAILoadout(2); }
+            var ok = D.writeStoredLoadouts(loadouts);
+            finish({ cancelled: false, loadouts: loadouts, persisted: !!ok, mode: 'ai' });
+            return true;
+        }
+        // 热座：P1 → 交接 → P2
+        if (state.stageIndex === 0) {
+            showHandoffFor(1, 2);
+            return true;
+        }
+        state.picked[2] = sel;
+        var both = { 1: state.picked[1] || null, 2: state.picked[2] };
+        if (!both[1]) {
+            // 理论上不会发生（P1 必须先确认）；兜底重新开始 P1
+            state.stageIndex = 0; state.playerId = 1; showOverlay(); renderAll();
+            toast('请先由玩家 1 完成选卡');
+            return false;
+        }
+        var ok2 = D.writeStoredLoadouts(both);
+        finish({ cancelled: false, loadouts: both, persisted: !!ok2, mode: 'hotseat' });
+        return true;
+    }
+
+    function finishOnline(sel, myId) {
+        var g = state.game;
+        var sent = false;
+        try {
+            if (g && typeof g.submitOnlineLoadout === 'function') {
+                sent = g.submitOnlineLoadout(sel, myId);
+            }
+        } catch (e) { console.warn('[Loadout] 在线提交选卡失败:', e && e.message); }
+        if (!sent) {
+            // 兜底：不经过 game 的直接 hook（root 可接 window.OnlineLoadoutHook）
+            try {
+                if (g && g.deploymentConfig) {
+                    g.deploymentConfig.loadouts = g.deploymentConfig.loadouts || {};
+                    g.deploymentConfig.loadouts[myId] = sel;
+                }
+                if (g && g.onlineBattle && g.onlineBattle.connected && typeof g.onlineBattle.sendIntent === 'function') {
+                    g.onlineBattle.sendIntent({ type: 'setLoadout', loadout: sel });
+                    sent = true;
+                }
+                if (typeof window !== 'undefined' && window.OnlineLoadoutHook && typeof window.OnlineLoadoutHook.onLocalLoadout === 'function') {
+                    window.OnlineLoadoutHook.onLocalLoadout(g, sel, myId);
+                    sent = true;
+                }
+            } catch (e) { console.warn('[Loadout] 在线选卡 hook 调用失败:', e && e.message); }
+        }
+        finish({ cancelled: false, loadouts: (function () { var o = {}; o[myId] = sel; return o; })(), online: true, playerId: myId, sent: !!sent, mode: 'online' });
+    }
+
+    function finish(result) {
+        var resolve = state.promise;
+        state.promise = null;
+        state.open = false;
+        state.handoff = false;
+        hideHandoff();
+        hideOverlay();
+        state.picked = {};
+        state.order = [];
+        state.focusKey = null;
+        state.forceClose = false;
+        try { if (state.game && state.game._onlineLoadoutFlowShown !== undefined) { /* keep */ } } catch (_) { /* ignore */ }
+        if (resolve) resolve(result || { cancelled: true });
+    }
+
+    function cancelFlow() {
+        if (!state.open) return;
+        if (state.mode === 'online' && !state.forceClose) {
+            toast('在线对局需要先选好 12 项出征卡牌');
+            return;
+        }
+        var prev = state.prevModeDisplay;
+        state.previousModeShow = prev;
+        finish({ cancelled: true });
+        // 取消选卡：回到模式选择页（在线模式下模式页原本就隐藏 → 不恢复）
+        try {
+            if (prev && prev !== 'none') {
+                var ms = document.getElementById('mode-selection-screen');
+                if (ms) ms.style.display = 'flex';
+            }
+        } catch (_) { /* ignore */ }
+    }
+
+    /**
+     * 打开选卡界面。
+     * @param {object} options { game, mode, playerId?, aiPlayerId?, onConfirm? }
+     * @returns {Promise<{cancelled?:boolean, loadouts?:object, online?:boolean}>}
+     */
+    function open(options) {
+        options = options || {};
+        var D = dl();
+        if (!D) {
+            if (typeof console !== 'undefined') console.warn('[Loadout] DeploymentLoadout 未加载，无法选卡');
+            return Promise.resolve({ cancelled: true, unavailable: true });
+        }
+        var mode = options.mode || 'hotseat';
+        if (mode === 'ai_vs_ai') {
+            // 双方 AI：自动秘密选卡，不打开界面
+            var auto = { 1: D.chooseAILoadout(1), 2: D.chooseAILoadout(2) };
+            try { D.writeStoredLoadouts(auto); } catch (_) { /* ignore */ }
+            return Promise.resolve({ cancelled: false, loadouts: auto, mode: 'ai_vs_ai', persisted: true });
+        }
+        if (!isBrowser()) return Promise.resolve({ cancelled: true, unavailable: true, headless: true });
+        if (state.open) {
+            // 已有选卡流程在跑：取消旧的，再开新的
+            try { finish({ cancelled: true }); } catch (_) { /* ignore */ }
+        }
+        ensureDom();
+        state.game = options.game || null;
+        state.mode = (mode === 'online' || mode === 'ai') ? mode : 'hotseat';
+        var seat = seatFromGame(state.game, state.mode, options);
+        state.online = !!seat.online;
+        state.aiId = seat.aiId || null;
+        state.humanId = seat.humanId || null;
+        state.picked = {};
+        state.order = [];
+        state.tab = 'unit';
+        state.focusKey = null;
+        state.handoff = false;
+        state.forceClose = false;
+        state.stageIndex = 0;
+        if (state.mode === 'hotseat') { state.stages = [1, 2]; state.playerId = 1; }
+        else { state.stages = [seat.playerId || seat.humanId || 1]; state.playerId = state.stages[0]; }
+
+        var ms = document.getElementById('mode-selection-screen');
+        state.prevModeDisplay = ms ? ms.style.display : null;
+        if (ms) ms.style.display = 'none';
+
+        return new Promise(function (resolve) {
+            state.promise = resolve;
+            state.open = true;
+            hideHandoff();
+            showOverlay();
+            renderAll();
+        });
+    }
+
+    function close() {
+        if (!state.open) return;
+        state.forceClose = true;
+        try { cancelFlow(); } finally { state.forceClose = false; }
+    }
+
+    window.LoadoutSelection = {
+        open: open,
+        close: close,
+        isOpen: function () { return state.open; },
+        confirmCurrent: confirmCurrent,
+        toggle: toggle,
+        removeItem: removeItem,
+        setTab: setTab,
+        applyRecommend: applyRecommend,
+        applyRandom: applyRandom,
+        clearSelection: clearSelection,
+        getSelection: buildLoadout,
+        getTotal: total,
+        getState: function () {
+            return {
+                open: state.open, mode: state.mode, playerId: state.playerId,
+                stageIndex: state.stageIndex, handoff: state.handoff,
+                tab: state.tab, order: state.order.map(function (x) { return { kind: x.kind, id: x.id }; }),
+                loadout: buildLoadout()
+            };
+        }
+    };
+})();
