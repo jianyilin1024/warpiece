@@ -16,19 +16,53 @@ class SwordWarriorManager extends UnitManager {
         super.resetTurnUsage();
     }
     
+    /**
+     * 是否是当前棋盘上合法的剑兵传统阵：**恰好 2 把**、存活、同玩家、位于各自 grid 格、
+     * 且互为 2×2 对角相邻（行、列各差 1）的剑兵。
+     * 这是剑兵攻击/迎击的唯一几何门禁：单剑兵、死者、离场者、残留 formations 一律不合法。
+     */
+    isValidGroupPieces(pieces) {
+        if (!Array.isArray(pieces) || pieces.length !== 2) return false;
+        const [a, b] = pieces;
+        if (!a || !b || a === b) return false;
+        if (a.id != null && b.id != null && a.id === b.id) return false;
+        if (a.isDead || b.isDead) return false;
+        if (a.type !== 'sword_warrior' || b.type !== 'sword_warrior') return false;
+        if (a.player !== b.player) return false;
+        if (!this.game.grid || this.game.grid[a.row]?.[a.col] !== a) return false;
+        if (this.game.grid[b.row]?.[b.col] !== b) return false;
+        return Math.abs(a.row - b.row) === 1 && Math.abs(a.col - b.col) === 1;
+    }
+
+    /**
+     * 把任意候选组（可能来自旧 formations 残留/调用方拼装）归一化为当前棋盘上的合法阵型组；
+     * 不合法返回 null。归一化后 group.id / pieces 均为 canonical（与 findSwordWarriorFormationGroups 一致），
+     * 保证 groupAttacksThisTurn / groupDamageDealt 等限次记录使用同一套 key。
+     */
+    normalizeGroup(group) {
+        if (!group || !Array.isArray(group.pieces)) return null;
+        if (!this.isValidGroupPieces(group.pieces)) return null;
+        const player = group.pieces[0].player;
+        return this.findSwordWarriorFormationGroups(player)
+            .find(g => g.pieces.length === 2 && g.pieces.every(p => group.pieces.includes(p))) || null;
+    }
+
     findSwordWarriorFormationGroups(player) {
         const groups = [];
-        const processedNames = new Set();
+        const processedKeys = new Set();
         
         for (let row = 0; row < this.game.gridSizeY - 1; row++) {
             for (let col = 0; col < this.game.gridSizeX - 1; col++) {
                 const formation = this.findFormationAt2x2(row, col, player);
                 if (formation) {
-                    const names = formation.pieces.map(p => p.name).sort();
-                    const nameKey = names.join('-');
-                    if (!processedNames.has(nameKey)) {
+                    // 去重 key 用成员 id（不用名字：无名/重名时会把不同组误当同一组），
+                    // 避免 X 形多组剑兵传统阵只返回一个组。
+                    const memberKey = formation.pieces
+                        .map(p => String(p.id != null ? p.id : `${p.row},${p.col}`))
+                        .sort().join('|');
+                    if (!processedKeys.has(memberKey)) {
                         groups.push(formation);
-                        processedNames.add(nameKey);
+                        processedKeys.add(memberKey);
                     }
                 }
             }
@@ -75,8 +109,13 @@ class SwordWarriorManager extends UnitManager {
             return null;
         }
 
-        const names = swordWarriors.map(p => p.name).sort();
-        const groupId = `sword_traditional-${names[0]}-${names[1]}`;
+        const names = swordWarriors.map(p => p.name || '').sort();
+        // 兼容旧格式 `sword_traditional-名-名`（真实对局名字唯一）；无名/重名时回退到成员 id，
+        // 避免多个组撞成同一个 key（旧实现会让限次/已伤害目标记录互相污染，X 形阵也只返回 1 组）。
+        const uid = swordWarriors.map(p => String(p.id != null ? p.id : `${p.row},${p.col}`)).sort();
+        const groupId = (names[0] && names[1] && names[0] !== names[1])
+            ? `sword_traditional-${names[0]}-${names[1]}`
+            : `sword_traditional-${uid.join('-')}`;
 
         return {
             id: groupId,
@@ -86,46 +125,22 @@ class SwordWarriorManager extends UnitManager {
         };
     }
 
+    /**
+     * 自动攻击组来源（checkAndExecuteAttacks 用）：
+     * 以**当前棋盘**为准重新识别合法 2 人斜向阵，不再信任 `piece.formations` 残留。
+     * 旧实现直接读 piece.formations 并收集所有带同 formationId 的棋子，但不校验存活/类型/玩家/
+     * 对角关系——死者残留、离阵残留或旧 id 复用都可能让单独一把剑兵或失效阵型继续“自动攻击”。
+     */
     getFormationGroupsFromPieces(player) {
-        const groups = [];
-        const processedFormations = new Set();
-        
-        for (let row = 0; row < this.game.gridSizeY; row++) {
-            for (let col = 0; col < this.game.gridSizeX; col++) {
-                const piece = this.game.grid[row][col];
-                if (piece && piece.type === 'sword_warrior' && piece.player === player) {
-                    if (piece.formations && piece.formations.size > 0) {
-                        for (const [formationId, formationType] of piece.formations) {
-                            if (formationType === 'sword_traditional' && !processedFormations.has(formationId)) {
-                                processedFormations.add(formationId);
-                                
-                                const groupPieces = [];
-                                for (let r = 0; r < this.game.gridSizeY; r++) {
-                                    for (let c = 0; c < this.game.gridSizeX; c++) {
-                                        const p = this.game.grid[r][c];
-                                        if (p && p.formations && p.formations.has(formationId)) {
-                                            groupPieces.push(p);
-                                        }
-                                    }
-                                }
-                                
-                                if (groupPieces.length === 2) {
-                                    groups.push({
-                                        id: formationId,
-                                        pieces: groupPieces
-                                    });
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        
-        return groups;
+        return this.findSwordWarriorFormationGroups(player)
+            .filter(group => this.isValidGroupPieces(group.pieces));
     }
     
     getAttackPositions(group) {
+        // 唯一门禁：只有当前棋盘上合法的 2 人斜向传统阵才有攻击格；单剑兵/残留阵型返回空。
+        const normalized = this.normalizeGroup(group);
+        if (!normalized) return [];
+        group = normalized;
         const fm = this.game.formationManager;
         // 候选阵型 + 自动攻击锁定：已锁定成员只用锁定范围，未锁定成员用本阵型范围（取并集）
         if (fm && typeof fm.getEffectiveGroupAttackCells === 'function') {
@@ -272,6 +287,12 @@ class SwordWarriorManager extends UnitManager {
     }
     
     executeAttack(group, isCounterAttack = false) {
+        // ★ 所有入口（手动空格 / 自动阵型攻击 / 回合外迎击 / 服务端权威）的统一收口：
+        //   必须恰好 2 把存活剑兵、在当前棋盘上互为 2×2 对角；否则一律不攻击。
+        //   同时把 group.id 归一到 canonical 组 id，保证各类限次/已伤害记录一致。
+        const normalized = this.normalizeGroup(group);
+        if (!normalized) return false;
+        group = normalized;
         if (!this.canGroupAttack(group.id)) {
             return false;
         }
@@ -335,7 +356,9 @@ class SwordWarriorManager extends UnitManager {
     }
     
     checkAndExecuteOutOfTurnAttacks(movingPiece) {
-        if (!movingPiece) return;
+        if (!movingPiece || movingPiece.isDead) return;
+        // 只在“敌方单位移动”时触发：移动者是剑兵一方玩家时不能替对手迎击
+        if (movingPiece.player !== 1 && movingPiece.player !== 2) return;
         
         const opponentPlayer = movingPiece.player;
         const currentPlayer = opponentPlayer === 1 ? 2 : 1;
@@ -344,22 +367,25 @@ class SwordWarriorManager extends UnitManager {
             return;
         }
         
+        // 只看当前棋盘上的合法 2 人斜向传统阵（不读 piece.formations 残留；单剑兵不在列表里）
         const groups = this.findSwordWarriorFormationGroups(currentPlayer);
         
         for (const group of groups) {
-            const attackPositions = this.getAttackPositions(group);
+            const normalized = this.normalizeGroup(group);
+            if (!normalized) continue;
+            const attackPositions = this.getAttackPositions(normalized);
             
             const canReachTarget = attackPositions.some(pos => 
                 pos.row === movingPiece.row && pos.col === movingPiece.col
             );
             
-            if (canReachTarget && this.canGroupAttack(group.id)) {
-                const attacked = this.executeAttack(group, true);
+            if (canReachTarget && this.canGroupAttack(normalized.id)) {
+                const attacked = this.executeAttack(normalized, true);
                 if (attacked) {
                     if (this.game.formationManager && typeof this.game.formationManager.lockGroupAutoAttack === 'function') {
-                        this.game.formationManager.lockGroupAutoAttack(group.pieces, 'sword_traditional', currentPlayer);
+                        this.game.formationManager.lockGroupAutoAttack(normalized.pieces, 'sword_traditional', currentPlayer);
                     }
-                    this.playAttackAnimation(group.pieces);
+                    this.playAttackAnimation(normalized.pieces);
                     return;
                 }
             }

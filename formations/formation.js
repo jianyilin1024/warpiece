@@ -287,7 +287,9 @@ class FormationManager {
         if (!piece) return null;
         // 自动攻击单位锁定后：所有攻击范围只保留首次自动攻击选定的那一个范围
         const lock = this.getAutoAttackLock(piece);
-        if (lock) return lock.cells.map(c => ({ row: c.row, col: c.col }));
+        // 长矛兵锁只固定方向：范围按该成员当前位置重新计算（正交 3/4 格、斜向 2/3 格）；
+        // 剑兵/民夫等阵型归属锁仍使用锁定时的阵型范围。
+        if (lock) return this.getAutoAttackLockCells(piece, lock);
 
         // 候选阵型模式：单位可同时属于多个阵型，把各候选阵型切换后的成员范围叠加（取并集）
         const formations = this.getFormationsForPiece(piece.id);
@@ -354,6 +356,101 @@ class FormationManager {
         return (formations || []).map(f => `${f.id}@${f.direction || ''}`).sort().join('|');
     }
 
+    _isSpearmanWedgeKind(kind) {
+        return kind === 'spearman_wedge' || kind === 'spearman_wedge_diagonal';
+    }
+
+    _autoLockDirectionOffset(direction) {
+        const offsets = {
+            'up': { row: -1, col: 0 },
+            'down': { row: 1, col: 0 },
+            'left': { row: 0, col: -1 },
+            'right': { row: 0, col: 1 },
+            'up-left': { row: -1, col: -1 },
+            'up-right': { row: -1, col: 1 },
+            'down-left': { row: 1, col: -1 },
+            'down-right': { row: 1, col: 1 }
+        };
+        return offsets[direction] || null;
+    }
+
+    _autoLockDirectionFromDelta(dr, dc) {
+        const sr = dr === 0 ? 0 : (dr < 0 ? -1 : 1);
+        const sc = dc === 0 ? 0 : (dc < 0 ? -1 : 1);
+        const map = {
+            '-1,0': 'up', '1,0': 'down', '0,-1': 'left', '0,1': 'right',
+            '-1,-1': 'up-left', '-1,1': 'up-right', '1,-1': 'down-left', '1,1': 'down-right'
+        };
+        return map[`${sr},${sc}`] || '';
+    }
+
+    /**
+     * 旧版长矛兵锁（带绝对 cells、可能缺 kind/isDiagonal）标准化。
+     * 长矛锁只保留方向等元数据：丢弃旧 cells，范围永远按该单位当前位置计算。
+     * 剑兵/民夫等阵型归属锁保持原结构（仍用锁定时的阵型范围）。
+     */
+    _normalizeAutoLock(piece, lock) {
+        if (!lock || typeof lock !== 'object') return null;
+        let kind = lock.kind || '';
+        const fid = String(lock.formationId || '');
+        if (!this._isSpearmanWedgeKind(kind)) {
+            if (fid.indexOf('spearman_wedge_diagonal|') === 0 || fid.indexOf('spearman_diagonal_wedge-') === 0) {
+                kind = 'spearman_wedge_diagonal';
+            } else if (fid.indexOf('spearman_wedge|') === 0 || fid.indexOf('spearman_wedge-') === 0) {
+                kind = 'spearman_wedge';
+            }
+        }
+        if (!this._isSpearmanWedgeKind(kind)) return lock;
+        lock.kind = kind;
+        let direction = lock.direction || '';
+        if (!this._autoLockDirectionOffset(direction)) {
+            direction = '';
+            // 旧数据若方向字段缺失：用旧绝对 cells 相对当前单位位置的差值反推方向
+            const legacyCells = Array.isArray(lock.cells) ? lock.cells : [];
+            const first = legacyCells.find(c => c && Number.isFinite(Number(c.row)) && Number.isFinite(Number(c.col)));
+            if (first && piece) {
+                direction = this._autoLockDirectionFromDelta(
+                    Number(first.row) - Number(piece.row),
+                    Number(first.col) - Number(piece.col)
+                );
+            }
+        }
+        if (!direction) return null;
+        lock.direction = direction;
+        lock.isDiagonal = kind === 'spearman_wedge_diagonal';
+        // 绝对 cells 不再作为固定范围保存/使用
+        delete lock.cells;
+        return lock;
+    }
+
+    /** 长矛兵锁定方向在当前坐标下的相对攻击格：正交 3/4 格、斜向 2/3 格。 */
+    getSpearmanLockCells(piece, lock) {
+        if (!piece || !lock) return [];
+        const offset = this._autoLockDirectionOffset(lock.direction || '');
+        if (!offset) return [];
+        const distances = lock.kind === 'spearman_wedge_diagonal' ? [2, 3] : [3, 4];
+        const grid = this.game.grid || [];
+        const maxRow = Number(this.game.gridSizeY) || grid.length;
+        const maxCol = Number(this.game.gridSizeX) || ((grid[0] && grid[0].length) || 0);
+        const out = [];
+        for (const distance of distances) {
+            const row = Number(piece.row) + offset.row * distance;
+            const col = Number(piece.col) + offset.col * distance;
+            if (row >= 0 && row < maxRow && col >= 0 && col < maxCol) out.push({ row, col });
+        }
+        return out;
+    }
+
+    /** 某单位当前有效锁范围（长矛相对位置计算；其它阵型取锁定时的阵型范围）。 */
+    getAutoAttackLockCells(piece, lock = null) {
+        const activeLock = lock || this.getAutoAttackLock(piece);
+        if (!activeLock) return [];
+        if (this._isSpearmanWedgeKind(activeLock.kind)) {
+            return this.getSpearmanLockCells(piece, activeLock);
+        }
+        return Array.isArray(activeLock.cells) ? activeLock.cells.map(c => ({ row: c.row, col: c.col })) : [];
+    }
+
     /**
      * 读取单位有效的自动攻击范围锁。无效时清理（并返回 null）：
      * - 超过有效期：首次自动攻击所在行动阶段 + 下一个行动阶段（当前 S、下一 S+1；S+2 起失效）；
@@ -373,26 +470,54 @@ class FormationManager {
             this._autoLockedPieces.delete(piece);
             return null;
         }
+        const normalized = this._normalizeAutoLock(piece, lock);
+        if (!normalized) {
+            piece.autoAttackRangeLock = null;
+            this._autoLockedPieces.delete(piece);
+            return null;
+        }
+        piece.autoAttackRangeLock = normalized;
         this._autoLockedPieces.add(piece);
-        return lock;
+        return normalized;
     }
 
-    /** 锁定某单位的自动攻击范围为指定候选阵型选项；已有有效锁则保持原锁。 */
+    /**
+     * 锁定某单位的自动攻击范围到指定候选阵型选项；已有有效锁则保持原锁。
+     * 长矛兵锁只保存方向（kind/formationId/signature/有效期），不保存绝对 cells；
+     * 范围在使用时按该成员当前位置计算，随阵型一起移动后仍是自身前方第 3/4（斜向 2/3）格。
+     */
     lockAutoAttackRange(piece, option) {
         if (!piece || !option) return null;
         const existing = this.getAutoAttackLock(piece);
         if (existing) { this._autoLockedPieces.add(piece); return existing; }
         const phase = this._phaseSerial();
-        const lock = {
-            formationId: option.formationId || null,
-            kind: option.kind || null,
-            direction: option.direction || '',
-            cells: (option.cells || []).map(c => ({ row: c.row, col: c.col })),
-            formationOwned: !!option.formationOwned,
-            signature: this._autoLockSignatureFor(this.getFormationsForPiece(piece.id)),
-            createdAtPhase: phase,
-            expiresAtPhase: phase + 1
-        };
+        const kind = option.kind || null;
+        const direction = option.direction || '';
+        let lock;
+        if (this._isSpearmanWedgeKind(kind)) {
+            if (!this._autoLockDirectionOffset(direction)) return null;
+            lock = {
+                formationId: option.formationId || null,
+                kind,
+                direction,
+                isDiagonal: kind === 'spearman_wedge_diagonal',
+                formationOwned: !!option.formationOwned,
+                signature: this._autoLockSignatureFor(this.getFormationsForPiece(piece.id)),
+                createdAtPhase: phase,
+                expiresAtPhase: phase + 1
+            };
+        } else {
+            lock = {
+                formationId: option.formationId || null,
+                kind,
+                direction,
+                cells: (option.cells || []).map(c => ({ row: c.row, col: c.col })),
+                formationOwned: !!option.formationOwned,
+                signature: this._autoLockSignatureFor(this.getFormationsForPiece(piece.id)),
+                createdAtPhase: phase,
+                expiresAtPhase: phase + 1
+            };
+        }
         piece.autoAttackRangeLock = lock;
         this._autoLockedPieces.add(piece);
         return lock;
@@ -468,7 +593,7 @@ class FormationManager {
             if (lock) {
                 // 锁定范围只属于首次自动攻击的那个阵型；该单位仍可留在其它候选阵型中，
                 // 但不会把锁定方向贡献给其它阵型（否则 X 形阵会导致 4 个楔形都借中心锁定方向重复攻击）。
-                cells = lock.formationId === formation.id ? lock.cells : [];
+                cells = lock.formationId === formation.id ? this.getAutoAttackLockCells(piece, lock) : [];
             } else {
                 const option = this._autoOptionForFormation(piece, formation);
                 cells = option ? option.cells : [];
@@ -483,12 +608,18 @@ class FormationManager {
         return out;
     }
 
-    /** 自动攻击实际发生后：把尚未锁定的成员锁定到本次阵型选项；已有锁保持。 */
-    lockGroupAutoAttack(pieces, kind, player) {
+    /**
+     * 自动攻击实际发生后：把尚未锁定的成员锁定到本次阵型选项；已有锁保持。
+     * hitPieces 仅长矛兵使用：只锁定实际出招/命中的成员（逐单位锁定），不传时保持旧行为（剑兵/民夫等整组锁定）。
+     */
+    lockGroupAutoAttack(pieces, kind, player, hitPieces = null) {
         if (!Array.isArray(pieces) || pieces.length === 0) return;
         const formation = this.findFormation(kind, player, pieces);
         if (!formation) return;
-        for (const piece of pieces) {
+        const targets = hitPieces && typeof hitPieces.has === 'function'
+            ? pieces.filter(piece => hitPieces.has(piece))
+            : pieces;
+        for (const piece of targets) {
             if (this.getAutoAttackLock(piece)) continue;
             const option = this._autoOptionForFormation(piece, formation);
             if (option) this.lockAutoAttackRange(piece, option);
@@ -1766,7 +1897,16 @@ class FormationManager {
             const pushRow = behindRow;
             const pushCol = behindCol;
             
-            if (pushRow >= 0 && pushRow < this.game.gridSizeY && 
+            // 轻骑兵不能进入山脉格：冲击/推挤落点为 mountain 时只取消这次推挤（伤害已结算，不移动单位），
+            // 避免把轻骑兵推到山上或留下半完成位移；其它兵种不受影响。
+            let pushBlockedByMountain = false;
+            if (target && target.type === 'cavalry') {
+                const gm = this.game.gridManager;
+                const pushCellData = gm && typeof gm.getCellData === 'function' ? gm.getCellData(pushRow, pushCol) : null;
+                pushBlockedByMountain = !!(pushCellData && pushCellData.terrainType === 'mountain');
+            }
+            
+            if (!pushBlockedByMountain && pushRow >= 0 && pushRow < this.game.gridSizeY && 
                 pushCol >= 0 && pushCol < this.game.gridSizeX &&
                 !this.game.grid[pushRow][pushCol]) {
                 

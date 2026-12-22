@@ -852,6 +852,14 @@ class AttackManager {
         const occupant = this.game.grid[nr]?.[nc];
         if (occupant && !occupant.isDead) return;
 
+        // 轻骑兵不能进入山脉格：冲击推开落点是 mountain 时取消本次推挤（伤害已结算，不移动），
+        // 与其它位移入口同一规则；不会留下半完成状态。
+        if (targetPiece.type === 'cavalry') {
+            const gm = this.game.gridManager;
+            const cd = gm && typeof gm.getCellData === 'function' ? gm.getCellData(nr, nc) : null;
+            if (cd && cd.terrainType === 'mountain') return;
+        }
+
         // 移动
         this.game.grid[targetPiece.row][targetPiece.col] = null;
         targetPiece.row = nr;

@@ -253,6 +253,9 @@ class StrongmanManager extends UnitManager {
         
         let actualFinalRow = target.row;
         let actualFinalCol = target.col;
+        // 被投掷/推挤路径上顺带被推开的单位先记账，落点预检通过后再统一执行，避免中途发现
+        // 轻骑兵会被推进山脉时已经移动了其它单位（半完成状态）。
+        const pendingBlockerMoves = [];
         
         if (pushDirection === 'up' || pushDirection === 'down') {
             const directionStep = pushDirection === 'down' ? 1 : -1;
@@ -269,7 +272,7 @@ class StrongmanManager extends UnitManager {
                     const nextRow = checkRow + directionStep;
                     
                     if (nextRow >= 0 && nextRow < this.game.gridSizeY && !this.game.grid[nextRow][target.col]) {
-                        this.safeMovePiece(unitAtCheckPos, checkRow, target.col, nextRow, target.col);
+                        pendingBlockerMoves.push({ piece: unitAtCheckPos, fromRow: checkRow, fromCol: target.col, toRow: nextRow, toCol: target.col });
                         actualFinalRow = checkRow;
                         actualFinalCol = target.col;
                         break;
@@ -349,7 +352,7 @@ class StrongmanManager extends UnitManager {
                 if (nextRow >= 0 && nextRow < this.game.gridSizeY && 
                     nextCol >= 0 && nextCol < this.game.gridSizeX && 
                     !this.game.grid[nextRow][nextCol]) {
-                    this.safeMovePiece(unitAtTarget, finalRow, finalCol, nextRow, nextCol);
+                    pendingBlockerMoves.push({ piece: unitAtTarget, fromRow: finalRow, fromCol: finalCol, toRow: nextRow, toCol: nextCol });
                     actualFinalRow = finalRow;
                     actualFinalCol = finalCol;
                 } else {
@@ -434,6 +437,25 @@ class StrongmanManager extends UnitManager {
             }
         }
         
+        // 轻骑兵不能进入山脉格：投掷/推挤的最终落点（目标本身 + 被顺带推开的单位）先预检；
+        // 任一轻骑兵会落到 mountain → 整次投掷拒绝：不移动任何单位、不扣 AP、不播动画、不消耗阵型次数。
+        const cavalryMountainBlockedAt = (piece, row, col) => {
+            if (!piece || piece.type !== 'cavalry') return false;
+            const gm = this.game.gridManager;
+            const cd = gm && typeof gm.getCellData === 'function' ? gm.getCellData(row, col) : null;
+            return !!(cd && cd.terrainType === 'mountain');
+        };
+        const targetWouldEnterMountain = (actualFinalRow !== target.row || actualFinalCol !== target.col) &&
+            cavalryMountainBlockedAt(target, actualFinalRow, actualFinalCol);
+        const blockerWouldEnterMountain = pendingBlockerMoves.some(m => cavalryMountainBlockedAt(m.piece, m.toRow, m.toCol));
+        if (targetWouldEnterMountain || blockerWouldEnterMountain) {
+            return false;
+        }
+        
+        // 落点预检通过后再统一执行：先推被挤开的单位，再移动被投掷目标（与原先顺序一致）。
+        for (const m of pendingBlockerMoves) {
+            this.safeMovePiece(m.piece, m.fromRow, m.fromCol, m.toRow, m.toCol);
+        }
         if (actualFinalRow !== target.row || actualFinalCol !== target.col) {
             this.safeMovePiece(target, target.row, target.col, actualFinalRow, actualFinalCol);
         }
@@ -602,6 +624,19 @@ class StrongmanManager extends UnitManager {
             if (i === impactValue) {
                 actualFinalRow = checkRow;
                 actualFinalCol = checkCol;
+            }
+        }
+        
+        // 轻骑兵不能进入山脉格：落点预检失败时按“推不动”处理（走下方 else 的眩晕兜底），
+        // 不移动、不改 grid/DOM，避免半完成位移。
+        if (canMove && target && target.type === 'cavalry' &&
+            ((actualFinalRow !== targetRow) || (actualFinalCol !== targetCol))) {
+            const gm = this.game.gridManager;
+            const cd = gm && typeof gm.getCellData === 'function' ? gm.getCellData(actualFinalRow, actualFinalCol) : null;
+            if (cd && cd.terrainType === 'mountain') {
+                canMove = false;
+                actualFinalRow = targetRow;
+                actualFinalCol = targetCol;
             }
         }
         

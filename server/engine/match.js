@@ -550,6 +550,35 @@ class AuthoritativeMatch {
 
     /* ───────────────────────── 移动 ───────────────────────── */
 
+    /**
+     * 轻骑兵不能进入山脉格：与客户端共用 MovementManager.isCavalryMountainBlocked 的判定。
+     * 在调用 movePiece / batchMovePieces 之前先做显式预检，保证被拒意图在扣点/改位置/改朝向/发事件
+     * 之前就返回 illegal_move，重复提交同一意图也不会产生任何累积副作用。
+     */
+    _isCavalryMountainTarget(piece, row, col) {
+        const mm = this.game && this.game.movementManager;
+        if (!mm || typeof mm.isCavalryMountainBlocked !== 'function') return false;
+        const gm = this.game.gridManager;
+        const cell = gm && typeof gm.getCellData === 'function' ? gm.getCellData(row, col) : null;
+        return mm.isCavalryMountainBlocked(piece, cell);
+    }
+
+    /**
+     * 轻骑兵不能放置在山脉格：与 game.placePiece / MovementManager 同一判定。
+     * 布阵 prepPlace 在扣金币、调用 placePiece 之前先预检，返回明确错误并保持金币/棋盘零变化。
+     */
+    _isCavalryMountainPlacementBlocked(type, row, col) {
+        if (type !== 'cavalry') return false;
+        if (typeof this.game._isCavalryMountainBlockedAt === 'function') {
+            return this.game._isCavalryMountainBlockedAt(type, row, col);
+        }
+        const mm = this.game && this.game.movementManager;
+        const gm = this.game.gridManager;
+        const cell = gm && typeof gm.getCellData === 'function' ? gm.getCellData(row, col) : null;
+        return !!(mm && typeof mm.isCavalryMountainBlocked === 'function' &&
+            mm.isCavalryMountainBlocked({ type }, cell));
+    }
+
     _doMove(pid, intent) {
         const from = intent.from || {};
         const to = intent.to || {};
@@ -560,6 +589,9 @@ class AuthoritativeMatch {
         }
         if (to.row < 0 || to.row >= this.game.gridSizeY || to.col < 0 || to.col >= this.game.gridSizeX) {
             return { code: 'bad_target', error: '目标格越界' };
+        }
+        if (this._isCavalryMountainTarget(piece, to.row, to.col)) {
+            return { code: 'illegal_move', error: '轻骑兵无法进入山脉格' };
         }
         this.game.movementManager.movePiece(from.row, from.col, to.row, to.col);
         return { pieceId: piece.id, fromRow: from.row, fromCol: from.col };
@@ -602,6 +634,14 @@ class AuthoritativeMatch {
             return { code: 'bad_intent', error: '批量移动必须是同一个位移' };
         }
         if (dr === 0 && dc === 0) return { code: 'bad_intent', error: '批量移动没有位移' };
+
+        // 整组预检：任一轻骑兵的目标格是山脉 → 整组拒绝（不进入 batchMovePieces、不扣点/不位移/不发事件）。
+        for (let i = 0; i < parsed.length; i++) {
+            const m = parsed[i];
+            if (this._isCavalryMountainTarget(pieces[i], m.to.row, m.to.col)) {
+                return { code: 'illegal_move', error: '轻骑兵无法进入山脉格' };
+            }
+        }
 
         const oldSelected = this.game.selectedPieces;
         let moves = [];
@@ -894,6 +934,9 @@ class AuthoritativeMatch {
         const type = String(intent.unitType || 'civilian');
         if (!Number.isInteger(row) || !Number.isInteger(col)) {
             return { code: 'bad_target', error: '布阵坐标非法' };
+        }
+        if (this._isCavalryMountainPlacementBlocked(type, row, col)) {
+            return { code: 'illegal_place', error: '轻骑兵无法进入山脉格' };
         }
 
         // 布阵阶段放兵要花钱：价格以 data/buildings.json 为唯一来源

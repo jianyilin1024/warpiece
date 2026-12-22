@@ -247,8 +247,17 @@ class ElephantWarriorManager extends UnitManager {
             img.style.transform = faceRight ? 'scaleX(-1)' : 'scaleX(1)';
         }
 
+        // 象兵斜向占位（up-left/up-right/down-left/down-right）时，逻辑占格是“锚点 + 对角朝向格”，
+        // 而侧视图是 61×30 的横向长条：旧实现按 min(row),min(col) 把它横着摆在包围盒左上角，
+        // 结果图片实际盖住的是“锚点同行的相邻格 + 锚点”（如 down-left 的 (14,26)+(15,25) 被画成
+        // (14,25)+(14,26)），那个本不属于象兵的格子上站了别的单位，看起来就像“前面那一格被占了”。
+        // 现在斜向朝向时把图片沿“锚点→朝向格”的 45° 对角线居中摆放，视觉两块与 game.grid 的两格一致。
+        const diagonal = ['up-left', 'up-right', 'down-left', 'down-right'].includes(direction);
+        const diagonalRotation = { 'up-left': 45, 'up-right': -45, 'down-left': -45, 'down-right': 45 };
+
         if (element) {
             element.classList.toggle('orientation-vertical', vertical);
+            element.classList.toggle('orientation-diagonal', diagonal && !vertical);
             const oc = (piece.occupiedCells && piece.occupiedCells.length)
                 ? piece.occupiedCells
                 : [{ row: piece.row, col: piece.col }];
@@ -261,6 +270,23 @@ class ElephantWarriorManager extends UnitManager {
                 const pitch = GAME_CONFIG.GRID.CELL_SIZE + GAME_CONFIG.GRID.GAP;
                 element.style.left = (minCol * pitch + 1) + 'px';
                 element.style.top = (minRow * pitch + 1) + 'px';
+                element.style.removeProperty('--ele-diag-rot');
+            } else if (diagonal) {
+                const pitch = GAME_CONFIG.GRID.CELL_SIZE + GAME_CONFIG.GRID.GAP;
+                // 与 DisplayManager.updatePiecePosition 的格子中心同一坐标系：
+                // 棋子中心 = col*pitch + (CELL_SIZE/2 + 2)（+2 为 .grid 的 2px 边框/基准偏移）。
+                // 这样图片中心才落在两个真实格子中心连线的中点，而不是偏 2px。
+                const half = GAME_CONFIG.GRID.CELL_SIZE / 2 + 2;
+                const anchorCell = oc[0] || { row: piece.row, col: piece.col };
+                const headCell = oc[1] || anchorCell;
+                const cx = ((anchorCell.col + headCell.col) / 2) * pitch + half;
+                const cy = ((anchorCell.row + headCell.row) / 2) * pitch + half;
+                // 横向象兵 DOM 61×30；中心对齐两格中心连线中点，再整体旋转 45°（CSS 类负责 transform）
+                element.style.left = (cx - 30.5) + 'px';
+                element.style.top = (cy - 15) + 'px';
+                element.style.setProperty('--ele-diag-rot', `${diagonalRotation[direction] || 0}deg`);
+            } else {
+                element.style.removeProperty('--ele-diag-rot');
             }
         }
     }
@@ -321,8 +347,9 @@ class ElephantWarriorManager extends UnitManager {
                 return false;
             }
             
+            // 两格互斥：锚点 + 朝向格任一格被其它存活单位占用 → 不可进入（不推挤/不重叠）
             const cellPiece = this.game.grid[cell.row][cell.col];
-            if (cellPiece && cellPiece.id !== piece.id) {
+            if (cellPiece && cellPiece !== piece && !cellPiece.isDead) {
                 return false;
             }
         }
@@ -334,6 +361,10 @@ class ElephantWarriorManager extends UnitManager {
         if (piece.type !== 'elephant_warrior') {
             return super.movePiece(piece, toRow, toCol);
         }
+
+        // 与 movement_manager.moveElephantWarrior 同一门禁：目标两格有其它存活单位则拒绝，
+        // 否则会覆盖/压住其它单位（两格占位不再被“挤开/推走”）。
+        if (!this.canMoveTo(piece, toRow, toCol)) return false;
 
         this.clearGridCells(piece);
         

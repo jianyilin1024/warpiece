@@ -512,6 +512,15 @@ class SaveCodec {
         if (d[lk.ast]) piece.attackedShieldThisTurn = true;
         if (d[lk.st] !== undefined) piece.statuses = new Map(d[lk.st]);
         if (d[lk.oc] !== undefined) piece.occupiedCells = d[lk.oc].map(c => ({ row: c.r, col: c.c }));
+        // 象兵两格兜底：紧凑存档未写 oc（旧档/只剩 1 格）时按朝向补全
+        if (piece.type === 'elephant_warrior' && (!piece.occupiedCells || piece.occupiedCells.length < 2)) {
+            const dir = piece.direction || (piece.player === 2 ? 'left' : 'right');
+            const off = { right: [0, 1], left: [0, -1], up: [-1, 0], down: [1, 0],
+                'up-left': [-1, -1], 'up-right': [-1, 1], 'down-left': [1, -1], 'down-right': [1, 1] }[dir] || [0, 1];
+            piece.occupiedCells = [{ row: piece.row, col: piece.col },
+                { row: piece.row + off[0], col: piece.col + off[1] }];
+            piece.direction = dir;
+        }
         if (d[lk.id] !== undefined) piece.isDead = d[lk.id];
         if (d[lk.fm] !== undefined) piece.formations = new Map(d[lk.fm]);
 

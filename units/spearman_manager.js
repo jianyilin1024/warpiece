@@ -299,10 +299,11 @@ class SpearmanManager extends UnitManager {
         if (fm) {
             const lock = typeof fm.getAutoAttackLock === 'function' ? fm.getAutoAttackLock(piece) : null;
             const formation = this.getGroupFormation(piece, group);
-            if (lock && Array.isArray(lock.cells)) {
-                // 锁定范围只对首次自动攻击的那个阵型生效；该单位在其它候选阵型中不贡献攻击格
+            if (lock) {
+                // 锁定范围只对首次自动攻击的那个阵型生效；该单位在其它候选阵型中不贡献攻击格。
+                // 长矛锁只固定方向：范围按该成员当前位置重新计算（随阵型移动保持前方第 3/4 或 2/3 格）。
                 if (!formation || lock.formationId === formation.id) {
-                    return lock.cells.map(c => ({ row: c.row, col: c.col }));
+                    return fm.getAutoAttackLockCells(piece, lock);
                 }
                 return [];
             }
@@ -337,21 +338,28 @@ class SpearmanManager extends UnitManager {
 
     getAttackPositions(group) {
         const positions = [];
-        const seen = new Set();
+        const byKey = new Map();
 
         for (const piece of group.pieces) {
             for (const cell of this.getEffectiveGroupMemberCells(piece, group)) {
                 if (cell.row < 0 || cell.row >= this.game.gridSizeY ||
                     cell.col < 0 || cell.col >= this.game.gridSizeX) continue;
                 const key = `${cell.row},${cell.col}`;
-                if (seen.has(key)) continue;
-                seen.add(key);
-                positions.push({
-                    row: cell.row,
-                    col: cell.col,
-                    distance: Math.max(Math.abs(cell.row - piece.row), Math.abs(cell.col - piece.col)),
-                    fromPiece: piece
-                });
+                let entry = byKey.get(key);
+                if (!entry) {
+                    entry = {
+                        row: cell.row,
+                        col: cell.col,
+                        distance: Math.max(Math.abs(cell.row - piece.row), Math.abs(cell.col - piece.col)),
+                        fromPiece: piece,
+                        // 同一格可能被多名成员的有效范围覆盖：保留全部实际贡献者，动画/锁定不能只看首个成员
+                        fromPieces: [piece]
+                    };
+                    byKey.set(key, entry);
+                    positions.push(entry);
+                } else if (!entry.fromPieces.includes(piece)) {
+                    entry.fromPieces.push(piece);
+                }
             }
         }
 
@@ -359,61 +367,40 @@ class SpearmanManager extends UnitManager {
     }
     
     hasShieldBearerInPath(group) {
-        const direction = group.direction;
-        const offset = this.getDirectionOffset(direction);
-        const isDiagonal = group.isDiagonal;
-        
-        const maxDistance = isDiagonal ? 3 : 4;
-        
-        for (const piece of group.pieces) {
-            for (let distance = 1; distance <= maxDistance; distance++) {
-                const targetRow = piece.row + offset.row * distance;
-                const targetCol = piece.col + offset.col * distance;
-                
-                if (targetRow >= 0 && targetRow < this.game.gridSizeY &&
-                    targetCol >= 0 && targetCol < this.game.gridSizeX) {
-                    const targetPiece = this.game.grid[targetRow][targetCol];
-                    if (targetPiece && !targetPiece.isDead && 
-                        targetPiece.type === 'shield_bearer' && 
-                        targetPiece.shieldMode === 'erected' &&
-                        targetPiece.player !== piece.player) {
-                        return true;
-                    }
-                }
-            }
-        }
-        
-        return false;
+        // 以各成员当前有效攻击格（锁定时只算锁定方向）判断射线上是否有敌方立盾盾兵
+        return this.getShieldBearerPositions(group).length > 0;
     }
     
     getShieldBearerPositions(group) {
         const positions = [];
-        const direction = group.direction;
-        const offset = this.getDirectionOffset(direction);
-        const isDiagonal = group.isDiagonal;
-        
-        const maxDistance = isDiagonal ? 3 : 4;
-        
+        const byKey = new Map();
+
         for (const piece of group.pieces) {
-            for (let distance = 1; distance <= maxDistance; distance++) {
-                const targetRow = piece.row + offset.row * distance;
-                const targetCol = piece.col + offset.col * distance;
-                
-                if (targetRow >= 0 && targetRow < this.game.gridSizeY &&
-                    targetCol >= 0 && targetCol < this.game.gridSizeX) {
-                    const targetPiece = this.game.grid[targetRow][targetCol];
-                    if (targetPiece && !targetPiece.isDead && 
-                        targetPiece.type === 'shield_bearer' && 
-                        targetPiece.shieldMode === 'erected' &&
-                        targetPiece.player !== piece.player) {
-                        positions.push({
-                            row: targetRow,
-                            col: targetCol,
-                            distance: distance,
-                            fromPiece: piece,
-                            piece: targetPiece
-                        });
-                    }
+            for (const cell of this.getEffectiveGroupMemberCells(piece, group)) {
+                const targetRow = cell.row;
+                const targetCol = cell.col;
+                if (targetRow < 0 || targetRow >= this.game.gridSizeY ||
+                    targetCol < 0 || targetCol >= this.game.gridSizeX) continue;
+                const targetPiece = this.game.grid[targetRow][targetCol];
+                if (!targetPiece || targetPiece.isDead ||
+                    targetPiece.type !== 'shield_bearer' ||
+                    targetPiece.shieldMode !== 'erected' ||
+                    targetPiece.player === piece.player) continue;
+                const key = `${targetRow},${targetCol}`;
+                let entry = byKey.get(key);
+                if (!entry) {
+                    entry = {
+                        row: targetRow,
+                        col: targetCol,
+                        distance: Math.max(Math.abs(targetRow - piece.row), Math.abs(targetCol - piece.col)),
+                        fromPiece: piece,
+                        fromPieces: [piece],
+                        piece: targetPiece
+                    };
+                    byKey.set(key, entry);
+                    positions.push(entry);
+                } else if (!entry.fromPieces.includes(piece)) {
+                    entry.fromPieces.push(piece);
                 }
             }
         }
@@ -730,6 +717,7 @@ class SpearmanManager extends UnitManager {
                 this.game.checkAndHandleDeath(pos.row, pos.col);
                 attacked = true;
                 if (pos.fromPiece) hitPieces.add(pos.fromPiece);
+                for (const p of (pos.fromPieces || [])) hitPieces.add(p);
             }
             
             if (attacked) {
@@ -739,7 +727,8 @@ class SpearmanManager extends UnitManager {
                     this.game.formationManager.markFormationAttack(formationKind, player, group.pieces);
                 }
                 if (this.game.formationManager && typeof this.game.formationManager.lockGroupAutoAttack === 'function') {
-                    this.game.formationManager.lockGroupAutoAttack(group.pieces, formationKind, player);
+                    // 逐单位锁定：只锁实际命中盾兵格子的成员（相对范围随当前位置计算）
+                    this.game.formationManager.lockGroupAutoAttack(group.pieces, formationKind, player, hitPieces);
                 }
                 // 仅让实际命中目标的成员播放攻击动画；同组未贡献攻击格的成员保持不动
                 for (const piece of group.pieces) {
@@ -782,6 +771,7 @@ class SpearmanManager extends UnitManager {
                     attacked = true;
                     attackedPositions.add(posKey);
                     if (pos.fromPiece) hitPieces.add(pos.fromPiece);
+                    for (const p of (pos.fromPieces || [])) hitPieces.add(p);
                 }
             }
         }
@@ -792,7 +782,8 @@ class SpearmanManager extends UnitManager {
                 this.game.formationManager.markFormationAttack(formationKind, player, group.pieces);
             }
             if (this.game.formationManager && typeof this.game.formationManager.lockGroupAutoAttack === 'function') {
-                this.game.formationManager.lockGroupAutoAttack(group.pieces, formationKind, player);
+                // 逐单位锁定：只锁实际命中目标的成员；同级未命中成员不因本次攻击被固定方向
+                this.game.formationManager.lockGroupAutoAttack(group.pieces, formationKind, player, hitPieces);
             }
             // 只播放真正出招（有攻击格命中目标）的成员动画，避免“一人触发、全组播放”
             for (const piece of group.pieces) {
@@ -970,32 +961,34 @@ class SpearmanManager extends UnitManager {
         const groups = this.findSpearmanWedgeGroups(currentPlayer);
         
         for (const group of groups) {
+            // 同一楔形每回合最多攻击一次：移动路径上的 checkForAttacks 已触发过本组自动攻击时，
+            // 回合外迎击不再重复出招（否则同一次移动会播两次动画/结算两次伤害）。
+            if (this.canGroupAttack && !this.canGroupAttack(group.id)) continue;
             const direction = group.direction;
-            const offset = this.getDirectionOffset(direction);
-            const isDiagonal = group.isDiagonal;
-            const distances = isDiagonal ? [2, 3] : [3, 4];
-            
-            const hasShieldBearer = this.hasShieldBearerInPath(group);
-            
-            if (hasShieldBearer) {
+            const attackers = [];
+            if (this.hasShieldBearerInPath(group)) {
                 const shieldPositions = this.getShieldBearerPositions(group);
                 for (const pos of shieldPositions) {
                     if (pos.row === movingPiece.row && pos.col === movingPiece.col) {
-                        // 只让攻击格实际覆盖到该移动单位的成员触发并播放动画
-                        this.executeOutOfTurnAttack(group, movingPiece, direction, pos.fromPiece);
-                        return;
+                        for (const p of (pos.fromPieces || [pos.fromPiece])) {
+                            if (p && !attackers.includes(p)) attackers.push(p);
+                        }
                     }
                 }
             } else {
                 for (const piece of group.pieces) {
                     for (const cell of this.getMemberAttackCells(piece, group)) {
                         if (cell.row === movingPiece.row && cell.col === movingPiece.col) {
-                            this.executeOutOfTurnAttack(group, movingPiece, direction, piece);
-                            return;
+                            if (!attackers.includes(piece)) attackers.push(piece);
+                            break;
                         }
                     }
                 }
             }
+            if (attackers.length === 0) continue;
+            // 只让攻击格实际覆盖到该移动单位的成员触发并播放动画；锁定也只落在这些成员上
+            this.executeOutOfTurnAttack(group, movingPiece, direction, attackers);
+            return;
         }
     }
     
@@ -1003,24 +996,41 @@ class SpearmanManager extends UnitManager {
         const player = group.pieces[0].player;
         const targetRow = targetPiece.row;
         const targetCol = targetPiece.col;
-        // 触发本次迎击的成员：调用方会传入；直接调用未传时按攻击格反推，兜底取首名成员
-        let attackerPiece = triggeringPiece || null;
-        if (!attackerPiece) {
-            attackerPiece = group.pieces.find(piece =>
-                this.getMemberAttackCells(piece, group).some(cell => cell.row === targetRow && cell.col === targetCol)
-            ) || null;
+        // 触发本次迎击的成员：调用方可传单个成员或成员数组；直接调用未传时按有效攻击格反推全部命中者
+        const rawTrigger = triggeringPiece == null
+            ? []
+            : (Array.isArray(triggeringPiece) ? triggeringPiece
+                : (triggeringPiece instanceof Set ? Array.from(triggeringPiece) : [triggeringPiece]));
+        let attackerPieces = rawTrigger.filter(piece => piece && group.pieces.includes(piece));
+        if (attackerPieces.length === 0) {
+            if (this.hasShieldBearerInPath(group)) {
+                for (const pos of this.getShieldBearerPositions(group)) {
+                    if (pos.row !== targetRow || pos.col !== targetCol) continue;
+                    for (const p of (pos.fromPieces || [pos.fromPiece])) {
+                        if (p && group.pieces.includes(p) && !attackerPieces.includes(p)) attackerPieces.push(p);
+                    }
+                }
+            } else {
+                for (const piece of group.pieces) {
+                    if (this.getMemberAttackCells(piece, group).some(cell => cell.row === targetRow && cell.col === targetCol) &&
+                        !attackerPieces.includes(piece)) {
+                        attackerPieces.push(piece);
+                    }
+                }
+            }
         }
-        if (!attackerPiece && this.hasShieldBearerInPath(group)) {
-            const shieldPos = this.getShieldBearerPositions(group).find(pos =>
-                pos.row === targetRow && pos.col === targetCol
-            );
-            attackerPiece = (shieldPos && shieldPos.fromPiece) || null;
-        }
-        if (!attackerPiece) attackerPiece = group.pieces[0] || null;
+        if (attackerPieces.length === 0) attackerPieces = group.pieces[0] ? [group.pieces[0]] : [];
+        const attackerSet = new Set(attackerPieces);
+        const formationKind = this.getGroupFormationKind(group);
 
-        // 首次自动攻击（含回合外迎击）后，本次参与成员锁定到该阵型范围
+        // 首次自动攻击（含回合外迎击）后，只把实际触发迎击的成员锁定到该阵型方向（相对范围随当前位置）
         if (this.game.formationManager && typeof this.game.formationManager.lockGroupAutoAttack === 'function') {
-            this.game.formationManager.lockGroupAutoAttack(group.pieces, this.getGroupFormationKind(group), player);
+            this.game.formationManager.lockGroupAutoAttack(group.pieces, formationKind, player, attackerSet);
+        }
+        // 与阵型自动攻击共用「每回合每组 ≤1 次」门禁与阵型对象消耗状态
+        this.recordGroupAttack(group.id);
+        if (this.game.formationManager && typeof this.game.formationManager.markFormationAttack === 'function') {
+            this.game.formationManager.markFormationAttack(formationKind, player, group.pieces);
         }
         
         const attackerMoveDistance = this.game.movementManager.getMoveDistance(group.pieces[0].id);
@@ -1035,7 +1045,7 @@ class SpearmanManager extends UnitManager {
         this.applyDamage(targetPiece, damage, group.pieces[0]);
         
         // 只有实际在该目标格上出招的成员播放动画，其他成员状态/伤害/计数不变
-        if (attackerPiece) this.playAttackAnimation(attackerPiece, direction);
+        for (const piece of attackerSet) this.playAttackAnimation(piece, direction);
         
         this.game.checkAndHandleDeath(targetRow, targetCol);
     }

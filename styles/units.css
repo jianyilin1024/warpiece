@@ -541,6 +541,16 @@
     height: 61px;
 }
 
+/* 斜向占位（2×2 对角两格）：图片沿“锚点 → 朝向格”的 45° 对角线摆放，
+   避免横向图片盖住并不属于象兵的另一格（公共 BUG h9k1：看起来“前面那一格被别的单位占了”）。
+   旋转角由 ElephantWarriorManager.updateDirectionVisual 写入 --ele-diag-rot。 */
+.piece.elephant-warrior.orientation-diagonal {
+    transform: rotate(var(--ele-diag-rot, -45deg));
+}
+.piece.elephant-warrior.orientation-diagonal:hover {
+    transform: rotate(var(--ele-diag-rot, -45deg)) scale(1.05);
+}
+
 .piece.elephant-warrior.orientation-vertical .health-bar {
     width: 30px;
 }

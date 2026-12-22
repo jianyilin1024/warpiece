@@ -7,8 +7,10 @@
  *    攻击范围 = 4 方向各 2 格（共 8 格）；每个角属于 2 个阵型（4 格）。
  *  - 候选阵型均有效：注册表列出全部候选；RTS 共享规则仍返回全部候选描述符（战斗侧独占分配）。
  *  - 手动攻击：未锁定的多范围单位可同时攻击多个方向的敌人（长矛 / 战斧）；手动攻击不产生自动锁定。
- *  - 自动攻击锁定：首次自动攻击后仅锁定到该阵型范围；同阶段其它候选阵型不再借其锁定方向重复攻击；
- *    仅锁定阵型的成员；锁定跨当前+下一行动阶段有效，第 3 个行动阶段失效；阵型解散/重组后清空并重新计算。
+ *  - 自动攻击锁定（长矛兵逐单位、只锁方向）：首次自动攻击后只锁定实际命中的成员；范围按该成员当前位置计算
+ *    （正交 3/4 格、斜向 2/3 格），阵型移动后仍相对自身；同阶段其它候选阵型不再借其锁定方向重复攻击。
+ *    锁定跨当前+下一行动阶段有效，第 3 个行动阶段失效；阵型解散/重组后清空并重新计算。
+ *  - 剑兵/民夫仍保留旧口径：首次自动攻击后整组锁定到该次阵型的固定范围。
  *  - 快照/续玩/SaveCodec 持久化 autoAttackRangeLock。
  */
 'use strict';
@@ -146,7 +148,7 @@ function placeEnemy(m, row, col, health = 90) {
         } finally { m.dispose(); }
     });
 
-    await check('F5 首次自动攻击：锁定到 up 楔形，仅该阵型 3 名成员锁定；center 范围缩为 2 格；其它方向不借锁重复打', async () => {
+    await check('F5 首次自动攻击：只锁定实际命中的 center（逐单位）；其他同阵成员不锁、仍可各自攻击/锁其它方向；其它方向不借锁重复打', async () => {
         const m = newMatch();
         try {
             const { center, tl, tr, bl, br } = placeX(m, 'spearman');
@@ -155,10 +157,11 @@ function placeEnemy(m, row, col, health = 90) {
             fm.checkAllFormations(1);
             assert(upEnemy.health < 90, 'up 楔形首次自动攻击应命中');
             assert(center.autoAttackRangeLock && center.autoAttackRangeLock.direction === 'up', '中心应锁定 up：' + q(center.autoAttackRangeLock && center.autoAttackRangeLock.direction));
-            assert(tl.autoAttackRangeLock && tr.autoAttackRangeLock, 'up 楔形同组成员应一起锁定');
+            assert(!tl.autoAttackRangeLock && !tr.autoAttackRangeLock, '同组未命中的 TL/TR 不应被一起锁定');
             assert(!bl.autoAttackRangeLock && !br.autoAttackRangeLock, '非本次阵型成员不应被锁定');
             const lockedRanges = fm.getMemberAttackRanges(center);
             assert(lockedRanges.length === 2 && lockedRanges.every(c => c.col === 5), '锁定后 center 只保留 up 2 格：' + q(lockedRanges));
+            assert(fm.getMemberAttackRanges(tl).length === 4 && fm.getMemberAttackRanges(tr).length === 4, '未锁成员应保持各自多方向范围（4 格）');
 
             // 在 center 的 down 范围放敌人、在 BL 的 left 范围放敌人；同阶段再次检测
             const downEnemy = placeEnemy(m, 8, 5, 90); // center down 范围
@@ -168,9 +171,9 @@ function placeEnemy(m, row, col, health = 90) {
             assert(leftEnemy.health < 90, 'left 楔形应由未锁定的 BL 贡献 left 范围攻击');
             assert(center.autoAttackRangeLock.direction === 'up', 'center 锁定应保持 up');
             assert(bl.autoAttackRangeLock && bl.autoAttackRangeLock.direction === 'left', 'BL 首次自动攻击后锁 left');
-            assert(tl.autoAttackRangeLock.direction === 'up' && tr.autoAttackRangeLock.direction === 'up', 'up 成员锁不变');
+            assert(!tl.autoAttackRangeLock && !tr.autoAttackRangeLock, 'TL/TR 未参与本次命中，不应被同步锁定');
             assert(!br.autoAttackRangeLock, 'BR（right/down）仍未自动攻击，不应被锁定');
-            return `首次 up 命中；锁定 up 组 3 人；center 范围 8→2；down 攻击被抑制；left 仅由 BL 命中并锁 left；BR 未锁`;
+            return `首次 up 仅 center 锁 up（TL/TR 未锁）；center 范围 8→2；down 攻击被抑制；left 仅由 BL 命中并只锁 BL；TL/TR/BR 未锁`;
         } finally { m.dispose(); }
     });
 
@@ -238,16 +241,21 @@ function placeEnemy(m, row, col, health = 90) {
             const snap = m.snapshot();
             const saved = snap.save.pieces.find(p => p.id === center.id);
             assert(saved && saved.autoAttackRangeLock && saved.autoAttackRangeLock.direction === 'up', '完整快照未保存 autoAttackRangeLock');
+            assert(!('cells' in saved.autoAttackRangeLock), '长矛锁不应把绝对 cells 作为固定范围保存：' + q(saved.autoAttackRangeLock));
             m2 = new AuthoritativeMatch({ mapName: '完全平原.json', mode: 'standard', resumeState: snap });
             const restored = m2.unitById(center.id);
             const rlock = m2.game.formationManager.getAutoAttackLock(restored);
-            assert(rlock && rlock.direction === 'up' && rlock.cells.length === 2, '续玩恢复后锁定丢失/错误：' + q(rlock));
+            assert(rlock && rlock.direction === 'up' && rlock.kind === 'spearman_wedge', '续玩恢复后锁定丢失/错误：' + q(rlock));
+            assert(!('cells' in rlock), '续玩恢复后长矛锁仍不应带绝对 cells：' + q(rlock));
+            const restoredRanges = m2.game.formationManager.getMemberAttackRanges(restored);
+            assert(restoredRanges.length === 2 && restoredRanges.every(c => c.col === 5), '续玩恢复后应按当前位置算出 up 2 格：' + q(restoredRanges));
             // SaveCodec 紧凑序列化
             const SaveCodec = gv('SaveCodec');
             const compact = SaveCodec.serializePieceCompact(center);
             const decoded = SaveCodec.deserializePieceCompact(compact);
             assert(decoded.autoAttackRangeLock && decoded.autoAttackRangeLock.direction === 'up', 'SaveCodec 紧凑存档未保留锁定');
-            return 'snapshot/续玩恢复 up 锁；SaveCodec 紧凑序列化保留';
+            assert(!('cells' in decoded.autoAttackRangeLock), 'SaveCodec 紧凑存档不应带绝对 cells');
+            return 'snapshot/续玩恢复 up 锁（相对范围仍为 2 格）；SaveCodec 紧凑序列化保留方向';
         } finally { m.dispose(); if (m2) m2.dispose(); }
     });
 

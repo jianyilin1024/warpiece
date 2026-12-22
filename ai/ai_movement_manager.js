@@ -986,6 +986,12 @@ class AIMovementManager {
             return false;
         }
         
+        // 轻骑兵不能进入山脉格（与客户端 movePiece/batchMovePieces、在线权威、Python 模拟器同一规则；
+        // 正常对局走 Python 桥接 AI，本 legacy 路径默认不启用，仅保持过滤一致避免生成必被拒的 MOVE）
+        if (unitInfo && unitInfo.type === 'cavalry' && cellData.terrainType === 'mountain') {
+            return false;
+        }
+        
         return true;
     }
 

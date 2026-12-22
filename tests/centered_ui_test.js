@@ -216,7 +216,7 @@ const GEOM = `(() => {
                 const ind2 = readInd();
                 return {
                     formations: fs.length, ind1, ind2,
-                    lock: lock ? { direction: lock.direction, cells: lock.cells } : null,
+                    lock: lock ? { direction: lock.direction, kind: lock.kind, hasCells: Object.prototype.hasOwnProperty.call(lock, 'cells') } : null,
                     enemyHp: enemy.health,
                     candidatesAfter: g.formationManager.getFormationsForPiece(center.id).length,
                     upCells: upOption.cells.map(c => c.row + ',' + c.col).sort()
@@ -228,10 +228,11 @@ const GEOM = `(() => {
             const allOptCells = out.ind1.slice().sort();
             assert(allOptCells.length === 8 && new Set(allOptCells).size === 8, '8 格范围应互不重复：' + q(allOptCells));
             assert(out.lock && out.lock.direction === 'up', '首次自动攻击后应锁定 up，实际 ' + q(out.lock));
+            assert(out.lock.kind === 'spearman_wedge' && out.lock.hasCells === false, '长矛锁只保存方向元数据、不保存绝对 cells：' + q(out.lock));
             assert(out.enemyHp < 90, '首次自动攻击应命中 up 范围敌人，HP=' + out.enemyHp);
             assert(out.ind2.length === 2 && q(out.ind2) === q(out.upCells), '锁定后选中应只显示 up 2 格：' + q({ ind2: out.ind2, up: out.upCells }));
             assert(out.candidatesAfter === 4, '锁定后候选阵型仍应 4 个（仅范围锁定），实际 ' + out.candidatesAfter);
-            return `界面范围 8→2（up：${out.upCells.join(' / ')}）；锁 up；候选仍 4 个`;
+            return `界面范围 8→2（up：${out.upCells.join(' / ')}）；仅锁 up 方向（无绝对 cells）；候选仍 4 个`;
         });
     } finally {
         if (cdp) cdp.close(); try { edge && edge.kill(); } catch (_) {} try { server && server.kill(); } catch (_) {} await sleep(350); try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (_) {}

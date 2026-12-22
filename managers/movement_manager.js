@@ -312,6 +312,28 @@ class MovementManager {
     }
     
     /**
+     * 轻骑兵（cavalry）不能进入山脉格（terrainType === 'mountain'）。
+     *
+     * 这是既有设计：单步 movePiece 与框选 batchMovePieces 原先各自内联了一份同样的判断，
+     * 且都嵌在 `fromCellData && targetCellData` 同时存在才执行的分支里；AI 模拟器则完全没同步。
+     * 现在统一到本方法，供单步 / 批量 / 在线权威预检共用（服务端与浏览器加载的是同一份类）。
+     *
+     * 约定：
+     *  - 只限制“进入”：已经在山脉格上的轻骑兵（旧存档/特殊效果）仍可离开；原地转向不移动，不受限。
+     *  - 只针对轻骑兵 `cavalry`：骑士 `knight` / 骑士学徒 `knight_apprentice` 是独立兵种，不受此限。
+     *  - 判定只看地形类型 `terrainType === 'mountain'`（低山/中山/高山同属 mountain），与高度无关；
+     *    高度差仍由 isTerrainPassable 单独判定。
+     *
+     * @param {Object} piece - 要移动的单位
+     * @param {Object|null} targetCellData - 目标格数据（已按滚动地图列包装后的真实格）
+     * @returns {boolean} true 表示该单位不能进入该目标格
+     */
+    isCavalryMountainBlocked(piece, targetCellData) {
+        if (!piece || piece.type !== 'cavalry') return false;
+        return !!(targetCellData && targetCellData.terrainType === 'mountain');
+    }
+
+    /**
      * 移动单位
      * 处理单位移动的核心逻辑，包括方向更新、状态检查等
      * @param {number} fromRow - 起始行
@@ -411,15 +433,17 @@ class MovementManager {
                 const fromCellData = this.game.gridManager.getCellData(fromRow, fromCol);
                 const targetCellData = this.game.gridManager.getCellData(toRow, adjustedToCol);
                 
+                // 轻骑兵不能进入山脉格。必须在任何扣点/改位置/改朝向之前返回，
+                // 且不依赖 fromCellData 是否存在（旧写法把该判定嵌在 from&&target 都存在的分支里）。
+                if (this.isCavalryMountainBlocked(piece, targetCellData)) {
+                    return;
+                }
+                
                 if (fromCellData && targetCellData) {
                     if (fromCellData.terrainType === 'water' && targetCellData.terrainType !== 'water') {
                         if (this.enteredWaterThisTurn.has(pieceId) && !this.startedTurnInWater.has(pieceId)) {
                             return;
                         }
-                    }
-                    
-                    if (piece.type === 'cavalry' && targetCellData.terrainType === 'mountain') {
-                        return;
                     }
                 }
             }
@@ -770,6 +794,15 @@ class MovementManager {
                 continue;
             }
 
+            // 象兵不参与框选/批量移动：它的 2 格占位随朝向变化、只能沿朝向正方向单步前进或原地转向，
+            // 与“整组同一位移”的批量语义不兼容。旧代码把它当 3×3 多格单位（按 occupiedCells.length>1
+            // 的床弩分支）处理，一次批量移动就会把象兵改成 9 格占位并覆盖周围单位。
+            // 整组全有或全无 → 含象兵的多选移动整组拒绝；单步/转向仍走 movePiece → moveElephantWarrior。
+            if (piece.type === 'elephant_warrior') {
+                cannotMoveUnits.push(piece);
+                continue;
+            }
+
             // 批量移动同样逐单位校验骑士方向锁：锁定后不能跟随整组转向/改向。
             // 任一单位不符合即计入 cannotMoveUnits，下方按“整组全有或全无”在扣点/改位置/动画之前拒绝。
             if (piece.type === 'knight' && this.game.knightManager) {
@@ -826,6 +859,14 @@ class MovementManager {
                 const fromCellData = this.game.gridManager.getCellData(oldRow, oldCol);
                 const targetCellData = this.game.gridManager.getCellData(newRow, newCol);
                 
+                // 轻骑兵不能进入山脉格：任一目标格是 mountain → 该单位标记不可移动，
+                // 下方“整组全有或全无”会在扣点/改 grid/动画之前整组拒绝。
+                if (this.isCavalryMountainBlocked(piece, targetCellData)) {
+                    canMoveMap.set(piece.id, false);
+                    cannotMoveUnits.push(piece);
+                    continue;
+                }
+                
                 if (fromCellData && targetCellData) {
                     if (fromCellData.terrainType === 'water' && targetCellData.terrainType !== 'water') {
                         if (this.enteredWaterThisTurn.has(piece.id) && !this.startedTurnInWater.has(piece.id)) {
@@ -833,12 +874,6 @@ class MovementManager {
                             cannotMoveUnits.push(piece);
                             continue;
                         }
-                    }
-                    
-                    if (piece.type === 'cavalry' && targetCellData.terrainType === 'mountain') {
-                        canMoveMap.set(piece.id, false);
-                        cannotMoveUnits.push(piece);
-                        continue;
                     }
                     
                     // 通过性规则：单位只能进入"比自身（所在格）高或低 1 个高度（含相等）"的格子
@@ -1885,97 +1920,39 @@ class MovementManager {
             return false;
         }
         
+        const newOccupiedCells = this.game.elephantWarriorManager.calculateOccupiedCells(toRow, toCol, targetDirection);
+        const currentOccupiedSet = new Set(
+            (piece.occupiedCells || []).map(c => `${c.row},${c.col}`)
+        );
+        
+        // 两格占位互斥（2026-12-22 规则对齐）：
+        // 象兵在主游戏只有两种主动伤害：玩家/AI 主动的 3×3 近战践踏与 16 格远程攻击；
+        // GAME_RULES 1.3 / 3.19 没有“移动撞人 16 伤 + 推链”（那是 RTS 引擎的机制）。
+        // 任何其它存活单位站在锚点格或朝向格上时，象兵移动必须被阻止（不压住/不推走/不造成伤害），
+        // 且要在扣 AP、计步、改 grid 之前返回。
+        for (const cell of newOccupiedCells) {
+            if (cell.row < 0 || cell.row >= this.game.gridSizeY ||
+                cell.col < 0 || cell.col >= this.game.gridSizeX) {
+                return false;
+            }
+            const cellKey = `${cell.row},${cell.col}`;
+            if (currentOccupiedSet.has(cellKey)) continue;
+            const cellContent = this.game.grid[cell.row]?.[cell.col];
+            if (cellContent && cellContent !== piece && !cellContent.isDead) {
+                return false;
+            }
+        }
+        
+        // 校验通过后才扣行动点
         if (!this.game.chargeForwardActive && !this.movedPieces.has(pieceId)) {
             this.game.playerManager.consumeActionPoints(
-                this.game.playerManager.currentPlayerId, 
+                this.game.playerManager.currentPlayerId,
                 moveCost
             );
             this.movedPieces.add(pieceId);
         }
         
-        const newOccupiedCells = this.game.elephantWarriorManager.calculateOccupiedCells(toRow, toCol, targetDirection);
-        
-        const currentOccupiedSet = new Set(
-            piece.occupiedCells.map(c => `${c.row},${c.col}`)
-        );
-        
-        const targetPieces = [];
-        const pushChain = [];
-        
-        for (const cell of newOccupiedCells) {
-            const cellKey = `${cell.row},${cell.col}`;
-            if (currentOccupiedSet.has(cellKey)) {
-                continue;
-            }
-            
-            const cellContent = this.game.grid[cell.row]?.[cell.col];
-            if (cellContent && cellContent !== piece) {
-                if (cellContent.type === 'knight' || cellContent.type === 'elephant_warrior') {
-                    return false;
-                }
-                
-                if (cellContent.type === 'shield_bearer' && cellContent.shieldMode === 'erected') {
-                    return false;
-                }
-                
-                targetPieces.push({ piece: cellContent, row: cell.row, col: cell.col });
-            }
-        }
-        
-        if (targetPieces.length > 0) {
-            const directionOffsets = {
-                'up': { row: -1, col: 0 },
-                'down': { row: 1, col: 0 },
-                'left': { row: 0, col: -1 },
-                'right': { row: 0, col: 1 }
-            };
-            
-            const offset = directionOffsets[targetDirection];
-            
-            for (const target of targetPieces) {
-                const pushChainResult = this.getPushChain(target.row, target.col, offset, piece.player);
-                if (!pushChainResult.canPush) {
-                    return false;
-                }
-                pushChain.push(...pushChainResult.chain);
-            }
-        }
-        
         this.game.elephantWarriorManager.clearGridCells(piece);
-        
-        if (targetPieces.length > 0) {
-            for (const target of targetPieces) {
-                this.game.elephantWarriorManager.applyDamage(target.piece, 16, piece, {
-                    isRangedAttack: false,
-                    armorPenetration: 4,
-                    targetRow: target.row,
-                    targetCol: target.col
-                });
-                
-                if (target.piece.health <= 0) {
-                    this.game.handleUnitDeath(target.piece);
-                }
-            }
-            
-            for (const chainUnit of pushChain.reverse()) {
-                const newRow = chainUnit.row + (targetDirection === 'up' ? -1 : targetDirection === 'down' ? 1 : 0);
-                const newCol = chainUnit.col + (targetDirection === 'left' ? -1 : targetDirection === 'right' ? 1 : 0);
-                
-                if (chainUnit.piece.health > 0) {
-                    this.game.grid[chainUnit.row][chainUnit.col] = null;
-                    chainUnit.piece.row = newRow;
-                    chainUnit.piece.col = newCol;
-                    this.game.grid[newRow][newCol] = chainUnit.piece;
-                    
-                    const piecesLayer = document.getElementById('pieces-layer');
-                    const oldElement = piecesLayer.querySelector(`[data-piece-id="${chainUnit.piece.id}"]`);
-                    if (oldElement) {
-                        oldElement.parentNode.removeChild(oldElement);
-                    }
-                    this.game.renderPiece(newRow, newCol, chainUnit.piece.player, chainUnit.piece.id);
-                }
-            }
-        }
         
         piece.row = toRow;
         piece.col = toCol;
@@ -2038,6 +2015,7 @@ class MovementManager {
         return true;
     }
     
+    /** @deprecated 主游戏象兵改为“目标占格被占即阻止移动”，不再推链；仅保留给旧调用/参考（RTS 有独立实现）。 */
     getPushChain(startRow, startCol, offset, attackerPlayer) {
         const chain = [];
         let currentRow = startRow + offset.row;
@@ -2218,6 +2196,15 @@ class MovementManager {
             return false;
         }
         
+        // 轻骑兵不能进入山脉格：强制位移（大力士投掷/冲击等）同样不允许把 cavalry 放到 mountain 上；
+        // 返回 false 时调用方不移动/不播动画/不扣点（strongman_manager 已做落点预检兜底）。
+        if (this.game.gridManager) {
+            const targetCellData = this.game.gridManager.getCellData(toRow, toCol);
+            if (this.isCavalryMountainBlocked(piece, targetCellData)) {
+                return false;
+            }
+        }
+        
         const targetPiece = this.game.grid[toRow][toCol];
         if (targetPiece !== null && !targetPiece?.isDead) {
             return false;
@@ -2265,69 +2252,28 @@ class MovementManager {
     }
     
     /**
-     * 反击触发：移动后检查所有敌方单位，
-     * 若被移动单位落入了该敌方的**攻击范围内**则触发反击。
-     * （不计行动点、不消耗回合攻击次数）
+     * 通用「贴邻反击」入口 — 已停用（保留方法名，调用方/旧测试不会崩）。
+     *
+     * 规则依据：GAME_RULES / docs/游戏规则集 只把“回合外攻击”给了两种合法机制：
+     *   1) 剑兵传统阵的迎击（SwordWarriorManager.checkAndExecuteOutOfTurnAttacks）；
+     *   2) 长矛楔形阵的迎击（SpearmanManager.checkAndExecuteOutOfTurnAttacks）。
+     * 其余兵种（弓手/弩手/象兵/法师/床弩/骑士/斧兵/破甲锥/盾兵……）都是**主动**单位：
+     * 只能在当前行动方主动选择攻击、或 AI 回合正常行动时造成伤害。
+     *
+     * 旧实现会对每个敌方单位调用 isPositionInAttackRange / getAttackTargets，只要移动后的
+     * 单位落在它的射程里就直接 executeAttack（并用 attackPower 绕过各兵种管理器，
+     * 也不扣 AP/次数），导致：
+     *   - 弓手（射程 12）对任何移动进射线上的敌人都“被动射击”；
+     *   - 象兵把“移动到前方 3×3”的敌人当被动 8 点伤害目标（而非合法 16 伤近战/远程）；
+     *   - 手动/远程单位一移动就莫名其妙掉血（公共 BUG 8bxg / cs9t 现场）。
+     * 现已整体停用：移动后只保留 spear/sword 的专属迎击（见 movePiece / batchMovePieces 中
+     * 紧随 checkForAttacks 的 checkAndExecuteOutOfTurnAttacks 调用）。
+     *
+     * @deprecated 仅保留兼容签名，不做任何伤害/朝向/标记。
+     * @returns {boolean} 恒为 false（未触发任何反击）
      */
     _executeAdjacentCounterattacks(movedPiece) {
-        if (!movedPiece || !this.game.battleManager) return;
-        
-        const movedPlayer = movedPiece.player;
-        const pieces = this.game.unitRegistry ? this.game.unitRegistry.getAll()
-            : (this.game.aliveUnits || this.game.pieces);
-        if (!pieces) return;
-        
-        for (const enemy of pieces) {
-            if (!enemy || enemy.isDead || enemy.player === movedPlayer) continue;
-            if (enemy.hasAttacked) continue;
-            // 已有专有反击逻辑的兵种由 spearmanManager/sword_warriorManager 处理
-            if (enemy.type === 'spearman' || enemy.type === 'sword_warrior') continue;
-            
-            // 通过管理器检查目标格是否在攻击范围
-            // （用统一映射表取管理器：直接拼 `${type}Manager` 对 elephant_warrior 会取不到）
-            const managerName = (typeof UNIT_TYPE_TO_MANAGER !== 'undefined' && UNIT_TYPE_TO_MANAGER[enemy.type])
-                || `${enemy.type}Manager`;
-            const enemyUnitMgr = this.game[managerName];
-            let inRange = false;
-            if (enemyUnitMgr) {
-                if (typeof enemyUnitMgr.isPositionInAttackRange === 'function') {
-                    inRange = enemyUnitMgr.isPositionInAttackRange(enemy, movedPiece.row, movedPiece.col);
-                } else if (typeof enemyUnitMgr.getAttackTargets === 'function') {
-                    // 近战兵种（战斧/破甲锥/壮汉）只实现 getAttackTargets，没有 getAttackRange
-                    try {
-                        inRange = enemyUnitMgr.getAttackTargets(enemy)
-                            .some(t => t.row === movedPiece.row && t.col === movedPiece.col);
-                    } catch { inRange = false; }
-                }
-            }
-            // 没有范围判定能力的单位不参与反击（原先只要有 executeAttack 就视为在射程内，
-            // 会从地图另一头打出反击）
-            if (!inRange) continue;
-            
-            // 更新朝向
-            const dr = movedPiece.row - enemy.row;
-            const dc = movedPiece.col - enemy.col;
-            this.updatePieceDirection(enemy, dc, dr, enemy.row, enemy.col);
-            
-            // 执行反击：统一走伤害管线。
-            // （原先调用 enemyUnitMgr.executeAttack(enemy, row, col)，而弓手/弩手的
-            //  签名是 executeAttack(attacker, targetObject)，拿到两个数字后 target.row 为
-            //  undefined → 远程反击永远打不中）
-            const baseDamage = enemy.attackPower || enemy.damage || 4;
-            if (this.game.attackManager) {
-                this.game.attackManager.executeAttack(enemy, [{ row: movedPiece.row, col: movedPiece.col }], {
-                    baseDamage,
-                    isRangedAttack: (enemy.attackRange || 1) > 1
-                });
-            } else {
-                this.game.battleManager.applyDamageWithShieldProtection(
-                    movedPiece, baseDamage, enemy.player, enemy, false, false, false, 0
-                );
-                this.game.checkAndHandleDeath(movedPiece.row, movedPiece.col);
-            }
-            
-            enemy.hasAttacked = true;
-        }
+        return false;
     }
     
     isBlockedByEnemyShield(row, col, movingPiece, fromRow = null, fromCol = null) {

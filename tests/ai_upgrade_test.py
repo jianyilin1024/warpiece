@@ -647,6 +647,96 @@ def test_fog_limited_no_false_win_and_elephant_move_parity():
     check(get_reachable_cells(es2, ele2) == [], '象兵身躯新格被占时不可前进')
 
 
+def test_cavalry_cannot_enter_mountain():
+    """轻骑兵不能进入山脉格（与 JS 单步/批量/权威端同一规则）。
+
+    - 纯 Python 与桥接模式（真实对局）都排除 mountain；AI 不会枚举/执行必被 JS 拒绝的 MOVE；
+    - 只限制“进入”：从山脉离开、ROTATE 原地转向（面向山）、MODE 切换形态（不移动）仍允许；
+    - knight 不受此限；拒绝时 AP/位置/朝向/计步零副作用。
+    """
+    from sim.rules import can_move_to, move_unit
+
+    # ── 纯 Python 基准模式（bridge_mode=False）──
+    st = flat_state(9, 9)
+    st.grid.set_terrain(4, 5, 'mountain', 1)
+    cav = add(st, 'cav', 'cavalry', 1, 4, 4, direction='up')
+    add(st, 'en', 'archer', 2, 4, 8, direction='left')
+    reach = get_reachable_cells(st, cav)
+    check((4, 5) not in reach, f'cavalry reachable 不应含 mountain：{reach}')
+    check((4, 3) in reach and (3, 4) in reach and (3, 5) in reach, f'cavalry 应仍可走其它平原/绕山格：{reach}')
+    check(can_move_to(st, cav, 4, 5) is False, 'can_move_to 应拒绝 cavalry→mountain')
+    check(move_unit(st, cav, 4, 5) is False, 'move_unit 应拒绝 cavalry→mountain')
+    check((cav.row, cav.col) == (4, 4) and cav.moves_this_turn == 0 and not cav.has_moved
+          and st.players[1].action_points == 8, '被拒后 AP/位置/计步应有零副作用')
+    acts = enumerate_actions(st)
+    cav_moves = [(a.target_row, a.target_col) for a in acts if a.type == AT.MOVE and a.unit_id == 'cav']
+    check((4, 5) not in cav_moves and len(cav_moves) > 0, f'合法动作不应枚举 cavalry→mountain MOVE：{cav_moves}')
+    check(apply_action(st, Action(AT.MOVE, 'cav', 4, 5)) is False, 'apply_action(MOVE→mountain) 应失败')
+    check((cav.row, cav.col) == (4, 4) and cav.moves_this_turn == 0
+          and st.players[1].action_points == 8, '非法 MOVE apply 后仍应零副作用')
+
+    # ROTATE 面向山：原地转向不移动 → 仍允许；转完进山仍被拒
+    rots = [a for a in acts if a.type == AT.ROTATE and a.unit_id == 'cav'
+            and (a.target_row, a.target_col) == (4, 5)]
+    check(len(rots) == 1, '面向山的 ROTATE 应仍可枚举（转向不移动）')
+    check(apply_action(st, rots[0]) is True, 'cavalry 面向山 ROTATE 应成功')
+    check(cav.direction == 'right' and (cav.row, cav.col) == (4, 4), 'ROTATE 不应移动位置')
+    check((4, 5) not in get_reachable_cells(st, cav), 'ROTATE 后进山仍应被拒')
+
+    # MODE（切换骑射/近战）不移动 → 仍允许；切完进山仍被拒
+    st_mode = flat_state(9, 9)
+    st_mode.grid.set_terrain(4, 5, 'mountain', 1)
+    cav_mode = add(st_mode, 'cav', 'cavalry', 1, 4, 4, direction='right')
+    modes = [a for a in enumerate_actions(st_mode) if a.type == AT.MODE and a.unit_id == 'cav']
+    check(len(modes) == 1, 'cavalry MODE 应可枚举')
+    check(apply_action(st_mode, modes[0]) is True, 'cavalry MODE 应成功')
+    check(cav_mode.cavalry_mode == 'archer' and (cav_mode.row, cav_mode.col) == (4, 4),
+          'MODE 不应移动单位')
+    check((4, 5) not in get_reachable_cells(st_mode, cav_mode), '骑射形态仍不能进入 mountain')
+
+    # knight 不受限（可进山）
+    st_k = flat_state(9, 9)
+    st_k.grid.set_terrain(6, 5, 'mountain', 1)
+    knight = add(st_k, 'kn', 'knight', 1, 6, 4, direction='right')
+    check((6, 5) in get_reachable_cells(st_k, knight), 'knight 应可进入 mountain（不受骑兵规则误伤）')
+    check(move_unit(st_k, knight, 6, 5) is True and (knight.row, knight.col) == (6, 5),
+          'knight move_unit→mountain 应成功')
+
+    # 已在山上的 cavalry 可以离开（只限制“进入”）
+    st_lv = flat_state(9, 9)
+    st_lv.grid.set_terrain(2, 4, 'mountain', 1)
+    cav_lv = add(st_lv, 'cav', 'cavalry', 1, 2, 4, direction='right')
+    check((2, 5) in get_reachable_cells(st_lv, cav_lv), '山上的 cavalry 应可走向平原')
+    check(move_unit(st_lv, cav_lv, 2, 5) is True and (cav_lv.row, cav_lv.col) == (2, 5),
+          'cavalry 从 mountain 离开应成功')
+
+    # ── 桥接模式（真实对局）：mountain 地形还原，规则与纯 Python 一致 ──
+    grid = [[{'terrainType': ('mountain' if (r == 4 and c == 5) else 'plains'),
+              'height': (1 if (r == 4 and c == 5) else 0)} for c in range(9)] for r in range(9)]
+    payload = {
+        'player_id': 1, 'round': 1, 'grid_width': 9, 'grid_height': 9,
+        'grid_data': grid, 'action_points_p1': 8, 'action_points_p2': 8,
+        'units': [
+            {'uid': 'cav', 'type': 'cavalry', 'player': 1, 'row': 4, 'col': 4, 'hp': 10, 'max_hp': 10,
+             'damage': 8, 'speed': 6, 'direction': 'up', 'cavalry_mode': 'melee'},
+            {'uid': 'en', 'type': 'archer', 'player': 2, 'row': 4, 'col': 8, 'hp': 6, 'max_hp': 6,
+             'damage': 6, 'speed': 2, 'attack_range': 12, 'direction': 'left'},
+        ],
+    }
+    bst, _ = build_state_from_bridge(payload, unit_defs=UDEFS)
+    check(bst.bridge_mode is True, '桥接状态应标记 bridge_mode=True')
+    check(bst.grid.get(4, 5).terrain == 'mountain' and bst.grid.get(4, 5).height == 1,
+          '桥接应还原 mountain/height')
+    bcav = bst.players[1].get_unit_by_id('cav')
+    check((4, 5) not in get_reachable_cells(bst, bcav), '桥接模式 cavalry reachable 不应含 mountain')
+    bacts = enumerate_actions(bst)
+    check(not any(a.type == AT.MOVE and a.unit_id == 'cav' and (a.target_row, a.target_col) == (4, 5)
+                  for a in bacts), '桥接模式不应枚举 cavalry→mountain MOVE')
+    check(move_unit(bst, bcav, 4, 5) is False and (bcav.row, bcav.col) == (4, 4)
+          and bst.players[1].action_points == 8, '桥接模式 move_unit 拒绝且零副作用')
+    return True
+
+
 def fog_limited_payload_is_not_limited():
     """辅助：缺省 fog_limited 时为 False（基准对局不会触发迷雾终局保护）。"""
     payload = {

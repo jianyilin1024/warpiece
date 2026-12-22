@@ -13,6 +13,7 @@
  *     - 阵型自动攻击、回合外迎击（进入攻击范围）仍正常造成伤害。
  *  C. bug-20261220-084547-gq7p 一名长矛兵攻击全组播放动画：
  *     - executeFormationAttack / executeOutOfTurnAttack 只对实际命中目标的成员播放动画；
+ *     - 并逐单位锁定：只锁定实际命中成员、不锁同组未命中成员（范围按该成员当前位置相对计算）；
  *     - 伤害、阵型攻击计数（每回合每组 1 次）、阵型对象 attackUsedThisTurn 保持不变。
  *
  * 用法：node tests/bugfix_ballista_spearman_test.js
@@ -403,7 +404,7 @@ check('BUG-2 空格移除后自动攻击仍工作：阵型自动检测命中并�
 console.log('\n── C. 一名长矛兵攻击时全组播放动画（bug-20261220-084547-gq7p）──');
 
 check('BUG-3 阵型攻击单目标：只播放实际命中成员动画，其他成员不播放、状态/计数不变', () => {
-    const { game, mgr, group } = makeSpearmanGame();
+    const { game, mgr, group, byId } = makeSpearmanGame();
     const eHit = place(game, unit('civilian', 2, 3, 0, { health: 100, maxHealth: 100 }));   // 3_3 的格
     const eIdle = place(game, unit('civilian', 2, 9, 9, { health: 100, maxHealth: 100 })); // 任何成员攻击格之外
     const anims = spyAnimations(mgr);
@@ -420,16 +421,22 @@ check('BUG-3 阵型攻击单目标：只播放实际命中成员动画，其他�
     if (mgr.attacksThisTurn.size !== 0) throw new Error('executeFormationAttack 不应改变单成员 attacksThisTurn 记录');
     const formation = game.formationManager.getFormations().find(f => f.kind === 'spearman_wedge');
     if (!formation || formation.attackUsedThisTurn !== true) throw new Error('阵型对象 attackUsedThisTurn 应标记为 true');
+    // 逐单位锁定：只有实际命中的 3_3 锁 left；4_4/5_3 不锁
+    const lockedIds = [byId('spearman_1_3_3'), byId('spearman_1_4_4'), byId('spearman_1_5_3')]
+        .filter(p => p.autoAttackRangeLock).map(p => p.id);
+    if (JSON.stringify(lockedIds) !== JSON.stringify(['spearman_1_3_3'])) {
+        throw new Error('应只锁定实际命中的 3_3，实际锁定 ' + JSON.stringify(lockedIds));
+    }
 
     // 同一阵型同一回合第二次：仍应被拒且不产生任何动画
     if (mgr.executeFormationAttack(group)) throw new Error('同一阵型同回合被允许第二次攻击');
     if (anims.length !== 1) throw new Error('第二次被拒不应播放动画，实际动画 ' + JSON.stringify(anims.map(a => a.id)));
     if (eHit.health !== 94 || eIdle.health !== 100) throw new Error('第二次被拒不应再次造成伤害');
-    return '仅 3_3 播放动画；eHit 100→94、eIdle 不变；组计数=1、attackUsedThisTurn=true；第二次被拒不播放';
+    return '仅 3_3 播放动画并锁定 left；4_4/5_3 未锁；eHit 100→94、eIdle 不变；组计数=1、attackUsedThisTurn=true；第二次被拒不播放';
 });
 
 check('BUG-3 阵型攻击多目标：两名成员各自命中时只播放这两名，未贡献的第三名不播放', () => {
-    const { game, mgr, group } = makeSpearmanGame();
+    const { game, mgr, group, pieces } = makeSpearmanGame();
     const eTop = place(game, unit('civilian', 2, 3, 0, { health: 100, maxHealth: 100 })); // 3_3
     const eCenter = place(game, unit('civilian', 2, 4, 0, { health: 100, maxHealth: 100 })); // 4_4
     // 5_3 的 (5,0) 保持为空 → 不应有动画、不应被要求出招
@@ -444,11 +451,15 @@ check('BUG-3 阵型攻击多目标：两名成员各自命中时只播放这两�
     if (ids.includes('spearman_1_5_3')) throw new Error('未命中任何目标的 5_3 不应播放动画');
     if (eTop.health !== 94 || eCenter.health !== 94) throw new Error(`两个目标应各 -6 HP，实际 ${eTop.health}/${eCenter.health}`);
     if ((mgr.groupAttacksThisTurn.get(group.id) || 0) !== 1) throw new Error('阵型组攻击计数应为 1');
+    const lockedIds = pieces.filter(p => p.autoAttackRangeLock).map(p => p.id).sort();
+    if (JSON.stringify(lockedIds) !== JSON.stringify(['spearman_1_3_3', 'spearman_1_4_4'])) {
+        throw new Error('应只锁定命中的 3_3/4_4，实际 ' + JSON.stringify(lockedIds));
+    }
     return `命中两个目标时仅 ${ids.join('/')} 播放；5_3 不播放；两目标 100→94；组计数=1`;
 });
 
 check('BUG-3 盾兵挡路分支：只播放射线实际覆盖盾兵的成员动画', () => {
-    const { game, mgr, group } = makeSpearmanGame();
+    const { game, mgr, group, pieces } = makeSpearmanGame();
     const shield = place(game, unit('shield_bearer', 2, 3, 0, {
         shieldMode: 'erected',
         health: 100,
@@ -465,13 +476,17 @@ check('BUG-3 盾兵挡路分支：只播放射线实际覆盖盾兵的成员动�
     if (ids.includes('spearman_1_5_3') || ids.includes('spearman_1_4_4')) throw new Error('未覆盖盾兵的成员不应播放动画');
     if ((mgr.groupAttacksThisTurn.get(group.id) || 0) !== 1) throw new Error('盾兵分支也应只记 1 次组攻击');
     if (shield.shieldMode !== 'erected') throw new Error('盾兵状态不应被动画修复改变');
-    return '仅射线覆盖盾兵的 3_3 播放动画；5_3/4_4 不播放；组计数=1';
+    const lockedIds = pieces.filter(p => p.autoAttackRangeLock).map(p => p.id);
+    if (JSON.stringify(lockedIds) !== JSON.stringify(['spearman_1_3_3'])) {
+        throw new Error('盾兵分支应只锁定射线覆盖盾兵的 3_3，实际 ' + JSON.stringify(lockedIds));
+    }
+    return '仅射线覆盖盾兵的 3_3 播放动画并锁定；5_3/4_4 不播放不锁；组计数=1';
 });
 
 check('BUG-3 回合外迎击（快照场景）：敌人进入某成员攻击格时只播放该成员动画并正常结算伤害', () => {
     // 场景 1：(3,0) 只进入 3_3 的攻击格
     {
-        const { mgr } = makeSpearmanGame();
+        const { mgr, pieces } = makeSpearmanGame();
         const mover = place(mgr.game, unit('civilian', 2, 3, 0, { health: 100, maxHealth: 100 }));
         const anims = spyAnimations(mgr);
         mgr.checkAndExecuteOutOfTurnAttacks(mover);
@@ -480,10 +495,14 @@ check('BUG-3 回合外迎击（快照场景）：敌人进入某成员攻击格�
             throw new Error('进入 3_3 攻击格应只播放 3_3，实际 ' + JSON.stringify(ids));
         }
         if (mover.health !== 94) throw new Error('迎击伤害应 -6 HP，实际 ' + mover.health);
+        const lockedIds = pieces.filter(p => p.autoAttackRangeLock).map(p => p.id);
+        if (JSON.stringify(lockedIds) !== JSON.stringify(['spearman_1_3_3'])) {
+            throw new Error('进入 3_3 攻击格应只锁定 3_3，实际 ' + JSON.stringify(lockedIds));
+        }
     }
     // 场景 2：(4,1) 只进入 4_4 的攻击格 → 不能总是播放第一个成员
     {
-        const { mgr } = makeSpearmanGame();
+        const { mgr, pieces } = makeSpearmanGame();
         const mover = place(mgr.game, unit('civilian', 2, 4, 1, { health: 100, maxHealth: 100 }));
         const anims = spyAnimations(mgr);
         mgr.checkAndExecuteOutOfTurnAttacks(mover);
@@ -492,17 +511,22 @@ check('BUG-3 回合外迎击（快照场景）：敌人进入某成员攻击格�
             throw new Error('进入 4_4 攻击格应只播放 4_4，实际 ' + JSON.stringify(ids));
         }
         if (mover.health !== 94) throw new Error('迎击伤害应 -6 HP，实际 ' + mover.health);
+        const lockedIds = pieces.filter(p => p.autoAttackRangeLock).map(p => p.id);
+        if (JSON.stringify(lockedIds) !== JSON.stringify(['spearman_1_4_4'])) {
+            throw new Error('进入 4_4 攻击格应只锁定 4_4，实际 ' + JSON.stringify(lockedIds));
+        }
     }
     // 场景 3：不在任何成员攻击格 → 不播放动画、不造成伤害
     {
-        const { mgr } = makeSpearmanGame();
+        const { mgr, pieces } = makeSpearmanGame();
         const mover = place(mgr.game, unit('civilian', 2, 9, 9, { health: 100, maxHealth: 100 }));
         const anims = spyAnimations(mgr);
         mgr.checkAndExecuteOutOfTurnAttacks(mover);
         if (anims.length !== 0) throw new Error('范围外移动不应播放动画，实际 ' + JSON.stringify(anims.map(a => a.id)));
         if (mover.health !== 100) throw new Error('范围外移动不应受伤，实际 ' + mover.health);
+        if (pieces.some(p => p.autoAttackRangeLock)) throw new Error('范围外移动不应锁定任何长矛兵');
     }
-    return '(3,0) 仅 3_3 播放；(4,1) 仅 4_4 播放；均在迎击后 -6 HP；范围外 0 动画/0 伤害';
+    return '(3,0) 仅 3_3 播放/锁定；(4,1) 仅 4_4 播放/锁定；均在迎击后 -6 HP；范围外 0 动画/0 伤害/0 锁定';
 });
 
 const failed = runner.summary();

@@ -499,7 +499,40 @@ class WarPieceGame {
         // 此方法不再使用，棋子初始化已移至initializeGame方法中
     }
     
+    /**
+     * 轻骑兵不能进入/放置在山脉格（terrainType === 'mountain'）。
+     *
+     * 与 MovementManager.isCavalryMountainBlocked 共用同一判定（布阵放置、在线 prepPlace、AI 布阵、
+     * 招募/训练等所有经过 placePiece 的入口）。只限制 cavalry，不限制 knight / knight_apprentice。
+     * 读档恢复不走 placePiece，因此旧存档里的位置不会被改动（无需迁移）。
+     *
+     * @param {string} type - 待放置单位类型
+     * @param {number} row - 目标行
+     * @param {number} col - 目标列
+     * @returns {boolean} true 表示该轻骑兵不能放在该格
+     */
+    _isCavalryMountainBlockedAt(type, row, col) {
+        if (type !== 'cavalry') return false;
+        let cell = null;
+        if (this.gridManager && typeof this.gridManager.getCellData === 'function') {
+            cell = this.gridManager.getCellData(row, col);
+        } else if (this.cellData && this.cellData[row]) {
+            cell = this.cellData[row][col] || null;
+        }
+        const mm = this.movementManager;
+        if (mm && typeof mm.isCavalryMountainBlocked === 'function') {
+            return mm.isCavalryMountainBlocked({ type }, cell);
+        }
+        return !!(cell && cell.terrainType === 'mountain');
+    }
+    
     placePiece(row, col, player, type = 'civilian', direction = null) {
+        // 轻骑兵不能进入/放置在山脉格：任何经 placePiece 的入口（本地布阵 / 在线 prepPlace / AI 布阵）统一在此拒绝；
+        // 返回 null 后由调用方回滚金币、不落子（见 building_manager.placeDeploymentUnit / match._doPrepPlace）。
+        if (this._isCavalryMountainBlockedAt(type, row, col)) {
+            return null;
+        }
+        
         // 半区规则：准备阶段玩家1在左（col < midCol）、玩家2在右（col >= midCol）
         // 这适用于人机所有放置路径，AI 和人共用同一道检查
         if (this.isPreparationPhase) {

@@ -59,6 +59,19 @@ def dir_from_delta(dr: int, dc: int) -> str:
 
 # ─── 移动 ───
 
+def _cavalry_blocked_by_terrain(unit: Unit, cell) -> bool:
+    """轻骑兵（cavalry）不能进入山脉格（terrain == 'mountain'）。
+
+    与 JS `MovementManager.isCavalryMountainBlocked` 同一规则：
+      - 只限制“进入”：已在山脉格（旧存档/桥接状态）的轻骑兵仍可离开；原地转向不移动，不受限；
+      - 只针对 type_id == 'cavalry'：骑士 knight / 骑士学徒 knight_apprentice 不受此限；
+      - 只看地形类型（低山/中山/高山都归一为 mountain），高度差另由 |Δh| ≤ 1 判定。
+    真实对局（bridge_mode=True）与纯 Python 基准都适用，避免 AI 枚举/执行 JS 或权威端会拒绝的 MOVE。
+    """
+    return bool(unit is not None and getattr(unit, 'type_id', None) == 'cavalry'
+                and cell is not None and getattr(cell, 'terrain', None) == 'mountain')
+
+
 def get_reachable_cells(state: GameState, unit: Unit) -> List[Tuple[int, int]]:
     """逐格移动：返回相邻 8 格（含斜向）中可到达的格子。
     已移动过的步数（moves_this_turn）计入 speed 限制。"""
@@ -117,9 +130,12 @@ def get_reachable_cells(state: GameState, unit: Unit) -> List[Tuple[int, int]]:
             continue
         if not state.grid.is_passable(nr, nc):
             continue
+        to_cell = state.grid.get(nr, nc)
+        # 轻骑兵不能进入山脉格（与 JS 单步/批量/权威端一致）
+        if _cavalry_blocked_by_terrain(unit, to_cell):
+            continue
         # 高度差规则：只能进入比自身（所在格）高或低 1 个高度的格子
         from_cell = state.grid.get(unit.row, unit.col)
-        to_cell = state.grid.get(nr, nc)
         if from_cell and to_cell and abs(to_cell.height - from_cell.height) > 1:
             continue
         occ = state.get_unit_at(nr, nc)
@@ -167,9 +183,12 @@ def move_unit(state: GameState, unit: Unit, tr: int, tc: int) -> bool:
             if not state.is_in_bounds(mr, mc) or not state.grid.is_passable(mr, mc):
                 all_can_move = False
                 break
+            mate_to = state.grid.get(mr, mc)
+            if _cavalry_blocked_by_terrain(mate, mate_to):
+                all_can_move = False
+                break
             # 高度差规则同样约束阵型伙伴（相对各自所在格）
             mate_from = state.grid.get(mate.row, mate.col)
-            mate_to = state.grid.get(mr, mc)
             if mate_from and mate_to and abs(mate_to.height - mate_from.height) > 1:
                 all_can_move = False
                 break
@@ -228,10 +247,13 @@ def can_move_to(state: GameState, unit: Unit, tr: int, tc: int,
         return False
     if not state.grid.is_passable(tr, tc):
         return False
+    to_cell = state.grid.get(tr, tc)
+    # 轻骑兵不能进入山脉格（与 JS 单步/批量/权威端一致；只限进入，不限制离开/转向）
+    if _cavalry_blocked_by_terrain(unit, to_cell):
+        return False
     # 高度差规则（与客户端一致）：单位只能进入"比自身（所在格）高或低 1 个高度（含相等）"的格子，
     # 用原始绝对高度比较，上下双向一致；深水 -2 与平原 0 差 2 → 自然不可直达
     from_cell = state.grid.get(unit.row, unit.col)
-    to_cell = state.grid.get(tr, tc)
     if from_cell and to_cell and abs(to_cell.height - from_cell.height) > 1:
         return False
     # 单位不能重叠（阵型伙伴原位除外）

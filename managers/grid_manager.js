@@ -2563,18 +2563,21 @@ class GridManager {
 
         if (type === 'elephant_warrior') {
             const dir = direction || (this.game.playerManager && this.game.playerManager.currentPlayerId === 1 ? 'right' : 'left');
-            switch (dir) {
-                case 'right':
-                    return [{ row, col }, { row, col: col + 1 }];
-                case 'up':
-                    return [{ row, col }, { row: row - 1, col }];
-                case 'left':
-                    return [{ row, col }, { row, col: col - 1 }];
-                case 'down':
-                    return [{ row, col }, { row: row + 1, col }];
-                default:
-                    return [{ row, col }, { row, col: col + 1 }];
-            }
+            // 与 ElephantWarriorManager.calculateOccupiedCells 完全一致：支持 8 向。
+            // 此前只写了 right/up/left/down，斜向（down-left 等）落到 default 被当成 right，
+            // 导致放置/读地图/权威 prepPlace 带斜向朝向时：占的是锚点右侧格，真正的朝向格空着，
+            // 别的单位就能站到象兵头部格上（占位不一致）。
+            const delta = {
+                'right': { row: 0, col: 1 },
+                'left': { row: 0, col: -1 },
+                'up': { row: -1, col: 0 },
+                'down': { row: 1, col: 0 },
+                'up-left': { row: -1, col: -1 },
+                'up-right': { row: -1, col: 1 },
+                'down-left': { row: 1, col: -1 },
+                'down-right': { row: 1, col: 1 }
+            }[dir] || { row: 0, col: 1 };
+            return [{ row, col }, { row: row + delta.row, col: col + delta.col }];
         }
 
         return [{ row, col }];

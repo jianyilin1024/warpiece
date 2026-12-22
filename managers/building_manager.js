@@ -646,6 +646,13 @@ class BuildingManager {
             if (Number(playerId) !== Number(this.game.onlinePlayerId) || Number(playerId) !== Number(allowed)) return null;
         }
 
+        // 轻骑兵不能放在山脉格（与 game.placePiece / 在线权威 _doPrepPlace 同一判定）。
+        // 在扣金币之前拒绝，避免“先扣再退”的瞬时状态；placePiece 内仍有同一道兜底（失败会退回金币）。
+        if (typeof this.game._isCavalryMountainBlockedAt === 'function' &&
+            this.game._isCavalryMountainBlockedAt(unitId, row, col)) {
+            return null;
+        }
+
         const gold = this.game.playerManager.getGold(playerId);
         if (gold < def.basePrice) return null;
         if (!this.game.playerManager.consumeGold(playerId, def.basePrice)) return null;

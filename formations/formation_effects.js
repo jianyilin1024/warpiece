@@ -234,14 +234,52 @@ class FormationEffectsManager {
         return this.executeTeleport(this.game.selectedPieces);
     }
     
+    /**
+     * 轻骑兵不能进入山脉格：传送落点预检（与 MovementManager.isCavalryMountainBlocked 同一判定）。
+     * @param {number} row - 落点行
+     * @param {number} col - 落点列
+     * @returns {boolean} true 表示该格是山脉，轻骑兵不能落入
+     */
+    _isCavalryMountainBlockedAt(row, col) {
+        let cell = null;
+        if (this.game && this.game.gridManager && typeof this.game.gridManager.getCellData === 'function') {
+            cell = this.game.gridManager.getCellData(row, col);
+        } else if (this.game && this.game.cellData && this.game.cellData[row]) {
+            cell = this.game.cellData[row][col] || null;
+        }
+        const mm = this.game && this.game.movementManager;
+        if (mm && typeof mm.isCavalryMountainBlocked === 'function') {
+            return mm.isCavalryMountainBlocked({ type: 'cavalry' }, cell);
+        }
+        return !!(cell && cell.terrainType === 'mountain');
+    }
+    
     // 执行传送
     executeTeleport(targetHexagram) {
         const currentPlayer = this.game.playerManager.currentPlayerId;
         
-        this.game.playerManager.consumeActionPoints(currentPlayer, 3);
-        
         const sourceCenter = this.getHexagramCenter(this.sourceHexagram);
         const targetCenter = this.getHexagramCenter(targetHexagram);
+        
+        // 轻骑兵不能进入山脉格：整次传送先预检所有落点；任一轻骑兵会落到 mountain → 整次拒绝
+        // （不扣 AP、不移动任何单位、不改 grid/DOM，避免传送到一半才发现非法落点）。
+        const blockedByMountain = this.sourceUnits.some(unit => {
+            if (!unit || unit.type !== 'cavalry') return false;
+            const relRow = unit.row - sourceCenter.minRow - 1;
+            const relCol = unit.col - sourceCenter.minCol - 1;
+            const newRow = targetCenter.minRow + 1 + relRow;
+            const newCol = targetCenter.minCol + 1 + relCol;
+            return this._isCavalryMountainBlockedAt(newRow, newCol);
+        });
+        if (blockedByMountain) {
+            if (this.game.displayManager && typeof this.game.displayManager.showMessage === 'function') {
+                this.game.displayManager.showMessage('轻骑兵无法进入山脉格，无法传送到该位置');
+            }
+            this.cancelTeleportMode();
+            return false;
+        }
+        
+        this.game.playerManager.consumeActionPoints(currentPlayer, 3);
         
         for (const unit of this.sourceUnits) {
             const oldRow = unit.row;

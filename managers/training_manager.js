@@ -454,6 +454,37 @@ class TrainingManager {
     }
     
     /**
+     * 训练/升级是“原地变形”，不移动单位：若目标类型是轻骑兵，而单位当前站在山脉格上，
+     * 变形后会变成“轻骑兵在山脉格”，违反“轻骑兵无法进入山脉格”。
+     * 与 MovementManager.isCavalryMountainBlocked 同一判定；必须在扣金币/训练点之前调用，
+     * 被拒时保持原兵种、金币、训练点完全不变。
+     *
+     * @param {Object|Array} pieces - 待训练单位（单个或数组）
+     * @param {string} targetType - 训练后的兵种类型
+     * @returns {boolean} true 表示应拒绝（存在会落到山脉格的轻骑兵目标）
+     */
+    _hasCavalryMountainBlockedPiece(pieces, targetType) {
+        if (targetType !== 'cavalry') return false;
+        const list = Array.isArray(pieces) ? pieces : [pieces];
+        const blockedAt = (piece) => {
+            if (!piece) return false;
+            if (typeof this.game._isCavalryMountainBlockedAt === 'function') {
+                return this.game._isCavalryMountainBlockedAt('cavalry', piece.row, piece.col);
+            }
+            const gm = this.game.gridManager;
+            const cell = gm && typeof gm.getCellData === 'function'
+                ? gm.getCellData(piece.row, piece.col)
+                : ((this.game.cellData && this.game.cellData[piece.row] && this.game.cellData[piece.row][piece.col]) || null);
+            const mm = this.game.movementManager;
+            if (mm && typeof mm.isCavalryMountainBlocked === 'function') {
+                return mm.isCavalryMountainBlocked({ type: 'cavalry' }, cell);
+            }
+            return !!(cell && cell.terrainType === 'mountain');
+        };
+        return list.some(blockedAt);
+    }
+
+    /**
      * 完成训练/升级
      * 消耗资源，转换单位类型，更新显示
      * @param {Object} piece - 单位对象
@@ -467,6 +498,12 @@ class TrainingManager {
         const player = this.game.playerManager.players[currentPlayer];
         if (player && player.restAndRecoverTurns > 0) {
             alert('休养生息期间无法升级单位！');
+            return;
+        }
+        
+        // 轻骑兵不能进入山脉格：训练为轻骑兵是原地变形，目标格为山脉时在扣费前整次拒绝
+        if (this._hasCavalryMountainBlockedPiece(piece, trainingType)) {
+            alert('轻骑兵无法进入山脉格：不能在山脉格上把单位训练为轻骑兵！');
             return;
         }
         
@@ -832,6 +869,12 @@ class TrainingManager {
             return;
         }
         
+        // 轻骑兵不能进入山脉格：所选单位中任一目标格为山脉 → 整批拒绝（不扣费、不变形）
+        if (this._hasCavalryMountainBlockedPiece(this.game.selectedPieces, targetType)) {
+            alert('轻骑兵无法进入山脉格：所选单位中有单位位于山脉格，无法训练为轻骑兵！');
+            return;
+        }
+        
         const totalCost = costPerUnit * this.game.selectedPieces.length;
         
         if (costType === 'trainingPoints') {
@@ -884,6 +927,12 @@ class TrainingManager {
     }
     
     executeBatchTrainingWithType(targetType, costPerUnit, costType = 'gold', extraCost = null) {
+        // 轻骑兵不能进入山脉格：所选单位中任一目标格为山脉 → 整批拒绝（在扣金币/训练点之前）
+        if (this._hasCavalryMountainBlockedPiece(this.game.selectedPieces, targetType)) {
+            alert('轻骑兵无法进入山脉格：所选单位中有单位位于山脉格，无法训练为轻骑兵！');
+            return;
+        }
+        
         const totalCost = costPerUnit * this.game.selectedPieces.length;
         
         if (costType === 'trainingPoints') {
@@ -1063,8 +1112,15 @@ class TrainingManager {
             alert('象兵升级需要1个骑士和1个轻骑兵！');
             return;
         }
+
+        const knightUpgrade = this.game.selectedPieces.find(p => p.type === 'knight');
+        const cavalryUpgrade = this.game.selectedPieces.find(p => p.type === 'cavalry');
         
         const currentPlayer = this.game.playerManager.currentPlayerId;
+        if (knightUpgrade.player !== currentPlayer || cavalryUpgrade.player !== currentPlayer) {
+            alert('只能升级我方单位！');
+            return;
+        }
         const player = this.game.playerManager.players[currentPlayer];
         if (player && player.restAndRecoverTurns > 0) {
             alert('休养生息期间无法升级单位！');
@@ -1072,15 +1128,15 @@ class TrainingManager {
         }
         
         const cost = 48;
-        if (!this.game.playerManager.consumeGold(currentPlayer, cost)) {
+        if (this.game.playerManager.getGold(currentPlayer) < cost) {
             alert(`金币不足！需要 ${cost} 金币`);
             return;
         }
         
         const positions = this.game.selectedPieces.map(p => ({ row: p.row, col: p.col }));
         
-        const knight = this.game.selectedPieces.find(p => p.type === 'knight');
-        const cavalry = this.game.selectedPieces.find(p => p.type === 'cavalry');
+        const knight = knightUpgrade;
+        const cavalry = cavalryUpgrade;
         
         const targetRow = knight.row;
         const targetCol = knight.col;
@@ -1091,12 +1147,31 @@ class TrainingManager {
         for (const cell of occupiedCells) {
             if (cell.row < 0 || cell.row >= this.game.gridSizeY || cell.col < 0 || cell.col >= this.game.gridSizeX) {
                 alert('象兵位置超出地图边界！');
-                this.game.playerManager.addGold(this.game.playerManager.currentPlayerId, cost);
                 return;
             }
         }
+        // 两格互斥：材料自身会先移除；其它存活单位占用锚点/朝向任一格 → 整次拒绝
+        // （不覆盖/不推挤；此前在扣金币之前校验，被拒时金币不变）
+        const materialSet = new Set(this.game.selectedPieces);
+        for (const cell of occupiedCells) {
+            const occ = this.game.grid[cell.row] && this.game.grid[cell.row][cell.col];
+            if (occ && !occ.isDead && !materialSet.has(occ)) {
+                alert('象兵的第二格被其他单位占用，无法合成！');
+                return;
+            }
+        }
+        if (!this.game.playerManager.consumeGold(currentPlayer, cost)) {
+            alert(`金币不足！需要 ${cost} 金币`);
+            return;
+        }
         
         for (const piece of this.game.selectedPieces) {
+            // 材料也要从玩家 units 列表移除，否则会留下幽灵单位
+            const ownerUnits = this.game.playerManager.players[piece.player] && this.game.playerManager.players[piece.player].units;
+            if (Array.isArray(ownerUnits)) {
+                const ui = ownerUnits.indexOf(piece);
+                if (ui > -1) ownerUnits.splice(ui, 1);
+            }
             this.game.removePieceFromLayer(piece.row, piece.col);
             this.game.grid[piece.row][piece.col] = null;
             if (this.game.unitRegistry) {
@@ -1125,12 +1200,16 @@ class TrainingManager {
         elephantWarrior.speed = 4;
         elephantWarrior.armor = { value: 7, durability: 10 };
         elephantWarrior.armorType = 'heavy';
-        elephantWarrior.direction = direction;
         elephantWarrior.elephantHasAttackedThisTurn = false;
         elephantWarrior.elephantHasRangedAttackedThisTurn = false;
-        elephantWarrior.occupiedCells = occupiedCells;
         
+        // ★ 注意顺序：setUnitProperties 对多格单位会把 occupiedCells 清空、direction 重置为 'right'
+        //   （构造期“占位由各自经理计算”的占位符）。必须先 setUnitProperties，再写回两格占位与朝向，
+        //   否则合成出的象兵 occupiedCells=[] / direction=right：移动时 clearGridCells/setGridCells
+        //   无法清旧格、也无法占住头部格（旧代码就是这个顺序 bug）。
         Unit.setUnitProperties(elephantWarrior, 'elephant_warrior');
+        elephantWarrior.direction = direction;
+        elephantWarrior.occupiedCells = occupiedCells;
         
         for (const cell of occupiedCells) {
             this.game.grid[cell.row][cell.col] = elephantWarrior;

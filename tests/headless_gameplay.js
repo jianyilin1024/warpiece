@@ -516,8 +516,8 @@ check('回合切换：反击标记复位、攻击记录清空、阵型限次解�
     return `hasAttacked=false，攻击记录清空，阵型次回合可再攻击`;
 });
 
-console.log('\n── C. 反击 ──');
-check('反击：移动进敌方射程被反击一次，回合重置后可再次反击', () => {
+console.log('\n── C. 回合外攻击：仅剑兵/长矛合法迎击，主动单位不再被动反击 ──');
+check('通用贴邻反击已停用：弓手不因敌人移动进射线而被动射击（8bxg 根因）', () => {
     const game = makeGame();
     const mgr = new (g('MovementManager'))(game);
     game.archerManager = new (g('ArcherManager'))(game);
@@ -529,22 +529,44 @@ check('反击：移动进敌方射程被反击一次，回合重置后可再次�
     const moved = place(game, unit('civilian', 1, 2, 3, { moveSpeed: 3 }));
     const hpBefore = moved.health;
 
-    mgr._executeAdjacentCounterattacks(moved);
-    const hpAfterFirst = moved.health;
-    if (hpAfterFirst >= hpBefore) throw new Error('反击没有造成伤害');
-    if (!enemy.hasAttacked) throw new Error('反击后未标记 hasAttacked');
+    const ret = mgr._executeAdjacentCounterattacks(moved);
+    if (moved.health !== hpBefore) throw new Error(`弓手仍被移动触发被动射击：${hpBefore}→${moved.health}`);
+    if (enemy.hasAttacked) throw new Error('弓手被标记 hasAttacked（不应触发通用反击）');
+    if (ret !== false) throw new Error('通用反击应恒返回 false（未触发）');
 
-    // 同一回合：不再反击
-    mgr._executeAdjacentCounterattacks(moved);
-    if (moved.health !== hpAfterFirst) throw new Error('同一回合内被重复反击');
-
-    // 回合重置后：可以再次反击
+    // 连续调用/回合重置后仍是 no-op（旧回合外标记不再由该入口维护）
     const TurnManager = g('TurnManager');
     new TurnManager(game).resetAllManagersTurnUsage(2, 1);
     mgr._executeAdjacentCounterattacks(moved);
-    if (moved.health >= hpAfterFirst) throw new Error('回合重置后无法再次反击');
+    if (moved.health !== hpBefore || enemy.hasAttacked) throw new Error('回合重置后通用反击不应恢复');
+    return `移动进弓手射线：HP ${hpBefore} 不变、hasAttacked=false；_executeAdjacentCounterattacks 恒 false`;
+});
 
-    return `首次 ${hpBefore - hpAfterFirst} 伤，同回合不重复，次回合再反击（${hpAfterFirst}→${moved.health}）`;
+check('合法回合外迎击保留：剑兵传统阵（2 人斜向）在敌人移动进阵型攻击格时反击；单剑兵不攻击', () => {
+    const game = makeGame();
+    const FormationManager = g('FormationManager');
+    const SwordWarriorManager = g('SwordWarriorManager');
+    game.formationManager = new FormationManager(game);
+    const mgr = new SwordWarriorManager(game);
+    mgr.playAttackAnimation = () => {};
+
+    // 单剑兵 P2：(5,5)；P1 平民移动到相邻 (5,6) → 单剑兵不能攻击
+    const lone = place(game, unit('sword_warrior', 2, 5, 5));
+    const nearLone = place(game, unit('civilian', 1, 5, 6, { health: 20 }));
+    game.formationManager.refreshRegistry();
+    mgr.checkAndExecuteOutOfTurnAttacks(nearLone);
+    if (nearLone.health !== 20) throw new Error('单剑兵不应迎击（HP ' + nearLone.health + '）');
+
+    // 补上对角同伴 (6,6) 成合法 2×2 传统阵；P1 平民 (5,6) 位于该阵攻击格
+    const mate = place(game, unit('sword_warrior', 2, 6, 6));
+    game.formationManager.refreshRegistry();
+    if (mgr.findSwordWarriorFormationGroups(2).length !== 1) throw new Error('合法对角双剑兵应识别为 1 个传统阵');
+    const enemy = place(game, unit('civilian', 1, 5, 6, { health: 20 }));
+    game.unitRegistry.add(enemy);
+    mgr.checkAndExecuteOutOfTurnAttacks(enemy);
+    if (enemy.health >= 20) throw new Error('合法剑兵传统阵迎击未命中（HP ' + enemy.health + '）');
+    if (lone.health < 8 || mate.health < 8) throw new Error('迎击不应误伤剑兵自身');
+    return `单剑兵不触发（HP20）；成对后迎击命中，P1 平民 HP 20→${enemy.health}`;
 });
 
 console.log('\n── D. 移动与行动点 ──');
