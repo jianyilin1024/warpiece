@@ -2,6 +2,10 @@ class OnlineSyncManager {
     constructor(game) {
         this.game = game;
         this._receiving = false;
+        // 一次多目标攻击会按每个命中目标各广播一条 attack；权威端一次 attack intent
+        // 会重放整套兵种攻击（如破甲锥长蛇同时打两端、法师3×3、床弩贯穿），
+        // 同一攻击者在同一调用栈里只应发送一条 intent，否则第二条会因 usedThisTurn 被拒并触发回滚抖动。
+        this._attackIntentsThisTick = new Set();
     }
 
     /**
@@ -16,6 +20,17 @@ class OnlineSyncManager {
         if (op === 'move_piece' && this._suppressMoveIntents) return;
         const ob = this.game.onlineBattle;
         if (!ob || !ob.connected) return;
+
+        if (op === 'attack' && data) {
+            const attackerKey = data.attackerId != null
+                ? String(data.attackerId)
+                : `${data.attackerRow},${data.attackerCol}`;
+            if (this._attackIntentsThisTick.has(attackerKey)) return;
+            this._attackIntentsThisTick.add(attackerKey);
+            const clear = () => this._attackIntentsThisTick.delete(attackerKey);
+            if (typeof queueMicrotask === 'function') queueMicrotask(clear);
+            else Promise.resolve().then(clear);
+        }
 
         const intent = this._toIntent(op, data);
         if (intent) ob.sendIntent(intent);

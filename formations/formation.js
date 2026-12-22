@@ -54,7 +54,9 @@ class FormationManager {
             if (this.unityFormationTypes.has(formationType)) {
                 if (formationType === 'snake_formation') {
                     const positionCount = (formationId.match(/-/g) || []).length;
-                    if (positionCount >= 3 && positionCount <= 5) {
+                    // 主游戏破甲锥长蛇 >=2 且不限长度；旧通用长蛇 3~5 的 id 仍按原方式解析。
+                    // 现代回合开始快照走 cand:<id>#<人数> 分支，不依赖这里的旧 id 回退。
+                    if (positionCount >= 2) {
                         maxUnitCount = Math.max(maxUnitCount, positionCount);
                     }
                 } else {
@@ -754,7 +756,10 @@ class FormationManager {
         }
     }
     
-    // 检查一字长蛇阵（3-5个单位在同一行或列且相邻）
+    // 检查一字长蛇阵：
+    //  - 旧规则（checkHorizontalSnake/checkVerticalSnake）：同玩家连续 3~5 个单位（同行/列相邻、同高度、非水）
+    //  - 破甲锥特殊规则（checkArmorSnakeFormations）：只沿同玩家破甲锥手连续段走，遇非破甲锥/其他玩家立即断；
+    //    段长 >=2 即成一字长蛇，不限长度；与旧通用长蛇独立并存（如 [弓,破甲锥,破甲锥]：通用 3 人 + 破甲锥 2 人）
     checkSnakeFormations(player, isForActionPoints = false) {
         const markedPositions = new Set();
         
@@ -793,17 +798,43 @@ class FormationManager {
                 }
             }
         }
+
+        // 破甲锥手特殊一字长蛇（破甲锥连续段 >=2、无上限）。独立于通用长蛇的 markedPositions：
+        // 通用长蛇的横/纵交叉仍保持旧行为，但破甲锥横纵交叉时两条都应成阵；
+        // 混合线中破甲锥子段也可独立成阵（通用长蛇照旧按整段同玩家 3~5 人标记）。
+        this.checkArmorSnakeFormations(player, isForActionPoints);
+    }
+
+    /** 破甲锥长蛇段成员：同玩家、存活、armor_destroyer；非破甲锥（含其他玩家/多格）立即断开 */
+    _isArmorSnakeUnit(piece, player) {
+        return !!piece && !piece.isDead && piece.player === player && piece.type === 'armor_destroyer';
+    }
+
+    /** 旧通用长蛇判定：同玩家连续 3~5 人（同高度、非水）；破甲锥特殊段由 checkArmorSnakeFormations 单独判定 */
+    _classifySnakeLine(pieces) {
+        if (!pieces || pieces.length < 3 || pieces.length > 5) return null;
+        if (!this.checkSameHeight(pieces)) return null;
+        if (!this.checkNotInWater(pieces)) return null;
+        return pieces;
     }
     
     checkHorizontalSnake(row, startCol, player, markedPositions) {
+        const marked = markedPositions || new Set();
+        // 从连续段中间调用时回退到该段最左端（不跨过已标记格，保持旧通用长蛇的分段行为）
+        let firstCol = startCol;
+        while (firstCol > 0 && !marked.has(`${row},${firstCol - 1}`)) {
+            const prev = this.game.grid[row] && this.game.grid[row][firstCol - 1];
+            if (prev && !prev.isDead && prev.player === player) firstCol--;
+            else break;
+        }
         const pieces = [];
-        let col = startCol;
+        let col = firstCol;
         
         while (col < this.game.gridSizeX) {
             const posKey = `${row},${col}`;
-            if (markedPositions.has(posKey)) break;
+            if (marked.has(posKey)) break;
             
-            const piece = this.game.grid[row][col];
+            const piece = this.game.grid[row] && this.game.grid[row][col];
             if (piece && !piece.isDead && piece.player === player) {
                 pieces.push(piece);
                 col++;
@@ -812,28 +843,26 @@ class FormationManager {
             }
         }
         
-        if (pieces.length >= 3 && pieces.length <= 5) {
-            if (!this.checkSameHeight(pieces)) {
-                return null;
-            }
-            if (!this.checkNotInWater(pieces)) {
-                return null;
-            }
-            return pieces;
-        }
-        
-        return null;
+        return this._classifySnakeLine(pieces);
     }
     
     checkVerticalSnake(startRow, col, player, markedPositions) {
+        const marked = markedPositions || new Set();
+        // 从连续段中间调用时回退到该段最上端（不跨过已标记格）
+        let firstRow = startRow;
+        while (firstRow > 0 && !marked.has(`${firstRow - 1},${col}`)) {
+            const prev = this.game.grid[firstRow - 1] && this.game.grid[firstRow - 1][col];
+            if (prev && !prev.isDead && prev.player === player) firstRow--;
+            else break;
+        }
         const pieces = [];
-        let row = startRow;
+        let row = firstRow;
         
         while (row < this.game.gridSizeY) {
             const posKey = `${row},${col}`;
-            if (markedPositions.has(posKey)) break;
+            if (marked.has(posKey)) break;
             
-            const piece = this.game.grid[row][col];
+            const piece = this.game.grid[row] && this.game.grid[row][col];
             if (piece && !piece.isDead && piece.player === player){
                 pieces.push(piece);
                 row++;
@@ -842,17 +871,60 @@ class FormationManager {
             }
         }
         
-        if (pieces.length >= 3 && pieces.length <= 5) {
-            if (!this.checkSameHeight(pieces)) {
-                return null;
+        return this._classifySnakeLine(pieces);
+    }
+
+    /**
+     * 破甲锥特殊长蛇：只沿同一玩家 armor_destroyer 的连续段走，遇非破甲锥/其他玩家/空格立即断；
+     * 段内同高度、非水、长度 >=2 即成一字长蛇（不限长度）。
+     * 只从 armor 段的最左/最上端生成一次；横向与纵向独立检测（十字/交叉时两条都标记，与注册表 candidate 模式一致）。
+     */
+    checkArmorSnakeFormations(player, isForActionPoints = false) {
+        const grid = this.game.grid;
+        const height = this.game.gridSizeY;
+        const width = this.game.gridSizeX;
+
+        // 横向
+        for (let row = 0; row < height; row++) {
+            for (let col = 0; col < width; col++) {
+                const piece = grid[row] && grid[row][col];
+                if (!piece || piece.isDead || piece.player !== player || piece.type !== 'armor_destroyer') continue;
+                const left = col > 0 ? grid[row][col - 1] : null;
+                if (this._isArmorSnakeUnit(left, player)) continue;   // 不是该 armor 段最左端
+                const line = [];
+                let c = col;
+                while (c < width) {
+                    const p = grid[row][c];
+                    if (!this._isArmorSnakeUnit(p, player)) break;
+                    line.push(p);
+                    c++;
+                }
+                if (line.length < 2) continue;
+                if (!this.checkSameHeight(line) || !this.checkNotInWater(line)) continue;
+                this.markSnakeFormation(line, player, 'horizontal', isForActionPoints);
             }
-            if (!this.checkNotInWater(pieces)) {
-                return null;
-            }
-            return pieces;
         }
-        
-        return null;
+
+        // 纵向
+        for (let col = 0; col < width; col++) {
+            for (let row = 0; row < height; row++) {
+                const piece = grid[row] && grid[row][col];
+                if (!piece || piece.isDead || piece.player !== player || piece.type !== 'armor_destroyer') continue;
+                const above = row > 0 ? grid[row - 1][col] : null;
+                if (this._isArmorSnakeUnit(above, player)) continue;   // 不是该 armor 段最上端
+                const line = [];
+                let r = row;
+                while (r < height) {
+                    const p = grid[r][col];
+                    if (!this._isArmorSnakeUnit(p, player)) break;
+                    line.push(p);
+                    r++;
+                }
+                if (line.length < 2) continue;
+                if (!this.checkSameHeight(line) || !this.checkNotInWater(line)) continue;
+                this.markSnakeFormation(line, player, 'vertical', isForActionPoints);
+            }
+        }
     }
     
     checkSameHeight(pieces) {

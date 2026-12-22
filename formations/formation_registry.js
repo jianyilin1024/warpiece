@@ -45,6 +45,14 @@ class Formation {
         if (this.attackCells.length === 0 && this.formationAttackCells.length > 0) {
             this.attackCells = this.formationAttackCells.map(c => ({ row: c.row, col: c.col }));
         }
+        // 破甲锥一字长蛇（主游戏 opt-in）：全破甲锥连续线 >=2，攻击归属 unit（每名成员 = 两端外侧格）
+        this.armorSnake = !!desc.armorSnake;
+        this.links = Array.isArray(desc.links) ? desc.links.map(l => ({
+            from: l.from ? { row: l.from.row, col: l.from.col } : null,
+            to: l.to ? { row: l.to.row, col: l.to.col } : null,
+            fromKind: l.fromKind,
+            toKind: l.toKind
+        })) : [];
         this.attackUsedThisTurn = false;
         this.rawId = null;
         this.source = 'formationRules';
@@ -73,6 +81,8 @@ class Formation {
             attackCells: this.attackCells,
             formationAttackCells: this.formationAttackCells,
             unitAttackRanges: this.unitAttackRanges,
+            armorSnake: !!this.armorSnake,
+            links: this.links,
             attackUsedThisTurn: !!this.attackUsedThisTurn,
             source: this.source,
             createdAt: this.createdAt,
@@ -180,6 +190,8 @@ class FormationRegistry {
                 formationAttackRange: f.formationAttackRange,
                 unitAttackRanges: f.unitAttackRanges,
                 rangeSwitch: f.rangeSwitch,
+                armorSnake: !!f.armorSnake,
+                links: f.links,
                 attackUsedThisTurn: !!f.attackUsedThisTurn,
                 source: f.source,
                 createdAt: f.createdAt,
@@ -263,6 +275,23 @@ class FormationRegistry {
             col: piece => piece && piece.col,
             dir: piece => piece && piece.direction,
             heightOf: piece => (piece && (piece.height || 0)) || 0,
+            // 主游戏 opt-in：破甲锥手 2 个及以上可成一字长蛇阵并重置攻击范围为两端外侧格。
+            // RTS adapter 不传此标志，保持旧长蛇规则（3~5 人、无攻击范围）。
+            armorSnakeSpecial: true,
+            // 主游戏 opt-in（2026-12-22 矢形阵规则1）：成员必须朝向阵型方向，
+            // 且本回合首次移动方向（若已移动）必须等于阵型方向；RTS adapter 不传 → 保持旧行为。
+            // 与 KnightApprenticeManager.isInReverseWedgeFormation 的成员资格门禁一致，
+            // 避免“注册表/AP 快照认作阵型但攻击门禁不认”。
+            strictKnightArrow: true,
+            arrowFirstMoveDir: piece => {
+                const mgr = game.knightApprenticeManager;
+                const dirs = mgr && mgr.arrowFirstMoveDirs;
+                if (!dirs || !piece || piece.id == null) return undefined;
+                if (typeof dirs.get === 'function') {
+                    return dirs.has(piece.id) ? dirs.get(piece.id) : undefined;
+                }
+                return dirs[piece.id];
+            },
             isWater: (row, col) => {
                 const gm = game.gridManager;
                 if (!gm || typeof gm.getCellData !== 'function') return false;

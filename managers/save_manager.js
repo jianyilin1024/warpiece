@@ -214,7 +214,13 @@ class SaveManager {
         grab('mage', () => ({ usedThisTurn: setValues(g.mageManager.usedThisTurn) }));
         grab('ballista', () => ({ usedThisTurn: setValues(g.ballistaManager.usedThisTurn) }));
         grab('knight', () => ({ moveDirections: mapEntries(g.knightManager.moveDirections), firstAttackImmunity: mapEntries(g.knightManager.firstAttackImmunity) }));
-        grab('knightApprentice', () => ({ wedgeFormationBonusUsed: setValues(g.knightApprenticeManager.wedgeFormationBonusUsed) }));
+        grab('knightApprentice', () => ({
+            wedgeFormationBonusUsed: setValues(g.knightApprenticeManager.wedgeFormationBonusUsed),
+            // 矢型阵 2026-12-22 新规则的本回合移动状态（Map 用 entries 往返，恢复端 asMap）
+            arrowFirstMoveDirs: mapEntries(g.knightApprenticeManager.arrowFirstMoveDirs),
+            arrowAllMovesAsMember: mapEntries(g.knightApprenticeManager.arrowAllMovesAsMember),
+            arrowAffiliatedDir: mapEntries(g.knightApprenticeManager.arrowAffiliatedDir)
+        }));
         grab('spearman', () => ({
             attacksThisTurn: setValues(g.spearmanManager.attacksThisTurn),
             groupsAttackedInOwnTurn: setValues(g.spearmanManager.groupsAttackedInOwnTurn),
@@ -1118,6 +1124,9 @@ class SaveManager {
         });
         restoreMgr('knightApprentice', (s) => {
             g.knightApprenticeManager.wedgeFormationBonusUsed = asSet(s.wedgeFormationBonusUsed);
+            g.knightApprenticeManager.arrowFirstMoveDirs = asMap(s.arrowFirstMoveDirs);
+            g.knightApprenticeManager.arrowAllMovesAsMember = asMap(s.arrowAllMovesAsMember);
+            g.knightApprenticeManager.arrowAffiliatedDir = asMap(s.arrowAffiliatedDir);
         });
         restoreMgr('spearman', (s) => {
             g.spearmanManager.attacksThisTurn = asSet(s.attacksThisTurn);

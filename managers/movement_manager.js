@@ -333,6 +333,38 @@ class MovementManager {
         return !!(targetCellData && targetCellData.terrainType === 'mountain');
     }
 
+    /* ───────────── 矢型阵（knight_charge）移动状态 2026-12-22 新规则 ─────────────
+     * 规则1：只有本回合第一次移动方向 == 所在矢型阵方向（且移动前/后仍为合法成员）才算成员；
+     * 规则2：只有本回合每一次移动都是“作为矢型成员做出”，到基础上限后才可 +1 移动（方向仍须为主方向）。
+     * 成员资格/记录/门禁的唯一实现在 KnightApprenticeManager；这里只负责在每条移动路径上
+     * 取“移动前”快照、调用门禁并记录已生效的移动，避免单步/批量/转向出现绕过。 */
+
+    /** 取移动前的矢型成员资格快照（无学徒管理器 / 非骑士系 → null） */
+    getArrowPreMoveFormation(piece) {
+        const mgr = this.game.knightApprenticeManager;
+        if (!mgr || !piece || (piece.type !== 'knight' && piece.type !== 'knight_apprentice')) return null;
+        if (typeof mgr.isInReverseWedgeFormation !== 'function') return null;
+        return mgr.isInReverseWedgeFormation(piece) || null;
+    }
+
+    /** 到基础移动上限时，本次移动请求能否使用矢型阵额外 +1 移动机会（不消耗；成功移动后由现有逻辑消耗） */
+    canUseArrowExtraMove(piece, moveDirection, preMoveFormation) {
+        const mgr = this.game.knightApprenticeManager;
+        if (!mgr || !piece) return false;
+        if (piece.type !== 'knight' && piece.type !== 'knight_apprentice') return false;
+        if (typeof mgr.canUseArrowBonusMove !== 'function') return false;
+        return !!mgr.canUseArrowBonusMove(piece, moveDirection, preMoveFormation);
+    }
+
+    /** 记录一次已生效的移动 / 原地转向（消耗了一次移动次数）对矢型阵本回合状态的影响 */
+    recordArrowMovement(piece, moveDirection, preMoveFormation) {
+        const mgr = this.game.knightApprenticeManager;
+        if (!mgr || !piece) return;
+        if (piece.type !== 'knight' && piece.type !== 'knight_apprentice') return;
+        if (typeof mgr.recordArrowMove !== 'function') return;
+        mgr.recordArrowMove(piece, moveDirection, preMoveFormation);
+    }
+
     /**
      * 移动单位
      * 处理单位移动的核心逻辑，包括方向更新、状态检查等
@@ -381,16 +413,20 @@ class MovementManager {
         
         const pieceId = piece.id;
         
+        // 矢型阵（2026-12-22）：成员资格必须按“移动前”判定，先取快照；本次移动方向按意图位移计算（8 向）。
+        // 额外 +1 移动与移动后的 firstMoveDir / allMovesAsMember 记录共用这两项。
+        const preMoveFormation = this.getArrowPreMoveFormation(piece);
+        const arrowMoveDirection = this.getDirectionFromMovement(toCol - fromCol, toRow - fromRow);
+
         let maxMoves = piece.moveSpeed + (piece.extraMoves || 0);
         
         const currentMoves = this.pieceMoves[pieceId] || 0;
         
         if (currentMoves >= maxMoves) {
-            if ((piece.type === 'knight' || piece.type === 'knight_apprentice') && this.game.knightApprenticeManager) {
-                const formationInfo = this.game.knightApprenticeManager.isInReverseWedgeFormation(piece);
-                if (formationInfo && this.game.knightApprenticeManager.canUseWedgeBonus(piece)) {
-                    maxMoves += 1;
-                }
+            // 矢型阵额外 +1 移动：当前仍是合法成员（含规则1）、本回合所有移动都作为成员做出、
+            // 额外次数未用，且本次移动方向 == 该矢型阵方向（斜向不算）。
+            if (this.canUseArrowExtraMove(piece, arrowMoveDirection, preMoveFormation)) {
+                maxMoves += 1;
             }
         }
         
@@ -511,6 +547,9 @@ class MovementManager {
                 if (this.game.knightManager) {
                     this.game.knightManager.lockMoveDirection(piece);
                 }
+                // 被挡只转向/原地消耗移动的分支：同样算一次移动（方向=尝试移动方向），
+                // 计入 firstMoveDir 与“是否全部作为矢型成员移动”，避免借此绕过两条新规则。
+                this.recordArrowMovement(piece, arrowMoveDirection, preMoveFormation);
                 
                 const piecesLayer = document.getElementById('pieces-layer');
                 const pieceElement = piecesLayer.querySelector(`[data-row="${fromRow}"][data-col="${fromCol}"]`);
@@ -655,6 +694,8 @@ class MovementManager {
                 if (this.game.knightManager) {
                     this.game.knightManager.lockMoveDirection(piece);
                 }
+                // 移动已生效：按“移动前”成员资格 + 本次移动方向记录（用于规则1/规则2的后续判定）。
+                this.recordArrowMovement(piece, arrowMoveDirection, preMoveFormation);
                 
                 const wasInCamp = this.game.structureManager.isPositionInTrainingCamp(fromRow, fromCol);
                 const nowInCamp = this.game.structureManager.isPositionInTrainingCamp(toRow, adjustedToCol);
@@ -782,6 +823,10 @@ class MovementManager {
 
         const candidatePieces = [];
         const cannotMoveUnits = [];
+        // 矢型阵（2026-12-22）：批量移动是整组同一位移，先按移动前的棋盘/状态给每名骑士系成员
+        // 取成员资格快照（供额外移动门禁与移动后记录使用）；批量方向（8 向）对本批所有单位相同。
+        const batchMoveDirection = this.getDirectionFromMovement(colDiff, rowDiff);
+        const preMoveFormations = new Map();
 
         for (const piece of this.game.selectedPieces) {
             if (this.game.statusManager.hasStatus(piece, 'stunned')) {
@@ -803,6 +848,10 @@ class MovementManager {
                 continue;
             }
 
+            if (piece.type === 'knight' || piece.type === 'knight_apprentice') {
+                preMoveFormations.set(piece.id, this.getArrowPreMoveFormation(piece));
+            }
+
             // 批量移动同样逐单位校验骑士方向锁：锁定后不能跟随整组转向/改向。
             // 任一单位不符合即计入 cannotMoveUnits，下方按“整组全有或全无”在扣点/改位置/动画之前拒绝。
             if (piece.type === 'knight' && this.game.knightManager) {
@@ -818,8 +867,13 @@ class MovementManager {
             const currentMoves = this.pieceMoves[pieceId] || 0;
 
             if (currentMoves >= maxMoves) {
-                cannotMoveUnits.push(piece);
-                continue;
+                // 矢型阵额外 +1 移动（批量）：每个到上限的矢型成员各自按规则2判定
+                // （当前仍是合法成员、本回合全部移动都作为成员做出、额外次数未用、方向==阵型方向）。
+                // 任一不符合 → 计入 cannotMoveUnits，下方整组拒绝（全有或全无，且不消耗任何人的额外次数）。
+                if (!this.canUseArrowExtraMove(piece, batchMoveDirection, preMoveFormations.get(pieceId) || null)) {
+                    cannotMoveUnits.push(piece);
+                    continue;
+                }
             }
 
             candidatePieces.push(piece);
@@ -1069,6 +1123,8 @@ class MovementManager {
             if (this.game.knightManager) {
                 this.game.knightManager.lockMoveDirection(piece);
             }
+            // 批量移动已生效：按“移动前”快照 + 本次批量方向记录（全部移动都在移动前判定）。
+            this.recordArrowMovement(piece, batchMoveDirection, preMoveFormations.get(piece.id) || null);
             
             const currentPiece = piece;
             this.slidePiece(oldRow, oldCol, newRow, newCol, piece, true, (pieceElement) => {
@@ -1128,6 +1184,8 @@ class MovementManager {
                 this.pieceMoves[piece.id] = 0;
             }
             this.pieceMoves[piece.id]++;
+            // 被挡原地转向分支（当前批量路径总会整组拒绝，此处仅作防御）：同样记一次移动。
+            this.recordArrowMovement(piece, batchMoveDirection, preMoveFormations.get(piece.id) || null);
             
             this.recordMoveDistance(piece.id, 0);
         }
@@ -2078,6 +2136,8 @@ class MovementManager {
         }
         
         const pieceId = piece.id;
+        // 原地转向同样消耗一次移动次数：移动前先取矢型成员资格快照（下方成功后按一次移动记录）。
+        const preMoveFormation = this.getArrowPreMoveFormation(piece);
         const currentMoves = this.getPieceMoves(pieceId);
         const maxMoves = piece.moveSpeed || 3;
         
@@ -2152,6 +2212,9 @@ class MovementManager {
             this.pieceMoves[pieceId] = 0;
         }
         this.pieceMoves[pieceId]++;
+        // 转向后即使朝向矢型阵方向，只要转向之前不是合法成员或转向方向不符，仍算“非成员移动”；
+        // 记一次移动（方向=转向后朝向），避免用 Ctrl+方向 原地转向绕过规则1/规则2。
+        this.recordArrowMovement(piece, piece.direction, preMoveFormation);
         
         this.hasMovedPiece = true;
         this.game.updateGameInfo();

@@ -106,6 +106,12 @@
         const get = api.get || (() => null);
         const isWater = api.isWater || (() => false);
         const isHexagram = api.isHexagram || (() => false);
+        // 主游戏 opt-in 严格校验（矢型阵 2026-12-22 规则1）；RTS 等旧调用方不传 → 保持旧行为。
+        const strictKnightArrow = api.strictKnightArrow === true;
+        const arrowFirstMoveDir = api.arrowFirstMoveDir || (() => undefined);
+        // 主游戏 opt-in：破甲锥手全连续线 >=2 成一字长蛇并重置攻击范围为两端外侧格。
+        // RTS 等旧调用方不传该标志 → 仍保持旧长蛇规则（同玩家连续 3~5、无攻击范围）。
+        const armorSnakeSpecial = !!api.armorSnakeSpecial;
 
         const ctx = {
             width, height,
@@ -123,6 +129,9 @@
             get: (r, c) => (r >= 0 && r < height && c >= 0 && c < width ? get(r, c) : null),
             type, player, row, col, dir, heightOf: unitHeight, alive,
             isWater, isHexagram,
+            armorSnakeSpecial,
+            strictKnightArrow,
+            arrowFirstMoveDir: u => arrowFirstMoveDir(u),
             inBounds: (r, c) => r >= 0 && r < height && c >= 0 && c < width,
             isDead: u => !alive(u),
             id: u => String(u.id != null ? u.id : `${type(u)}_${player(u)}_${row(u)}_${col(u)}`),
@@ -200,6 +209,19 @@
                 if (!samePlayer(ctx, members)) continue;
                 const formationDir = oppositeDir(dirFromDelta(missing.row - er, missing.col - ec));
                 if (!formationDir) continue;
+                // 主游戏 opt-in 严格校验（RTS 不启用）：成员当前朝向必须等于矢型阵方向，
+                // 且本回合首次移动方向（若已移动）也必须等于阵型方向（后退/横移/斜移都不算），
+                // 另与 isInReverseWedgeFormation 一致：成员所在格不能是水域。
+                // 目的：让注册表 / 回合开始 AP 快照与真正攻击门禁的成员资格一致。
+                if (ctx.strictKnightArrow) {
+                    if (members.some(u => normalizeDir(ctx.dir(u)) !== formationDir)) continue;
+                    if (members.some(u => {
+                        const firstDir = ctx.arrowFirstMoveDir(u);
+                        if (firstDir === undefined || firstDir === null) return false;
+                        return normalizeDir(firstDir) !== formationDir;
+                    })) continue;
+                    if (members.some(u => ctx.isWater(ctx.row(u), ctx.col(u)))) continue;
+                }
                 out.push(makeCandidate(ctx, 'knight_charge', members, {
                     direction: formationDir,
                     eye: { row: er, col: ec }
@@ -410,7 +432,8 @@
             }
         }
 
-        // 9) 一字长蛇：横向/纵向连续 3~5 名同玩家单位（同高度、非水）
+        // 9) 一字长蛇（旧通用）：横向/纵向连续 3~5 名同玩家单位（同高度、非水）。
+        //    主游戏 opt-in 且整段全为破甲锥手时，由下方 9b) 的破甲锥长蛇候选代表（同成员不重复出候选）。
         const seenLine = new Set();
         for (const unit of all) {
             const u = unit;
@@ -422,15 +445,17 @@
                 if (p && ctx.player(p) === ctx.player(u) && !ctx.isDead(p) && !isMultiCellUnit(p) && !ctx.isWater(ctx.row(u), left - 1)) left--;
                 else break;
             }
-            if (!seenLine.has(`h:${left},${ctx.row(u)}`)) {
+            const hKey = `h:${left},${ctx.row(u)}`;
+            if (!seenLine.has(hKey)) {
                 const line = [];
                 let c = left;
                 while (c < ctx.width) {
                     const p = ctx.get(ctx.row(u), c);
                     if (p && ctx.player(p) === ctx.player(u) && !ctx.isDead(p) && !isMultiCellUnit(p)) { line.push(p); c++; } else break;
                 }
-                if (line.length >= 3 && line.length <= 5 && sameHeight(ctx, line)) {
-                    seenLine.add(`h:${left},${ctx.row(u)}`);
+                const allArmor = ctx.armorSnakeSpecial && line.length > 0 && line.every(p => ctx.type(p) === 'armor_destroyer');
+                if (line.length >= 3 && line.length <= 5 && !allArmor && sameHeight(ctx, line)) {
+                    seenLine.add(hKey);
                     out.push(makeCandidate(ctx, 'snake', line, { direction: 'horizontal' }));
                 }
             }
@@ -441,16 +466,57 @@
                 if (p && ctx.player(p) === ctx.player(u) && !ctx.isDead(p) && !isMultiCellUnit(p) && !ctx.isWater(top - 1, ctx.col(u))) top--;
                 else break;
             }
-            if (!seenLine.has(`v:${ctx.col(u)},${top}`)) {
+            const vKey = `v:${ctx.col(u)},${top}`;
+            if (!seenLine.has(vKey)) {
                 const line = [];
                 let r = top;
                 while (r < ctx.height) {
                     const p = ctx.get(r, ctx.col(u));
                     if (p && ctx.player(p) === ctx.player(u) && !ctx.isDead(p) && !isMultiCellUnit(p)) { line.push(p); r++; } else break;
                 }
-                if (line.length >= 3 && line.length <= 5 && sameHeight(ctx, line)) {
-                    seenLine.add(`v:${ctx.col(u)},${top}`);
+                const allArmor = ctx.armorSnakeSpecial && line.length > 0 && line.every(p => ctx.type(p) === 'armor_destroyer');
+                if (line.length >= 3 && line.length <= 5 && !allArmor && sameHeight(ctx, line)) {
+                    seenLine.add(vKey);
                     out.push(makeCandidate(ctx, 'snake', line, { direction: 'vertical' }));
+                }
+            }
+        }
+
+        // 9b) 破甲锥特殊一字长蛇（主游戏 opt-in）：只沿同玩家 armor_destroyer 的连续段走，
+        //     遇非 armor_destroyer、其他玩家或空格立即断开；段长 >=2 即成一字长蛇（不限旧 3~5 上限）。
+        //     独立于 9) 通用长蛇：混合线可同时存在旧通用蛇（3~5 人）与破甲锥段蛇，
+        //     例如 [弓, 破甲锥, 破甲锥] → 通用 3 人蛇 (none) + 2 人破甲锥蛇 (unit，两端端格)。
+        if (ctx.armorSnakeSpecial) {
+            const seenArmorLine = new Set();
+            const isArmor = (p, player) => p && !ctx.isDead(p) && ctx.player(p) === player && ctx.type(p) === 'armor_destroyer';
+            for (const unit of all) {
+                if (ctx.type(unit) !== 'armor_destroyer') continue;
+                const player = ctx.player(unit);
+                // 横向 armor 段：只从该段最左端生成一次
+                let left = ctx.col(unit);
+                while (left > 0 && isArmor(ctx.get(ctx.row(unit), left - 1), player)) left--;
+                const hKey = `h:${ctx.row(unit)},${left}`;
+                if (!seenArmorLine.has(hKey)) {
+                    const line = [];
+                    let c = left;
+                    while (c < ctx.width && isArmor(ctx.get(ctx.row(unit), c), player)) { line.push(ctx.get(ctx.row(unit), c)); c++; }
+                    if (line.length >= 2 && sameHeight(ctx, line) && !line.some(p => ctx.isWater(ctx.row(p), ctx.col(p)))) {
+                        seenArmorLine.add(hKey);
+                        out.push(makeCandidate(ctx, 'snake', line, { direction: 'horizontal', armorSnake: true, attackMode: 'unit' }));
+                    }
+                }
+                // 纵向 armor 段：只从该段最上端生成一次
+                let top = ctx.row(unit);
+                while (top > 0 && isArmor(ctx.get(top - 1, ctx.col(unit)), player)) top--;
+                const vKey = `v:${ctx.col(unit)},${top}`;
+                if (!seenArmorLine.has(vKey)) {
+                    const line = [];
+                    let r = top;
+                    while (r < ctx.height && isArmor(ctx.get(r, ctx.col(unit)), player)) { line.push(ctx.get(r, ctx.col(unit))); r++; }
+                    if (line.length >= 2 && sameHeight(ctx, line) && !line.some(p => ctx.isWater(ctx.row(p), ctx.col(p)))) {
+                        seenArmorLine.add(vKey);
+                        out.push(makeCandidate(ctx, 'snake', line, { direction: 'vertical', armorSnake: true, attackMode: 'unit' }));
+                    }
                 }
             }
         }
@@ -550,7 +616,8 @@
     /** 构建候选（攻击范围/归属在最终分配后统一算，避免重复单位） */
     function makeCandidate(ctx, kind, members, extra) {
         const ids = members.map(u => ctx.id(u));
-        return {
+        const armorSnake = !!(extra && extra.armorSnake);
+        const candidate = {
             id: keyOf(kind, ctx.player(members[0]), ids),
             kind,
             player: ctx.player(members[0]),
@@ -562,7 +629,7 @@
             missingSide: (extra && extra.missingSide) || null,
             targets: (extra && extra.targets) || null,
             priority: PRIORITY[kind] || 0,
-            attackMode: OWNERSHIP[kind] || 'none',
+            attackMode: (extra && extra.attackMode) || OWNERSHIP[kind] || 'none',
             // 阵型对成员攻击范围的处理：
             //  replace  = 用阵型给出的每成员格替换该单位原本的攻击范围（长矛楔形等）
             //  disabled = 单位自身不能攻击，只能使用阵型攻击范围（剑兵传统阵等）
@@ -575,6 +642,43 @@
             rangeSwitch: null,
             formationAttackRange: []
         };
+        if (armorSnake) {
+            candidate.armorSnake = true;
+            // 端点来源标注（文档 links）：最外端成员 → 该端外侧攻击格。
+            // 攻击归属仍是「每名成员都能攻击这两个端格」，links 只说明端格来自哪名成员。
+            candidate.links = buildArmorSnakeLinks(ctx, members, candidate.direction === 'horizontal');
+        }
+        return candidate;
+    }
+
+    /** 破甲锥一字长蛇的端格连线：左/上端成员→外侧格，右/下端成员→外侧格（越界端忽略） */
+    function buildArmorSnakeLinks(ctx, members, horizontal) {
+        if (!members || members.length < 2) return [];
+        const sorted = members.slice().sort((a, b) => horizontal
+            ? ctx.col(a) - ctx.col(b) || ctx.row(a) - ctx.row(b)
+            : ctx.row(a) - ctx.row(b) || ctx.col(a) - ctx.col(b));
+        const first = sorted[0];
+        const last = sorted[sorted.length - 1];
+        const pairs = horizontal
+            ? [
+                { from: first, to: { row: ctx.row(first), col: ctx.col(first) - 1 } },
+                { from: last, to: { row: ctx.row(last), col: ctx.col(last) + 1 } }
+            ]
+            : [
+                { from: first, to: { row: ctx.row(first) - 1, col: ctx.col(first) } },
+                { from: last, to: { row: ctx.row(last) + 1, col: ctx.col(last) } }
+            ];
+        const links = [];
+        for (const pair of pairs) {
+            if (!ctx.inBounds(pair.to.row, pair.to.col)) continue;
+            links.push({
+                from: { row: ctx.row(pair.from), col: ctx.col(pair.from) },
+                to: { row: pair.to.row, col: pair.to.col },
+                fromKind: 'unit',
+                toKind: 'attack'
+            });
+        }
+        return links;
     }
 
     /* ───────────────────────── 攻击范围 ───────────────────────── */
@@ -599,6 +703,38 @@
         if (mode === 'none') return;
         const dir = DIRS[f.direction] || DIRS.right;
         const members = f.members;
+
+        if (f.kind === 'snake' && f.armorSnake) {
+            // 破甲锥一字长蛇：无视每名成员自身方向；每名成员攻击范围 = 长蛇两端外侧格
+            const horizontal = f.direction === 'horizontal';
+            let ends = [];
+            if (members.length >= 2) {
+                if (horizontal) {
+                    const row = ctx.row(members[0]);
+                    let minCol = Infinity, maxCol = -Infinity;
+                    for (const u of members) {
+                        minCol = Math.min(minCol, ctx.col(u));
+                        maxCol = Math.max(maxCol, ctx.col(u));
+                    }
+                    ends = [{ row, col: minCol - 1 }, { row, col: maxCol + 1 }];
+                } else {
+                    const col = ctx.col(members[0]);
+                    let minRow = Infinity, maxRow = -Infinity;
+                    for (const u of members) {
+                        minRow = Math.min(minRow, ctx.row(u));
+                        maxRow = Math.max(maxRow, ctx.row(u));
+                    }
+                    ends = [{ row: minRow - 1, col }, { row: maxRow + 1, col }];
+                }
+            }
+            ends = ends.filter(c => ctx.inBounds(c.row, c.col));
+            f.unitAttackRanges = {};
+            for (const u of members) {
+                f.unitAttackRanges[ctx.id(u)] = ends.map(c => ({ row: c.row, col: c.col }));
+            }
+            f.attackCells = ends.map(c => ({ row: c.row, col: c.col }));
+            return;
+        }
 
         if (f.kind === 'spearman_wedge' || f.kind === 'spearman_wedge_diagonal') {
             const distances = f.kind === 'spearman_wedge_diagonal' ? [2, 3] : [3, 4];
