@@ -689,6 +689,7 @@ function q(v) { return JSON.stringify(v); }
             assert(firstFrame.bg && !/_f7\.png|_final\.png/.test(firstFrame.bg), '上弦首帧闪了末帧：' + q(firstFrame));
             assert(firstFrame.ap === 7, '上弦 AP 未即时结算：' + q(firstFrame));
             await sleep(800);
+            await waitFor(async () => await evalJS(`!game.ballistaManager.isAnimating`), 5000, '上弦动画完成');
             let st = await evalJS(`(() => { const b=game.playerManager.players[1].units.find(u=>u.type==='ballista'&&!u.isDead); return {state:game.ballistaManager.getBallistaState(b), pressed:b.ballistaSpacePressedThisTurn}; })()`);
             assert(st.state === 1 && st.pressed === true, '第一回合上弦失败：' + q(st));
             const apAfterWind = await evalJS('game.playerManager.getActionPoints(1)');
@@ -702,13 +703,14 @@ function q(v) { return JSON.stringify(v); }
             // 结束两回合：P1→P2→P1
             await evalJS(`(() => { game.endTurn(); game.endTurn(); return true; })()`);
             await waitGame('game.playerManager.currentPlayerId === 1', '回到 P1');
+            await waitFor(async () => await evalJS(`!game.ballistaManager.isAnimating`), 5000, '跨回合动画完成');
             await evalJS(`(() => { const g=game; const b=g.playerManager.players[1].units.find(u=>u.type==='ballista'&&!u.isDead); g.selectionManager.selectPiece(b.row,b.col,b.id); return true; })()`);
             await pressSpace();
             await sleep(800);
             st = await evalJS(`(() => { const b=game.playerManager.players[1].units.find(u=>u.type==='ballista'&&!u.isDead); return {state:game.ballistaManager.getBallistaState(b), pressed:b.ballistaSpacePressedThisTurn}; })()`);
             const diag = await evalJS(`(() => {
                 const g=game; const b=g.playerManager.players[1].units.find(u=>u.type==='ballista'&&!u.isDead);
-                return {current:g.playerManager.currentPlayerId, selected:g.selectedPiece, selectedUnits:g.selectionManager.getSelectedUnits().map(p=>p.id), state:g.ballistaManager.getBallistaState(b), pressed:b.ballistaSpacePressedThisTurn, moved:b.ballistaHasMovedThisTurn, cooldown:b.ballistaCurrentCooldown, prep:g.isPreparationPhase, active:g.gameActive, ap:g.playerManager.getActionPoints(1), activeEl:document.activeElement && (document.activeElement.id || document.activeElement.tagName), selectedCount:g.selectionManager.getSelectedUnits().length};
+                return {current:g.playerManager.currentPlayerId, selected:g.selectedPiece, selectedUnits:g.selectionManager.getSelectedUnits().map(p=>p.id), state:g.ballistaManager.getBallistaState(b), pressed:b.ballistaSpacePressedThisTurn, moved:b.ballistaHasMovedThisTurn, cooldown:b.ballistaCurrentCooldown, prep:g.isPreparationPhase, active:g.gameActive, ap:g.playerManager.getActionPoints(1), activeEl:document.activeElement && (document.activeElement.id || document.activeElement.tagName), selectedCount:g.selectionManager.getSelectedUnits().length, anim:g.ballistaManager.isAnimating, gridAt:g.grid[12] && g.grid[12][10] && g.grid[12][10].id, stunned:g.statusManager.isStunned(b)};
             })()`);
             assert(st.state === 2, '下回合应到 state 2：' + q(st) + ' / ' + q(diag));
 
