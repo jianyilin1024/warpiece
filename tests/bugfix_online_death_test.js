@@ -183,7 +183,7 @@ function placeUnit(game, type, player, row, col, extra = {}) {
         } finally { m.dispose(); }
     });
 
-    await check('F4 火攻命中回合外骑士免疫：0 伤，仍挂灼烧；整回合持续（不再只第一次）', async () => {
+    await check('F4 火攻命中骑士首击免疫：消耗免疫、0 伤，仍挂灼烧', async () => {
         const m = await setupDeployment([[1, 14, 20, 'archer', 'right'], [2, 14, 25, 'knight', 'left']]);
         try {
             const archer = gridAt(m, 14, 20), knight = gridAt(m, 14, 25);
@@ -194,11 +194,10 @@ function placeUnit(game, type, player, row, col, extra = {}) {
             const res = await m.applyIntent(1, { type: 'attack', from: { row: 14, col: 20 }, target: { row: 14, col: 25 } });
             assert(res.ok, `火攻打骑士免疫被拒: ${res.code} ${res.error || ''}`);
             assert(knight.health === hp0, `免疫应 0 伤: ${hp0}→${knight.health}`);
-            assert(m.game.knightManager.isOutOfTurnImmune(knight, archer), '对方回合骑士应处于回合外免疫');
-            assert(m.game.knightManager.hasFirstAttackImmunity(knight.id), '回合外免疫不应再消耗旧首击标记（整回合持续）');
+            assert(!m.game.knightManager.hasFirstAttackImmunity(knight.id), '免疫未被消耗');
             assert(m.game.statusManager.hasStatus(knight, 'burning'), '免疫命中未挂灼烧');
             assert(m.game.statusManager.getStatusValue(archer, 'fire_attack') === 1, '免疫命中未扣火焰攻击点数');
-            return `回合外免疫 HP ${hp0} 不变；burning 已挂`;
+            return `免疫消耗、HP ${hp0} 不变；burning 已挂`;
         } finally { m.dispose(); }
     });
 

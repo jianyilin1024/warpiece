@@ -629,18 +629,6 @@ class LightPossessionCard extends Card {
                     }
                     damagedUnits.add(piece);
 
-                    // 回合外骑士免疫（BUG kc0d）：卡牌陨石等直接伤害同样遵守“对方回合内免疫全部攻击”
-                    const km = game.knightManager;
-                    if (piece.type === 'knight' && km && typeof km.isOutOfTurnImmune === 'function' &&
-                        km.isOutOfTurnImmune(piece, currentPlayer)) {
-                        try {
-                            if (game.mouseHandler && typeof game.mouseHandler.showDamageNumber === 'function') {
-                                game.mouseHandler.showDamageNumber(piece.row, piece.col, '免疫', false);
-                            }
-                        } catch (_) { /* ignore */ }
-                        continue;
-                    }
-                    
                     let damage = 16;
                     let armorPiercing = 6;
                     

@@ -786,23 +786,21 @@ function main() {
             if (target2.health !== 1) throw new Error(`色欲目标不应死亡，血量=${target2.health}`);
         }
 
-        // ④ 骑士回合外免疫：对方回合内持续免疫全部攻击（不再只第一次）；自己回合正常受伤
+        // ④ 骑士首击免疫：两条入口都只免疫一次
         {
             const game = makeGame();
-            const KnightManager = globalValue(sandbox, 'KnightManager');
-            game.knightManager = new KnightManager(game);
-            game.playerManager.currentPlayerId = 1;
+            let immune = true;
+            game.knightManager = {
+                hasFirstAttackImmunity: () => immune,
+                consumeFirstAttackImmunity: () => { immune = false; }
+            };
             const knight = new Unit(2, 5, 5, 'knight');
             knight.id = 'k1';
             knight.health = 16;
             const first = game.battleManager.applyDamageToPiece(knight, 8, 1, { player: 1 });
-            if (first !== 0) throw new Error(`回合外首次攻击未免疫（伤害=${first}）`);
+            if (first !== 0) throw new Error(`首击免疫未生效（伤害=${first}）`);
             const second = game.battleManager.applyDamageToPiece(knight, 8, 1, { player: 1 });
-            if (second !== 0) throw new Error(`回合外第二次攻击仍应免疫（伤害=${second}）`);
-            if (knight.health !== 16) throw new Error(`回合外免疫后血量=${knight.health}`);
-            game.playerManager.currentPlayerId = 2;
-            const ownTurn = game.battleManager.applyDamageToPiece(knight, 8, 1, { player: 1 });
-            if (ownTurn <= 0) throw new Error('自己的回合不应享受回合外免疫');
+            if (second <= 0) throw new Error('第二次攻击仍被免疫');
         }
 
         // ⑤ 盾牌吸收：10 伤 - 6 盾甲 = 4 全部进盾，目标不掉血

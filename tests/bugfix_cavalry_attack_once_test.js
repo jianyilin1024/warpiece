@@ -162,7 +162,7 @@ async function toP2(m) {
             await toP2(m);
             const g = m.game, knight = gridAt(m, 14, 24), cav = gridAt(m, 14, 25);
             const hp0 = knight.health, ap0 = g.playerManager.getActionPoints(2);
-            assert(g.knightManager.isOutOfTurnImmune(knight, cav), '前置：P2 回合内 P1 骑士应回合外免疫');
+            assert(g.knightManager.hasFirstAttackImmunity(knight.id), '前置：P2 回合内 P1 骑士应回合外首次免疫=true');
             const r1 = await m.applyIntent(2, { type: 'attack', from: { row: 14, col: 25 }, target: { row: 14, col: 24 } });
             assert(r1.ok, `melee 打免疫骑士被拒（旧实现无 intent → illegal_attack）: ${r1.code} ${r1.error || ''}`);
             assert(knight.health === hp0, `骑士应 0 伤: ${hp0}→${knight.health}`);
