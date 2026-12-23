@@ -389,7 +389,7 @@ class ThrowerManager {
 
         }
         
-        console.groupEnd();
+        if (console && typeof console.groupEnd === 'function') console.groupEnd();
         return nearestEnemy;
     }
     
@@ -441,15 +441,9 @@ class ThrowerManager {
             
             // 创建投掷物动画
             this.createProjectileAnimation(group.targetPositions, targetRow, targetCol, () => {
-                // 投掷物到达目标后执行基地攻击逻辑
-                const attackPower = 6;
-                this.game.damageBase(enemyPlayer, attackPower);
-                
-                // 标记此组合已使用
-                this.markGroupAttackUsed(groupId);
-                
-                // 标记投掷者单位已攻击
-                this.markThrowersAsUsed(group.throwerPieces);
+                // 投掷物到达目标后执行基地攻击逻辑（统一走 AttackManager：扣基地护甲/血 +
+                // 发 attack 事件/意图，服务端才能重放；旧实现直接 damageBase 没有任何广播 → 联机漏上传）
+                this._resolveThrowerHit(targetRow, targetCol, group, groupId);
                 
                 // 检查游戏是否结束
                 this.game.checkGameEnd();
@@ -475,15 +469,8 @@ class ThrowerManager {
             
             // 创建投掷物动画
             this.createProjectileAnimation(group.targetPositions, targetRow, targetCol, () => {
-                // 投掷物到达目标后执行训练营攻击逻辑
-                const attackPower = 6;
-                this.game.structureManager.damageTrainingCamp(trainingCamp.id, attackPower);
-                
-                // 标记此组合已使用
-                this.markGroupAttackUsed(groupId);
-                
-                // 标记投掷者单位已攻击
-                this.markThrowersAsUsed(group.throwerPieces);
+                // 投掷物到达目标后执行训练营攻击逻辑（统一走 AttackManager：扣血 + attack 事件/意图）
+                this._resolveThrowerHit(targetRow, targetCol, group, groupId);
                 
                 // 更新游戏信息
                 this.game.updateGameInfo();
@@ -508,20 +495,20 @@ class ThrowerManager {
                     }
                 }
             }
-            console.groupEnd();
+            if (console && typeof console.groupEnd === 'function') console.groupEnd();
             return false;
         }
 
         const group = this.throwerGroups.get(groupId);
         if (!group) {
             console.warn('❌ 找不到对应的投掷者组合:', groupId);
-            console.groupEnd();
+            if (console && typeof console.groupEnd === 'function') console.groupEnd();
             return false;
         }
         
         if (this.usedThisTurn.has(groupId)) {
             console.warn('❌ 该投掷者组合本回合已使用:', groupId);
-            console.groupEnd();
+            if (console && typeof console.groupEnd === 'function') console.groupEnd();
             return false;
         }
 
@@ -631,70 +618,11 @@ class ThrowerManager {
     performAttack(targetRow, targetCol, targetPiece, group, groupId) {
         // 创建爆炸效果
         this.createExplosionEffect(targetRow, targetCol);
-        
-        // 检查是否是基地攻击
-        const currentPlayer = this.game.playerManager.currentPlayerId;
-        const enemyPlayer = currentPlayer === 1 ? 2 : 1;
-        
-        if (this.game.isPositionInBase(targetRow, targetCol, enemyPlayer)) {
-            // 对基地的攻击
-            
-            // 对基地造成伤害（固定6点伤害）
-            const attackPower = 6;
-            this.game.damageBase(enemyPlayer, attackPower);
-            
-            // 标记此组合已使用
-            this.markGroupAttackUsed(groupId);
-            
-            // 标记投掷者单位已攻击
-            this.markThrowersAsUsed(group.throwerPieces);
-            
-            // 检查游戏是否结束
-            this.game.checkGameEnd();
-            
-            return;
-        }
-        
-        // 检查是否是训练营攻击
-        const trainingCamp = this.game.structureManager.isPositionInTrainingCamp(targetRow, targetCol);
-        if (trainingCamp && trainingCamp.player === enemyPlayer) {
-            // 对训练营的攻击
-            
-            // 对训练营造成伤害（固定6点伤害）
-            const attackPower = 6;
-            this.game.structureManager.damageTrainingCamp(trainingCamp.id, attackPower);
-            
-            // 标记此组合已使用
-            this.markGroupAttackUsed(groupId);
-            
-            // 标记投掷者单位已攻击
-            this.markThrowersAsUsed(group.throwerPieces);
-            
-            return;
-        }
-        
-        // 对单位的攻击
-        // 执行攻击（固定6点伤害）
-        const attackPower = 6;
-        
-        const attacker = group.throwerPieces[0];
-        const actualDamage = this.applyDamage(targetPiece, attackPower, attacker);
-        
-        // 确保网格中的引用是最新的
-        this.game.grid[targetRow][targetCol] = targetPiece;
-        
-        // 强制更新显示
-        const pieceElement = this.game.getCellElement(targetRow, targetCol).querySelector('.piece');
-        if (pieceElement) {
-            this.game.updateHealthBar(pieceElement, targetPiece);
-        } else {
-            console.warn(`⚠️ 未找到目标单元格的piece元素: (${targetRow}, ${targetCol})`);
-        }
-
-        this.markGroupAttackUsed(groupId);
-        
-        // 标记投掷者单位已攻击
-        this.markThrowersAsUsed(group.throwerPieces);
+        // 基地/训练营/单位统一走真实伤害管线（AttackManager）：旧实现 `this.applyDamage(...)` 在
+        // ThrowerManager 上根本不存在 → 打单位直接 TypeError；且三条分支都不发 attack 事件/意图。
+        // 统一后：单位→_processUnitHit（护甲/盾/状态/死亡+联机广播）；基地/训练营→_processBaseHit/
+        // _processTrainingCampHit（装甲扣除 + 联机广播）。
+        this._resolveThrowerHit(targetRow, targetCol, group, groupId);
 
         this.game.emitOperation('thrower_attack', { targetRow, targetCol, targetPiece });
 
@@ -733,8 +661,54 @@ class ThrowerManager {
             }
         }
 
-        console.groupEnd();
+        if (console && typeof console.groupEnd === 'function') console.groupEnd();
         return true;
+    }
+
+    /**
+     * 投掷者命中的统一结算（基地/训练营/单位/护盾保护格）。
+     * - 本地：调用 AttackManager.executeAttack → 真实伤害管线；命中即通过 onlineSync.broadcast('attack')
+     *   产生 1 条 attack intent（同一 tick 同攻击者由 OnlineSyncManager 去重）。
+     * - 服务端：_dispatchAttack['thrower_civilian'] 重放同一管线并标记组/单位已用。
+     * 旧实现的三条分支（base/camp 直接 damageBase/damageTrainingCamp，unit 调不存在的 applyDamage）
+     * 都不发 intent → 本地掉血/掉甲而服务端从未重放。
+     * @returns {number} 本次实际伤害（命中为 0 时也仍会发 intent）
+     */
+    _resolveThrowerHit(targetRow, targetCol, group, groupId) {
+        if (!group || !Array.isArray(group.throwerPieces)) return 0;
+        const attacker = group.throwerPieces.find(p => p && !p.isDead) || group.throwerPieces[0];
+        if (!attacker) return 0;
+        const am = this.game.attackManager;
+        let total = 0;
+        if (am && typeof am.executeAttack === 'function') {
+            const result = am.executeAttack(attacker, [{ row: targetRow, col: targetCol }], {
+                baseDamage: 6,
+                isRangedAttack: true,
+                showVisualEffect: false
+            });
+            total = result && typeof result.totalDamage === 'number' ? result.totalDamage : 0;
+        } else {
+            // 降级（测试桩/无 AttackManager）：保留旧行为，避免规则中断
+            const currentPlayer = this.game.playerManager.currentPlayerId;
+            const enemyPlayer = currentPlayer === 1 ? 2 : 1;
+            if (this.game.isPositionInBase(targetRow, targetCol, enemyPlayer)) {
+                this.game.damageBase(enemyPlayer, 6);
+            } else {
+                const camp = this.game.structureManager.isPositionInTrainingCamp(targetRow, targetCol);
+                if (camp && camp.player === enemyPlayer) {
+                    this.game.structureManager.damageTrainingCamp(camp.id, 6);
+                } else {
+                    const targetPiece = this.game.grid[targetRow] && this.game.grid[targetRow][targetCol];
+                    if (targetPiece && this.game.battleManager) {
+                        total = this.game.battleManager.applyDamageWithShieldProtection(targetPiece, 6, attacker.player, attacker, true) || 0;
+                    }
+                }
+            }
+        }
+        // 无论伤害是否被护甲/盾完全吸收，这都是一次已执行的投掷攻击：标记组/成员已用
+        this.markGroupAttackUsed(groupId);
+        this.markThrowersAsUsed(group.throwerPieces);
+        return total;
     }
 
     // 在回合开始时重置使用状态

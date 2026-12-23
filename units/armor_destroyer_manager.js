@@ -206,11 +206,18 @@ class ArmorDestroyerManager extends UnitManager {
             armorPenetration: armorBreak
         });
         
-        if (attackResults.totalDamage > 0) {
+        // 只要实际命中目标（含被盾/护甲/回合外首次免疫吸收为 0 伤）就锁本回合已攻击：
+        // 否则 0 伤命中后同回合可再次攻击（服务端同样未锁 → 二次意图也会被接受并重复生效）。
+        const hitAny = attackResults.hits.some(hit => !!(hit && hit.entity));
+        const acted = attackResults.totalDamage > 0 || hitAny;
+        if (acted) {
             this.usedThisTurn.add(pieceKey);
+            if (this.game.playerManager && typeof this.game.playerManager.recordUnitAttack === 'function') {
+                this.game.playerManager.recordUnitAttack(piece.id);
+            }
         }
         
-        return attackResults.totalDamage > 0;
+        return acted;
     }
     
     showAttackIndicators(pieceOrPieces) {

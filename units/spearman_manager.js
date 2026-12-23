@@ -494,13 +494,17 @@ class SpearmanManager extends UnitManager {
             baseDamage: damage
         });
         
-        if (attackResults.totalDamage > 0) {
+        // 0 伤命中（盾/护甲吸收、回合外首次免疫、挂状态）同样是已执行攻击：
+        // 锁本回合已攻击，避免服务端与客户端同时允许同回合第二次攻击。
+        const hitAny = attackResults.hits.some(hit => !!(hit && hit.entity));
+        const acted = attackResults.totalDamage > 0 || hitAny;
+        if (acted) {
             this.playAttackAnimation(piece, group.direction);
             this.recordAttack(pieceKey);
             this.groupsAttackedInOwnTurn.add(`p${piece.player}`);
         }
         
-        return attackResults.totalDamage > 0;
+        return acted;
     }
     
     /**

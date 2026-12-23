@@ -834,6 +834,44 @@ class AuthoritativeMatch {
         }
 
         switch (piece.type) {
+            // 投掷者民夫：4 人方阵投掷攻击。与客户端共用 ThrowerManager 的阵型组/攻击范围/已用门禁；
+            // 不扣 AP（客户端投掷本就不扣 AP）；伤害走统一 AttackManager 管线（基地/训练营/单位/护盾）。
+            // 旧实现没有该分支且客户端发不出 intent（三条分支都不 broadcast）→ 投掷攻击从未被权威重放。
+            case 'thrower_civilian': {
+                const tm = this.game.throwerManager;
+                const fm = this.game.formationManager;
+                if (!tm || !fm) return false;
+                try { tm.checkThrowerFormations(); } catch (_) { /* 表现/DOM 失败不影响规则 */ }
+                let chosenId = null;
+                let chosenGroup = null;
+                for (const [gid, grp] of tm.throwerGroups.entries()) {
+                    if (!grp || !Array.isArray(grp.throwerPieces) || grp.player !== piece.player) continue;
+                    if (tm.usedThisTurn && tm.usedThisTurn.has(gid)) continue;
+                    if (!grp.throwerPieces.some(u => u && u.id === piece.id)) continue;
+                    const cells = grp.attackRange || [];
+                    if (!cells.some(c => c.row === target.row && c.col === target.col)) continue;
+                    chosenId = gid;
+                    chosenGroup = grp;
+                    break;
+                }
+                if (!chosenGroup) return false;
+                // 目标合法性（空攻击范围格不是合法目标；敌方单位/基地/训练营/盾牌保护格才行）
+                if (this.game.attackManager && typeof this.game.attackManager._validateTarget === 'function') {
+                    const v = this.game.attackManager._validateTarget(target.row, target.col, piece.player, piece);
+                    if (!v || !v.valid) return false;
+                }
+                const attacker = chosenGroup.throwerPieces.find(p => p && !p.isDead) || chosenGroup.throwerPieces[0];
+                if (!attacker) return false;
+                this.game.attackManager.executeAttack(attacker, [{ row: target.row, col: target.col }], {
+                    baseDamage: 6,
+                    isRangedAttack: true,
+                    showVisualEffect: false
+                });
+                tm.markGroupAttackUsed(chosenId);
+                tm.markThrowersAsUsed(chosenGroup.throwerPieces);
+                return true;
+            }
+
             // 远程：键盘处理器里已有统一分发（含 AP/装填状态）
             case 'archer':
             case 'crossbowman':
@@ -872,14 +910,54 @@ class AuthoritativeMatch {
                 }
                 break;
 
+            // 骑士/骑士学徒：没有独立主动攻击入口（客户端空格只有「骑士切换攻击模式」），
+            // 伤害全部来自移动后在 movement_manager 里触发的 autoAttack，随 move 意图由权威重放。
+            // 旧实现落入 _simpleAttack → 无视射程扣 1 AP 打 6 伤（骑士还能隔 4 格命中），
+            // 是「攻击回放错结算」；单独 attack intent 一律判非法，不扣 AP/不造成伤害。
+            case 'knight':
+            case 'knight_apprentice':
+                return false;
+
+            // 象兵：真实规则是「近战 3×3 践踏（默认启用且有目标时优先）/远程 16 格直线」二选一，
+            // 共用 elephantHasAttackedThisTurn 一回合一次。旧实现落入 _simpleAttack（扣 1 AP、6 伤、
+            // 无视射程与攻击形态）。这里按客户端 handleSpaceKey 同一优先级重放：
+            // 只接受本次真实攻击形态覆盖的目标格，再走管理器自身的 executeMeleeAttack / executeRangedAttack
+            //（内部设置已攻击标记、通过 AttackManager 广播/结算；与客户端本地预测同管线）。
+            case 'elephant_warrior': {
+                if (!mgr || typeof mgr.getAttackRange !== 'function' ||
+                    typeof mgr.executeMeleeAttack !== 'function' || typeof mgr.executeRangedAttack !== 'function') {
+                    return false;
+                }
+                if (piece.elephantHasAttackedThisTurn) return false;
+                const meleeEnabledRaw = globalValue(this.sandbox, 'ELEPHANT_MELEE_ENABLED');
+                const meleeEnabled = meleeEnabledRaw === undefined ? true : !!meleeEnabledRaw;
+                const targets = mgr.getAttackRange(piece) || [];
+                const meleeTargets = targets.filter(t => t.attackType === 'melee');
+                const rangedTargets = targets.filter(t => t.attackType === 'ranged');
+                if (meleeEnabled && meleeTargets.length > 0) {
+                    // 意图目标必须落在本次近战 3×3 内（否则不是客户端这次攻击/被篡改）
+                    if (!meleeTargets.some(t => t.row === target.row && t.col === target.col)) return false;
+                    const dir = piece.direction || 'right';
+                    const offset = typeof mgr.getDirectionOffset === 'function' ? mgr.getDirectionOffset(dir) : null;
+                    const directionCell = typeof mgr.getDirectionCell === 'function' ? mgr.getDirectionCell(piece.occupiedCells) : null;
+                    if (!offset || !directionCell) return false;
+                    const centerRow = directionCell.row + offset.row;
+                    const centerCol = directionCell.col + offset.col;
+                    return mgr.executeMeleeAttack(piece, centerRow, centerCol) !== false;
+                }
+                if (rangedTargets.length > 0) {
+                    const hit = rangedTargets.find(t => t.row === target.row && t.col === target.col);
+                    if (!hit) return false;
+                    return mgr.executeRangedAttack(piece, hit) !== false;
+                }
+                return false;
+            }
+
             // 自管理执行的近战/重装（阵型不满足时管理器自己返回 false）
             case 'axe_warrior':
             case 'armor_destroyer':
-            case 'knight':
-            case 'elephant_warrior':
             case 'spearman':
             case 'strongman':
-            case 'knight_apprentice':
                 if (mgr && typeof mgr.executeAttack === 'function') {
                     if (this._isInManagerRange(mgr, piece, target) === false) return false;
                     return mgr.executeAttack(piece) !== false;

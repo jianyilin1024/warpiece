@@ -191,25 +191,48 @@ class StrongmanManager extends UnitManager {
             if (!hit.entity || hit.entityType !== 'unit') continue;
             
             // 护甲耐久改由血条下方黄色条显示，不再弹红色“-1护甲”文字
-            const shieldBearer = this.game.checkShieldProtection(hit.entity, piece);
+            const shieldBearer = this._getShieldBearer(hit.entity, piece);
             if (!shieldBearer) {
                 this.game.statusManager.addStatus(hit.entity, StatusManager.STATUS_TYPES.STUNNED, 1);
             }
             
-            this.game.mouseHandler.showDamageNumber(hit.row, hit.col, hit.damage, false, '#ff4444');
+            if (this.game.mouseHandler && typeof this.game.mouseHandler.showDamageNumber === 'function') {
+                this.game.mouseHandler.showDamageNumber(hit.row, hit.col, hit.damage, false, '#ff4444');
+            }
             
             if (this.game.statusManager.hasStatus(piece, StatusManager.STATUS_TYPES.IMPACT)) {
                 this.applyImpactEffect(piece, hit.entity, hit.row, hit.col, hit.damage);
             }
         }
         
-        if (attackResults.totalDamage > 0) {
+        // 只要确实命中（含被盾牌/护甲吸收为 0、回合外首次免疫等 0 伤命中）就锁本回合已攻击：
+        // 否则 0 伤命中后同回合可再次攻击（服务端同样未锁 → 二次意图也会被接受）。
+        const hitAny = attackResults.hits.some(hit => !!(hit && hit.entity));
+        const acted = attackResults.totalDamage > 0 || hitAny;
+        if (acted) {
             this.usedThisTurn.add(pieceKey);
             this.playAttackAnimation(piece);
+            if (this.game.playerManager && typeof this.game.playerManager.recordUnitAttack === 'function') {
+                this.game.playerManager.recordUnitAttack(piece.id);
+            }
             this.game.updateGameInfo();
         }
         
-        return attackResults.totalDamage > 0;
+        return acted;
+    }
+
+    /** 目标是否被敌盾保护；兼容旧桩（game.checkShieldProtection 已不存在，统一走 battleManager） */
+    _getShieldBearer(target, attacker) {
+        if (!target) return null;
+        const bm = this.game && this.game.battleManager;
+        if (bm && typeof bm.checkShieldProtection === 'function') return bm.checkShieldProtection(target, attacker);
+        if (bm && typeof bm.checkShieldProtectionAtPosition === 'function') {
+            return bm.checkShieldProtectionAtPosition(target.row, target.col, attacker);
+        }
+        if (this.game && typeof this.game.checkShieldProtection === 'function') {
+            return this.game.checkShieldProtection(target, attacker);
+        }
+        return null;
     }
     
     executeThrowAction(pushFormation) {
@@ -652,7 +675,7 @@ class StrongmanManager extends UnitManager {
         if (canMove && ((actualFinalRow !== targetRow) || (actualFinalCol !== targetCol))) {
             this.safeMovePiece(target, targetRow, targetCol, actualFinalRow, actualFinalCol);
         } else {
-            const shieldBearer = this.game.checkShieldProtection(target, attacker);
+            const shieldBearer = this._getShieldBearer(target, attacker);
             if (!shieldBearer) {
                 const currentStunValue = this.game.statusManager.getStatusValue(target, StatusManager.STATUS_TYPES.STUNNED) || 0;
                 this.game.statusManager.addStatus(target, StatusManager.STATUS_TYPES.STUNNED, currentStunValue + 1);

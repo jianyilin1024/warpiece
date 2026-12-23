@@ -328,13 +328,17 @@ class SwordWarriorManager extends UnitManager {
             baseDamage: attackPower
         });
         
+        // 0 伤命中（盾牌/护甲吸收、回合外首次免疫）同样是已执行攻击：
+        // 必须记录目标已攻击（防止同一目标再次被该阵打）并锁本回合成组攻击。
+        const hitAny = attackResults.hits.some(hit => !!(hit && hit.entity));
         for (const pos of validTargets) {
-            if (attackResults.hits.some(hit => hit.row === pos.row && hit.col === pos.col && hit.damage > 0)) {
+            if (attackResults.hits.some(hit => hit.row === pos.row && hit.col === pos.col && (hit.entity || hit.damage > 0))) {
                 this.recordDamageToTarget(group.id, pos.row, pos.col);
             }
         }
         
-        if (attackResults.totalDamage > 0) {
+        const acted = attackResults.totalDamage > 0 || hitAny;
+        if (acted) {
             this.recordGroupAttack(group.id);
             if (this.game.formationManager && this.game.formationManager.markFormationAttack) {
                 this.game.formationManager.markFormationAttack('sword_traditional', formationPlayer, group.pieces);
@@ -348,7 +352,7 @@ class SwordWarriorManager extends UnitManager {
             this.playAttackAnimation(group.pieces);
         }
         
-        return attackResults.totalDamage > 0;
+        return acted;
     }
     
     canCounterAttack(player) {

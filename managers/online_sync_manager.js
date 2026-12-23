@@ -22,6 +22,24 @@ class OnlineSyncManager {
         if (!ob || !ob.connected) return;
 
         if (op === 'attack' && data) {
+            // 回合外防守方反击（剑兵/长矛迎击）由触发它的移动/行动 intent 在权威端重放，
+            // 本地命中广播只是预测；攻击者不是当前行动方时绝不能另发 attack intent，
+            // 否则服务端 _doAttack 会按当前行动方找攻击者 → no_piece 拒绝并回滚（误伤首击结果）。
+            // 当前行动方自己的攻击（含 0 伤命中、空射）照常上传。
+            const cur = this.game && this.game.playerManager ? this.game.playerManager.currentPlayerId : null;
+            if (cur != null) {
+                let attackerPlayer = null;
+                const reg = this.game.unitRegistry;
+                if (data.attackerId != null && reg && typeof reg.getById === 'function') {
+                    const ap = reg.getById(data.attackerId);
+                    if (ap) attackerPlayer = ap.player;
+                }
+                if (attackerPlayer == null && this.game.grid && data.attackerRow != null && data.attackerCol != null) {
+                    const ap = this.game.grid[data.attackerRow] && this.game.grid[data.attackerRow][data.attackerCol];
+                    if (ap) attackerPlayer = ap.player;
+                }
+                if (attackerPlayer != null && attackerPlayer !== cur) return;
+            }
             const attackerKey = data.attackerId != null
                 ? String(data.attackerId)
                 : `${data.attackerRow},${data.attackerCol}`;
@@ -188,6 +206,11 @@ class OnlineSyncManager {
         }
         const target = data.targetId != null ? this._findPiece(data.targetId) : null;
         if (!target || target.isDead) {
+            // 基地/训练营/军旗城墙箭塔等“没有棋子 id”的攻击目标：按 targetKind/targetStructureId/
+            // targetRow+targetCol 定位并应用权威血量（旧实现直接 return，对手端基地/训练营/建筑血量
+            // 直到下一次整状态快照才更新，建筑甚至完全不更新）。
+            // 只有 targetId 为空（或目标已从本地消失）时才走这里；普通单位事件不会误入。
+            if (this._applyStructureAttackEvent(data)) return;
             // 纯打盾/只更新盾：刷新盾兵血条与单位信息面板后结束
             if (shieldBearer && this.game.displayManager && typeof this.game.displayManager.updateUnitInfo === 'function') {
                 try { this.game.displayManager.updateUnitInfo(shieldBearer); } catch (_) { /* ignore */ }
@@ -248,6 +271,120 @@ class OnlineSyncManager {
                 if (el) this.game.battleManager.updateBallistaHealthBar(el, target);
             }
         }
+    }
+
+    /**
+     * 把 attack 事件应用到基地/训练营/工事（无单位 targetId 的目标）。
+     * 权威端事件字段：targetKind('base'|'trainingCamp'|'structure') / targetStructureId / targetRow+targetCol /
+     * remainingHealth / damage / armorDurability。旧服务端事件没有这些字段时返回 false，保持旧行为（快照兜底）。
+     * @returns {boolean} 是否识别并应用了结构类目标
+     */
+    _applyStructureAttackEvent(data) {
+        if (!data) return false;
+        // 普通单位事件（带 targetId）即使本地因迷雾找不到该单位，也绝不能按坐标误当成基地/训练营/工事。
+        if (data.targetId != null && !data.targetKind && !data.targetStructureId) return false;
+        const g = this.game;
+        const sm = g.structureManager;
+        const fm = g.fortificationManager;
+        const row = Number(data.targetRow);
+        const col = Number(data.targetCol);
+        const hasCell = Number.isInteger(row) && Number.isInteger(col);
+        const rawRem = Number(data.remainingHealth);
+        const remaining = Number.isFinite(rawRem) ? Math.max(0, rawRem) : null;
+        const kind = data.targetKind || null;
+        const sid = data.targetStructureId || null;
+        const fallbackLoss = Math.max(0, Number(data.damage) || 0);
+        const withArmor = (entity) => {
+            const d = Number(data.armorDurability);
+            if (data.armorDurability !== undefined && entity && entity.armor && Number.isFinite(d)) {
+                entity.armor.durability = Math.max(0, d);
+                if (entity.armor.durability === 0) entity.armor.value = 0;
+            }
+        };
+        const applyBase = (base) => {
+            if (!base) return false;
+            const cur = Number(base.health) || 0;
+            base.health = remaining != null ? remaining : Math.max(0, cur - fallbackLoss);
+            withArmor(base);
+            // 归属：优先 base.player；旧结构对象没有 player 时按坐标反查
+            let owner = base.player != null ? Number(base.player) : null;
+            if (owner !== 1 && owner !== 2 && sm && typeof sm.getBase === 'function') {
+                if (sm.getBase(1) === base) owner = 1;
+                else if (sm.getBase(2) === base) owner = 2;
+            }
+            try {
+                if (g.healthBarController && typeof g.healthBarController.updateBaseHealthBar === 'function') {
+                    g.healthBarController.updateBaseHealthBar(owner);
+                }
+            } catch (_) { /* 无 DOM 不影响规则状态 */ }
+            if (base.health <= 0) {
+                try { if (typeof g.checkGameEnd === 'function') g.checkGameEnd(); } catch (_) { /* ignore */ }
+            }
+            return true;
+        };
+        const applyCamp = (camp) => {
+            if (!camp) return false;
+            const cur = Number(camp.health) || 0;
+            const targetHp = remaining != null ? remaining : Math.max(0, cur - fallbackLoss);
+            if (targetHp < cur && sm && typeof sm.damageTrainingCamp === 'function') {
+                // 走真实训练营收尾：归零会清营地/惩罚营内单位/更新血条，与权威端重放一致
+                try { sm.damageTrainingCamp(camp.id, cur - targetHp); } catch (_) { camp.health = targetHp; }
+            } else if (targetHp !== cur) {
+                camp.health = targetHp;
+                try {
+                    if (sm && typeof sm.updateTrainingCampHealthBar === 'function') sm.updateTrainingCampHealthBar(camp);
+                } catch (_) { /* ignore */ }
+            }
+            return true;
+        };
+        const applyFort = (fort) => {
+            if (!fort || fort.isDestroyed) return false;
+            const cur = Number(fort.health) || 0;
+            const targetHp = remaining != null ? remaining : Math.max(0, cur - fallbackLoss);
+            if (targetHp < cur && fm && typeof fm.damageStructure === 'function') {
+                try { fm.damageStructure(fort, cur - targetHp, null); }
+                catch (_) { fort.health = targetHp; }
+            } else if (targetHp !== cur) {
+                fort.health = targetHp;
+                try {
+                    if (fm && typeof fm.updateStructureHealth === 'function') fm.updateStructureHealth(fort);
+                } catch (_) { /* ignore */ }
+            }
+            return true;
+        };
+
+        // 1) 明确 targetKind
+        if (kind === 'base') {
+            let base = hasCell && sm && typeof sm.getLocationBase === 'function' ? sm.getLocationBase(row, col) : null;
+            if (!base && sm && data.targetPlayer != null && typeof sm.getBase === 'function') base = sm.getBase(Number(data.targetPlayer));
+            if (!base && sm && typeof sm.getBase === 'function') base = sm.getBase(1) || sm.getBase(2);
+            return applyBase(base);
+        }
+        if (kind === 'trainingCamp') {
+            let camp = hasCell && sm && typeof sm.getTrainingCampAt === 'function' ? sm.getTrainingCampAt(row, col) : null;
+            if (!camp && sid && sm && sm.trainingCamps) camp = sm.trainingCamps[sid] || null;
+            // 营地被摧毁后已从 trainingCamps 删除：本地也无从更新，保持与权威快照一致即可
+            return camp ? applyCamp(camp) : false;
+        }
+        if (kind && kind !== 'structure') return false;
+
+        // 2) 按 id 定位工事/营地/基地（旧事件只有 targetStructureId）
+        if (sid) {
+            let fort = fm && fm.structures && typeof fm.structures.get === 'function' ? fm.structures.get(sid) : null;
+            if (fort) return applyFort(fort);
+            if (sm && sm.trainingCamps && sm.trainingCamps[sid]) return applyCamp(sm.trainingCamps[sid]);
+            const base = sm && typeof sm.getBase === 'function' && /^base_([12])$/.exec(sid);
+            if (base) return applyBase(sm.getBase(Number(base[1])));
+        }
+        // 3) 无 targetKind/未知 id 的旧/通用结构事件：按坐标识别工事 → 基地 → 训练营
+        if (!hasCell) return false;
+        let fort = fm && typeof fm.getStructureAt === 'function' ? fm.getStructureAt(row, col) : null;
+        if (fort) return applyFort(fort);
+        const base = sm && typeof sm.getLocationBase === 'function' ? sm.getLocationBase(row, col) : null;
+        if (base) return applyBase(base);
+        const camp = sm && typeof sm.getTrainingCampAt === 'function' ? sm.getTrainingCampAt(row, col) : null;
+        if (camp) return applyCamp(camp);
+        return false;
     }
 
     /**

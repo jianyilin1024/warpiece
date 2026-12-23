@@ -116,6 +116,14 @@ else:
   → 血条更新
 ```
 
+### 2.5.1 在线攻击上传/权威回放（2026-12-23 夜审计）
+
+- **只要命中就发 `attack` intent**：伤害为 0 但有护甲耐久下降（近战被护甲完全吸收时仍扣 1 点耐久；斧兵额外碎甲）、盾牌吸收/破盾、回合外首次免疫、火攻等状态命中，都算一次已执行攻击，必须同步权威并消耗对应「已攻击」锁；不能只按「血量下降/总伤害 > 0」判断。
+- **基地/训练营**：攻击命中即广播带 `targetKind`（base/trainingCamp）、`targetRow/Col`、`remainingHealth`、`damage`（基地含 `armorDurability`）的 attack 事件；权威重放同一次攻击并接受；对手端即时更新基地/训练营血量。
+- **投掷者民夫**：攻击统一走 `AttackManager` 管线（护甲/盾/状态/死亡/广播）；权威 `_dispatchAttack` 按阵型组/攻击范围/已用门禁重放，不扣 AP，组/成员标记本回合已使用。
+- **回合外迎击**：剑士/长矛的迎击由触发它的移动或行动 intent 在权威端随 `movement_manager` 重放；防守方客户端不再额外发 `attack` intent（会被判攻击者非当前行动方）。
+- **骑士/骑士学徒**：没有单独主动攻击入口，伤害来自移动后自动攻击（随 move intent 重放）；单独 `attack` intent 判 `illegal_attack`，不再落入 `_simpleAttack`。**象兵**：`attack` intent 按真实规则回放（有近战目标时 3×3、16 伤/破甲 4；否则远程 8 伤/破甲 2；不扣 AP；一回合一次）。
+
 ### 2.6 盾牌保护机制（`battle_manager.js:200-410`）
 
 - **激活条件**：盾兵 `shieldMode === 'erected'` 且 `shield.health > 0`

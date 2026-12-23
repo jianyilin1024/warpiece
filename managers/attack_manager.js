@@ -505,16 +505,55 @@ class AttackManager {
 
     _processBaseHit(base, attacker, baseDamage, row, col) {
         const enemyPlayer = attacker.player === 1 ? 2 : 1;
+        const beforeHp = Number(base && base.health) || 0;
         this.game.damageBase(enemyPlayer, baseDamage);
+        const hpLoss = Math.max(0, beforeHp - (Number(base && base.health) || 0));
         // 建筑格没有棋子元素，由 showDamageEffect 退化为「只在格子上显示数字」
         this._showDamageEffect(row, col, baseDamage);
+        // 在线：基地没有棋子 id，旧实现完全没有 broadcast('attack') → 客户端根本不产 attack intent，
+        // 服务端从未重放这次攻击（本地扣基地血/护甲、服务端不知道；无 AP 的攻击即使发了 intent 也会被
+        // _judge 判 illegal_attack）。这里与结构受击对齐：发带 targetRow/targetCol 的 attack 事件/意图。
+        this._broadcastPropertyHit('base', base, attacker, row, col, hpLoss);
         return { entity: base, entityType: 'base', damage: baseDamage, killed: false };
     }
 
     _processTrainingCampHit(camp, attacker, baseDamage, row, col) {
+        const beforeHp = Number(camp && camp.health) || 0;
         this.game.structureManager.damageTrainingCamp(camp.id, baseDamage);
+        const hpLoss = Math.max(0, beforeHp - (Number(camp && camp.health) || 0));
         this._showDamageEffect(row, col, baseDamage);
+        // 在线：训练营同基地，旧实现无 attack 广播 → 本地训练营掉血但服务端不重放。
+        this._broadcastPropertyHit('trainingCamp', camp, attacker, row, col, hpLoss);
         return { entity: camp, entityType: 'trainingCamp', damage: baseDamage, killed: false };
+    }
+
+    /**
+     * 基地/训练营受击的联机广播（无棋子 id 的“地块型”目标）。
+     * 客户端：broadcast('attack') → OnlineSyncManager._toIntent → { type:'attack', from, target:{row,col} }。
+     * 服务端：收集为 authority_events 的 attack 事件，对手可按 targetRow/targetCol 即时更新基地/训练营血量。
+     * 不依赖棋子 id；字段保持与 _broadcastUnitHit 一致（attackerId/attackerRow/attackerCol/targetRow/targetCol）。
+     */
+    _broadcastPropertyHit(kind, entity, attacker, row, col, hpLoss) {
+        if (!attacker || !entity) return false;
+        if (!this.game.isOnlineMode || !this.game.onlineSync || this.game.onlineSync._receiving) return false;
+        if (this.game.aimedAttackManager && typeof this.game.aimedAttackManager.shouldSuppressBroadcast === 'function' &&
+            this.game.aimedAttackManager.shouldSuppressBroadcast(attacker)) return false;
+        const enemyPlayer = attacker.player === 1 ? 2 : 1;
+        const data = {
+            targetId: null,
+            targetKind: kind,
+            targetPlayer: entity.player != null ? entity.player : enemyPlayer,
+            remainingHealth: Math.max(0, Number(entity.health) || 0),
+            damage: Math.max(0, Number(hpLoss) || 0),
+            attackerId: attacker.id || null,
+            attackerRow: attacker.row,
+            attackerCol: attacker.col,
+            targetRow: row,
+            targetCol: col
+        };
+        if (kind === 'base' && entity.armor) data.armorDurability = Number(entity.armor.durability) || 0;
+        this.game.onlineSync.broadcast('attack', data);
+        return true;
     }
 
     /**
