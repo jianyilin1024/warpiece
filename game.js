@@ -723,6 +723,20 @@ class WarPieceGame {
         const LS = (typeof window !== 'undefined') ? window.LoadoutSelection : null;
         if (!DL || !LS || typeof LS.open !== 'function') return false;
         const myId = Number(this.onlinePlayerId) === 2 ? 2 : 1;
+        // 在线续玩/重连：首帧权威快照可能晚于 initializeGame；先等它应用，避免把“快照已带 loadout 的续玩局”
+        // 误判为未选卡而弹出选卡界面（随后 setLoadout 在战斗阶段会被服务端 bad_phase 拒绝）。
+        // 新局首帧通常很快；最多等 1.5s 兜底，且快照到达后会主动关闭已误开的选卡。
+        if (!this._authoritySnapshotApplied) {
+            const waitStart = Date.now();
+            while (!this._authoritySnapshotApplied && Date.now() - waitStart < 1500) {
+                await new Promise((resolve) => setTimeout(resolve, 100));
+            }
+        }
+        // 快照已显示当前处于战斗/已准备（续玩），或已带 loadout：不弹选卡
+        if (this.isPreparationPhase === false) {
+            this._onlineLoadoutFlowShown = true;
+            return false;
+        }
         let cur = null;
         try { cur = DL.getLoadout(this, myId); } catch (_) { cur = null; }
         if (cur && cur.legacy === false) { this._onlineLoadoutFlowShown = true; return false; }
@@ -731,6 +745,29 @@ class WarPieceGame {
         if (!res || res.cancelled) return false;
         this._onlineLoadoutSent = true;
         return true;
+    }
+
+    /**
+     * 权威快照/在线状态应用后：若续玩快照已带 loadout，而本地误弹了在线选卡界面，立即关闭并继续布阵。
+     * 不发送 setLoadout（服务端在战斗阶段会拒绝）；不触碰已经由玩家提交的选卡。
+     */
+    _dismissStaleOnlineLoadoutAfterSnapshot() {
+        try {
+            if (!this.isOnlineMode || this.gameMode !== 'deployment' || this._onlineLoadoutSent) return;
+            const LS = (typeof window !== 'undefined') ? window.LoadoutSelection : null;
+            if (!LS || typeof LS.isOpen !== 'function' || !LS.isOpen()) return;
+            const DL = (typeof window !== 'undefined') ? window.DeploymentLoadout : null;
+            const myId = Number(this.onlinePlayerId) === 2 ? 2 : 1;
+            let cur = null;
+            try { cur = DL && DL.getLoadout(this, myId); } catch (_) { cur = null; }
+            if (cur && cur.legacy === false) {
+                this._onlineLoadoutFlowShown = true;
+                try { LS.close(); } catch (_) { /* ignore */ }
+                if (this.displayManager && this.displayManager.showMessage) {
+                    this.displayManager.showMessage('已恢复本局选卡，继续上局');
+                }
+            }
+        } catch (_) { /* 选卡恢复失败不影响对局 */ }
     }
     
     isPositionInBase(row, col, player) {
@@ -1710,6 +1747,9 @@ class WarPieceGame {
                 meta: snapshot.meta || null,
                 save: snapshot.save
             };
+            this._authoritySnapshotApplied = true;
+            // 续玩首帧到达前可能误弹了在线选卡；若快照已带本局 loadout，立即关闭
+            this._dismissStaleOnlineLoadoutAfterSnapshot();
         } catch (err) {
             console.error('[Online] 应用权威快照失败:', err);
         }
@@ -1913,6 +1953,8 @@ class WarPieceGame {
         this._pendingOnlineStateTries = 0;
         try {
             this.saveManager.applySaveData(stateData);
+            this._authoritySnapshotApplied = true;
+            this._dismissStaleOnlineLoadoutAfterSnapshot();
 
             this.reloadAllPieces();
 

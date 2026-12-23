@@ -190,7 +190,12 @@ class MovementManager {
             pieceElement = piecesLayer.querySelector(`[data-row="${minRow}"][data-col="${minCol}"]`);
         }
         
-        if (!pieceElement) return;
+        if (!pieceElement) {
+            // 3.0 在线 BUG 修补：滚动投影切换/主 pieces-layer 短暂失效时 DOM 可能找不到，
+            // 但规则层已移动成功；必须继续回调更新选中态/攻击范围，不能把 selectedPiece 留在旧格。
+            if (onComplete) onComplete(null);
+            return;
+        }
         
         let targetMinRow = toRow;
         let targetMinCol = toCol;

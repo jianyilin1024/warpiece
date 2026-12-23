@@ -1575,7 +1575,8 @@ class AuthoritativeMatch {
             const shieldHealth = u.shield ? (u.shield.health !== undefined ? u.shield.health : u.shield) : 0;
             snap.units.set(u.id, {
                 health: u.health, row: u.row, col: u.col, isDead: !!u.isDead,
-                shieldHealth, shieldMode: u.shieldMode || 'raised'
+                shieldHealth, shieldMode: u.shieldMode || 'raised',
+                armorDurability: u.armor ? (Number(u.armor.durability) || 0) : 0
             });
         }
         if (intent && (intent.type === 'attack' || intent.type === 'move')) {
@@ -1673,8 +1674,20 @@ class AuthoritativeMatch {
                     }
                     return false;
                 })();
+                // 命中但生命未变的情况同样可能是一次生效攻击：
+                //  - 护甲耐久被削（斧兵/近战碎甲）；
+                //  - 伤害被护甲/临时生命完全吸收、骑士首击免疫、只附加状态（火焰攻击灼烧）等，
+                //    此时会有 attack（或状态）事件产出，且目标仍存活。
+                const armorDamaged = (() => {
+                    if (!outcome || !outcome.targetId) return false;
+                    const b = before.units.get(outcome.targetId);
+                    const a = after.units.get(outcome.targetId);
+                    if (!b || !a) return false;
+                    return (Number(a.armorDurability) || 0) < (Number(b.armorDurability) || 0);
+                })();
+                const hitWithEffect = produced && !!targetUnit;
                 const structureDamaged = produced && !targetUnit && !shieldDamaged;
-                if (!damaged && !apSpent && !structureDamaged && !shieldDamaged) {
+                if (!damaged && !apSpent && !structureDamaged && !shieldDamaged && !armorDamaged && !hitWithEffect) {
                     return { ok: false, code: 'illegal_attack', error: '规则不允许这次攻击（射程/行动点/状态限制）' };
                 }
                 return {

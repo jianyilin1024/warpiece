@@ -531,6 +531,11 @@ class SaveManager {
             this.game.aliveUnits = new Set();
         }
         this.game.deadUnits = new Set();
+        // 权威快照/回滚会恢复整盘存活状态：清掉本地死亡记录（尤其本地预测击杀后被拒绝回滚的单位），
+        // 否则残留的 deadUnitBoard 记录会让该单位下一次真实死亡被当成重复死亡而留在场上。
+        if (this.game.deadUnitBoard && typeof this.game.deadUnitBoard.clear === 'function') {
+            this.game.deadUnitBoard.clear();
+        }
         const piecesLayer = document.getElementById('pieces-layer');
         if (piecesLayer) piecesLayer.innerHTML = '';
         

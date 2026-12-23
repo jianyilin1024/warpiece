@@ -29,7 +29,10 @@ class DeadUnitBoard {
      */
     recordDeath(piece, round, phase) {
         if (!piece) return;
-        if (this._store.has(piece.id)) return; // 防重复
+        // 防重复：已经死亡且已有记录才跳过。
+        // 注意不能只按 _store 判断：在线回滚/快照会把被本地误杀的单位恢复为存活（isDead=false），
+        // 若旧死亡记录还在，下一次真实死亡会被这里提前 return 拦掉 → 单位不离开 grid/registry。
+        if (this._store.has(piece.id) && piece.isDead) return;
 
         const turnMgr = this.game.turnManager;
         const playerMgr = this.game.playerManager;
@@ -68,8 +71,8 @@ class DeadUnitBoard {
 
         // 从 selectedPieces 中移除
         if (this.game.selectedPiece &&
-            this.game.selectedPiece.row === piece.row &&
-            this.game.selectedPiece.col === piece.col) {
+            (this.game.selectedPiece.id === piece.id ||
+             (this.game.selectedPiece.row === piece.row && this.game.selectedPiece.col === piece.col))) {
             this.game.selectedPiece = null;
         }
         if (this.game.selectedPieces && this.game.selectedPieces.length > 0) {
@@ -82,6 +85,39 @@ class DeadUnitBoard {
         // 清理 formations 标记
         if (piece.formations) piece.formations.clear();
         piece.formationStatus = false;
+
+        // 盾兵死亡：盾牌、减伤状态与保护范围/指示器必须一起失效；
+        // 否则“盾兵死了但盾还在”，BattleManager.checkShieldProtection 仍会按这把盾挡攻击。
+        if (piece.type === 'shield_bearer') {
+            piece.shield = null;
+            piece.shieldMode = 'broken';
+            piece.shieldBroken = true;
+        }
+        // 从玩家单位列表移除（playerManager.players[p].units 用于上限/UI 统计）
+        try {
+            const pu = this.game.playerManager && this.game.playerManager.players &&
+                this.game.playerManager.players[piece.player] && this.game.playerManager.players[piece.player].units;
+            if (Array.isArray(pu)) {
+                const idx = pu.indexOf(piece);
+                if (idx !== -1) pu.splice(idx, 1);
+            }
+        } catch (_) { /* ignore */ }
+        if (this.game.deadUnits && typeof this.game.deadUnits.add === 'function') {
+            this.game.deadUnits.add(piece);
+        }
+        try {
+            const sm = this.game.statusManager;
+            if (sm && typeof sm.removeStatus === 'function' && typeof StatusManager !== 'undefined' &&
+                StatusManager.STATUS_TYPES && StatusManager.STATUS_TYPES.IMPACT_RESISTANCE) {
+                sm.removeStatus(piece, StatusManager.STATUS_TYPES.IMPACT_RESISTANCE);
+            }
+        } catch (_) { /* 状态清理失败不影响死亡 */ }
+        // 盾兵保护范围/指示器重算：死亡单位已从 grid 清除，其保护格随之消失
+        try {
+            if (this.game.shieldBearerManager && typeof this.game.shieldBearerManager.updateAllShieldBearersProtectionRange === 'function') {
+                this.game.shieldBearerManager.updateAllShieldBearersProtectionRange();
+            }
+        } catch (_) { /* 表现层失败不影响死亡 */ }
 
         // 构建死亡记录
         const deadRecord = {

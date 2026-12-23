@@ -17,7 +17,7 @@ class UnitRenderer {
             case 'spearman': this._renderSpearman(container, p, imagePrefix); break;
             case 'thrower_civilian': this._renderThrowerCivilian(container, p, imagePrefix); break;
             case 'strongman': this._renderStrongman(container, p, imagePrefix); break;
-            case 'shield_bearer': this._renderShieldBearer(container, p, imagePrefix); break;
+            case 'shield_bearer': this._renderShieldBearer(container, p, imagePrefix, unitData); break;
             case 'archer': this._renderArcher(container, unitData, p, imagePrefix); break;
             case 'crossbowman': this._renderCrossbowman(container, unitData, p, imagePrefix); break;
             case 'cavalry': this._renderCavalry(container, unitData, p, imagePrefix); break;
@@ -115,15 +115,32 @@ class UnitRenderer {
         el.style.transformOrigin = 'center center';
     }
 
-    static _renderShieldBearer(el, p, pref) {
+    static _renderShieldBearer(el, p, pref, unitData) {
         el.classList.add('shield-bearer');
         el.style.backgroundImage = this._img(this._base(p, pref));
         el.style.backgroundSize = 'cover';
         el.style.backgroundPosition = 'center';
         const armorOverlay = this._overlay(`${pref}images/armor and weapon/armor.png`, 'armor-overlay', 1);
         el.appendChild(armorOverlay);
-        const shieldOverlay = this._overlay(`${pref}images/armor and weapon/shields/shield.png`, 'shield-overlay', 2);
-        shieldOverlay.style.transform = 'rotate(-45deg)';
+        // 盾牌外观必须跟随单位状态：raised=抬起盾牌（默认 -45°）、erected=举盾（正面 0°、shield2）、
+        // broken=破盾。旧实现无条件画 raised，导致跨回合/读档/权威快照 reloadAllPieces 后
+        // 逻辑仍为 erected（保护范围/状态都在）但画面变成抬起盾牌（公共 BUG w3vx）。
+        const mode = unitData && unitData.shieldMode;
+        const broken = !!(unitData && (unitData.shieldBroken || mode === 'broken'));
+        let shieldSrc;
+        let shieldRot;
+        if (broken) {
+            shieldSrc = `${pref}images/armor and weapon/shields/broken_shield.png`;
+            shieldRot = '-45deg';
+        } else if (mode === 'erected') {
+            shieldSrc = `${pref}images/armor and weapon/shields/shield2.png`;
+            shieldRot = '0deg';
+        } else {
+            shieldSrc = `${pref}images/armor and weapon/shields/shield.png`;
+            shieldRot = '-45deg';
+        }
+        const shieldOverlay = this._overlay(shieldSrc, 'shield-overlay', 2);
+        shieldOverlay.style.transform = `rotate(${shieldRot})`;
         el.appendChild(shieldOverlay);
     }
 
@@ -136,7 +153,9 @@ class UnitRenderer {
         flash.className = 'bow-flash';
         flash.src = `${pref}images/armor and weapon/bow_flash/bow_flash_0.png`;
         flash.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:2;';
-        flash.style.transform = `rotate(${this._dirRotation(unitData.direction || 'right')})`;
+        // 注意必须带 deg：_dirRotation 返回数字角度；此前拼成 rotate(270)（缺单位）被浏览器丢弃，
+        // 导致非 right 朝向的弓手在跨回合/快照/读档重绘后弓方向被重置回默认 right（公共 BUG w3vx）。
+        flash.style.transform = `rotate(${this._dirRotation(unitData.direction || 'right')}deg)`;
         flash.style.transformOrigin = 'center center';
         el.appendChild(flash);
     }
@@ -150,7 +169,7 @@ class UnitRenderer {
         flash.className = 'crossbow-flash';
         flash.src = `${pref}images/armor and weapon/crossbow_flash/crossbow_1.png`;
         flash.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:2;';
-        flash.style.transform = `rotate(${this._dirRotation(unitData.direction || 'right')})`;
+        flash.style.transform = `rotate(${this._dirRotation(unitData.direction || 'right')}deg)`;
         flash.style.transformOrigin = 'center center';
         el.appendChild(flash);
     }
@@ -168,7 +187,7 @@ class UnitRenderer {
         bowFlash.className = 'bow-flash';
         bowFlash.src = `${pref}images/armor and weapon/bow_flash/bow_flash_0.png`;
         bowFlash.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:2;display:none;';
-        bowFlash.style.transform = `rotate(${this._dirRotation(dir)})`;
+        bowFlash.style.transform = `rotate(${this._dirRotation(dir)}deg)`;
         bowFlash.style.transformOrigin = 'center center';
         el.appendChild(bowFlash);
     }
@@ -279,6 +298,144 @@ class UnitRenderer {
         el.style.backgroundImage = this._img(this._base(p, pref));
         el.style.backgroundSize = 'cover';
         el.style.backgroundPosition = 'center';
+    }
+
+    /* ═══════════ 远程投射物（对手端表现） ═══════════
+     * 服务端权威只把 attack 事件发给对手，且不重放攻击者的本地动画；对手端此前只扣血/飘字，
+     * 看不到箭矢飞行。这里按 attack 事件里的 attacker/target 坐标还原与本端一致的箭矢动画
+     * （只做表现，不改任何规则/血量；本端预测动画仍由各 UnitManager.flyProjectile 播放）。
+     */
+    /** 依据攻击者兵种返回 {image, className}；非远程箭矢返回 null */
+    static projectileSpecForAttacker(attacker, data) {
+        const type = (attacker && attacker.type) || (data && data.attackerType) || null;
+        if (type === 'archer') {
+            return { image: 'images/armor and weapon/bow_flash/arrow.png', className: 'arrow-projectile' };
+        }
+        if (type === 'crossbowman') {
+            return { image: 'images/armor and weapon/crossbow_flash/crossbow_arrow.png', className: 'crossbow-arrow-projectile' };
+        }
+        if (type === 'cavalry') {
+            const mode = (attacker && attacker.cavalryMode) || (data && data.attackerCavalryMode) || 'melee';
+            if (mode === 'archer') {
+                return { image: 'images/armor and weapon/bow_flash/arrow.png', className: 'arrow-projectile' };
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 从一条 attack 规则事件解析远程投射物参数。
+     * 事件只需带 attackerRow/attackerCol/targetRow/targetCol；攻击者兵种优先查本端
+     * unitRegistry/grid，查不到时可退回 data.attackerType / data.attackerCavalryMode。
+     * @returns {Object|null} 可直接传给 playProjectile 的参数
+     */
+    static remoteProjectileForAttack(data, game) {
+        if (!data) return null;
+        const fromRow = Number(data.attackerRow);
+        const fromCol = Number(data.attackerCol);
+        const toRow = Number(data.targetRow);
+        const toCol = Number(data.targetCol);
+        if (![fromRow, fromCol, toRow, toCol].every(Number.isFinite)) return null;
+        let attacker = null;
+        try {
+            if (data.attackerId && game && game.unitRegistry && typeof game.unitRegistry.getById === 'function') {
+                attacker = game.unitRegistry.getById(data.attackerId);
+            }
+            if (!attacker && game && game.grid && game.grid[fromRow]) {
+                attacker = game.grid[fromRow][fromCol] || null;
+            }
+        } catch (_) { /* ignore */ }
+        const spec = this.projectileSpecForAttacker(attacker, data);
+        if (!spec) return null;
+        // 与 archer/cavalry 本端 fireArrow 的 atan2 角度一致：right=0°、down=90°、left=180°、up=-90°(270°)
+        const rotation = Math.atan2(toRow - fromRow, toCol - fromCol) * 180 / Math.PI;
+        const distance = Math.abs(toRow - fromRow) + Math.abs(toCol - fromCol);
+        return {
+            image: spec.image,
+            className: spec.className,
+            fromRow, fromCol, toRow, toCol,
+            rotation,
+            duration: Math.min(220, Math.max(90, distance * 20))
+        };
+    }
+
+    /**
+     * 播放一支投射物（与 UnitManager.flyProjectile 同一套样式/飞行动画，独立于攻击结算）。
+     * 无 DOM（服务端沙箱/纯无头规则测试）时安全返回 false。
+     */
+    static playProjectile(opts = {}) {
+        if (typeof document === 'undefined' || !document || typeof document.getElementById !== 'function') return false;
+        const mapContainer = document.getElementById('map-container');
+        if (!mapContainer || typeof document.createElement !== 'function') return false;
+        const { image, className = 'arrow-projectile', fromRow, fromCol, toRow, toCol, rotation, duration } = opts;
+        if (typeof image !== 'string' || !image) return false;
+        if (![fromRow, fromCol, toRow, toCol].every(v => Number.isFinite(Number(v)))) return false;
+        const gridCfg = (typeof GAME_CONFIG !== 'undefined' && GAME_CONFIG && GAME_CONFIG.GRID) || {};
+        const cellSize = gridCfg.CELL_SIZE || 30;
+        const gap = gridCfg.GAP != null ? gridCfg.GAP : 1;
+        const degrees = typeof rotation === 'number' ? rotation : this._dirRotation(rotation || 'right');
+
+        const projectile = document.createElement('img');
+        projectile.src = image;
+        projectile.className = className;
+        projectile.style.position = 'absolute';
+        projectile.style.zIndex = '100';
+        projectile.style.pointerEvents = 'none';
+        projectile.style.transformOrigin = 'center center';
+        projectile.style.display = 'block';
+        projectile.style.transform = `rotate(${degrees}deg)`;
+
+        const startLeft = fromCol * (cellSize + gap) + cellSize / 2;
+        const startTop = fromRow * (cellSize + gap) + cellSize / 2;
+        const endLeft = toCol * (cellSize + gap) + cellSize / 2;
+        const endTop = toRow * (cellSize + gap) + cellSize / 2;
+        projectile.style.left = `${startLeft}px`;
+        projectile.style.top = `${startTop}px`;
+        mapContainer.appendChild(projectile);
+
+        let finished = false;
+        let started = false;
+        const timers = [];
+        const pushTimer = (fn, ms) => {
+            const t = setTimeout(fn, ms);
+            if (t && typeof t.unref === 'function') t.unref();
+            timers.push(t);
+            return t;
+        };
+        const finish = () => {
+            if (finished) return;
+            finished = true;
+            for (const t of timers) clearTimeout(t);
+            try { if (projectile.parentNode) projectile.parentNode.removeChild(projectile); } catch (_) { /* ignore */ }
+        };
+        const fly = () => {
+            if (finished || started) return;
+            started = true;
+            const width = projectile.offsetWidth || 0;
+            const height = projectile.offsetHeight || 0;
+            const distance = Math.abs(toRow - fromRow) + Math.abs(toCol - fromCol);
+            const ms = duration || Math.min(200, Math.max(60, distance * 20));
+            const start = Date.now();
+            const animate = () => {
+                if (finished) return;
+                const progress = Math.min((Date.now() - start) / Math.max(1, ms), 1);
+                projectile.style.left = `${startLeft + (endLeft - startLeft) * progress - width / 2}px`;
+                projectile.style.top = `${startTop + (endTop - startTop) * progress - height / 2}px`;
+                if (progress < 1) {
+                    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(animate);
+                    else pushTimer(animate, 16);
+                } else {
+                    finish();
+                }
+            };
+            animate();
+        };
+        projectile.onload = fly;
+        projectile.onerror = finish;
+        // 缓存图/无 onload 环境：短延时启动；最长兜底清理，避免残留 DOM
+        pushTimer(fly, 60);
+        pushTimer(finish, 2500);
+        return true;
     }
 
     static _dirRotation(direction) {

@@ -294,6 +294,9 @@ class AttackManager {
             this.recordAttack(attackingPlayer, attackKey, pos.row, pos.col);
             anyTargetHandled = true;
 
+            // 火焰攻击：命中即施加灼烧（不要求本次造成生命伤害；被护甲/护盾/临时生命吸收也算命中）
+            if (targetPiece) this._applyFireAttackOnHit(targetPiece, attacker);
+
             // ★ 统一死亡处理
             if (targetPiece) this._checkAndHandleDeath(targetPiece);
         }
@@ -352,6 +355,10 @@ class AttackManager {
                 if (showVisualEffect) {
                     this._showDamageNumber(piece.row, piece.col, '免疫', { kind: 'block' });
                 }
+                // 免疫也算命中：火焰攻击仍应挂上灼烧（不造成伤害）
+                const immuneFire = this._applyFireAttackOnHit(piece, attacker);
+                // 联机：0 伤害的命中（含挂状态/消耗免疫）也要发 attack intent，否则服务端不重放本次攻击
+                this._broadcastUnitHit(piece, attacker, 0, immuneFire);
                 return { entity: piece, entityType: 'unit', damage: 0, killed: false };
             }
         }
@@ -385,21 +392,13 @@ class AttackManager {
 
         const armorDmg = this._handleAxeWarriorArmorDamage(piece, attacker, axeWarriorAttack, showVisualEffect);
 
-        // 联机：把命中结果实时同步给对手（回合结束时还会整状态同步一次兜底）
-        if (this.game.isOnlineMode && this.game.onlineSync && !this.game.onlineSync._receiving
-            && damageResult.actualDamage > 0) {
-            this.game.onlineSync.broadcast('attack', {
-                targetId: piece.id,
-                remainingHealth: Math.max(0, piece.health),
-                damage: damageResult.actualDamage,
-                armorDurability: piece.armor ? piece.armor.durability : undefined,
-                attackerId: attacker ? attacker.id : null,
-                attackerRow: attacker ? attacker.row : null,
-                attackerCol: attacker ? attacker.col : null,
-                targetRow: piece.row,
-                targetCol: piece.col
-            });
-        }
+        // 火焰攻击：只要命中就施加灼烧（无论伤害是否为 0 / 被护盾吸收 / 被护甲抵消）
+        const fireVal = this._applyFireAttackOnHit(piece, attacker);
+
+        // 联机：把命中结果实时同步给对手（回合结束时还会整状态同步一次兜底）。
+        // 造成伤害，或虽 0 伤害但命中挂上了状态/消耗了免疫 → 都要发 attack intent（服务端据此重放）；
+        // 纯 0 伤害且无状态变化的命中保持旧行为不发，避免无意义 intent。
+        this._broadcastUnitHit(piece, attacker, damageResult.actualDamage, fireVal);
 
         return {
             entity: piece,
@@ -409,6 +408,27 @@ class AttackManager {
             shieldDamaged: !!shieldInfo,
             shieldInfo
         };
+    }
+
+    /** 联机命中事件（同时是 attack intent 来源；服务端重放时收集给对手） */
+    _broadcastUnitHit(piece, attacker, actualDamage, fireVal) {
+        if (!this.game.isOnlineMode || !this.game.onlineSync || this.game.onlineSync._receiving) return false;
+        if (!(actualDamage > 0 || fireVal)) return false;
+        if (!piece || !attacker) return false;
+        const data = {
+            targetId: piece.id,
+            remainingHealth: Math.max(0, piece.health),
+            damage: actualDamage || 0,
+            armorDurability: piece.armor ? piece.armor.durability : undefined,
+            attackerId: attacker.id || null,
+            attackerRow: attacker.row,
+            attackerCol: attacker.col,
+            targetRow: piece.row,
+            targetCol: piece.col
+        };
+        if (fireVal) data.appliedStatus = { type: 'burning', value: fireVal };
+        this.game.onlineSync.broadcast('attack', data);
+        return true;
     }
 
     _processBaseHit(base, attacker, baseDamage, row, col) {
@@ -683,21 +703,29 @@ class AttackManager {
             });
         }
 
-        // 火焰攻击附加灼烧
-        if (attacker && this.game.statusManager &&
-            this.game.statusManager.hasStatus(attacker, StatusManager.STATUS_TYPES.FIRE_ATTACK) &&
-            actualDamage > 0) {
-            const fireVal = this.game.statusManager.getStatusValue(attacker, StatusManager.STATUS_TYPES.FIRE_ATTACK) || 3;
-            this.game.statusManager.addStatus(piece, StatusManager.STATUS_TYPES.BURNING, fireVal);
-            const newVal = fireVal - 1;
-            if (newVal <= 0) {
-                this.game.statusManager.removeStatus(attacker, StatusManager.STATUS_TYPES.FIRE_ATTACK);
-            } else {
-                this.game.statusManager.addStatus(attacker, StatusManager.STATUS_TYPES.FIRE_ATTACK, newVal);
-            }
-        }
-
         return { actualDamage: tempHealthDamage + (actualDamage > 0 ? actualDamage : 0), tempHealthDamage };
+    }
+
+    /**
+     * 火焰攻击命中结算：给目标挂灼烧，并把攻击者的火焰攻击点数 -1（每次命中都消耗，与伤害无关）。
+     * 命中判定由调用方（_processUnitHit / executeFormationAttack）完成；未命中/无效目标不会走到这里。
+     * 注意：必须只调用一次/每次命中，不能放进 _applyDamageToPiece（护盾完全吸收/免疫时不会进那里）。
+     */
+    _applyFireAttackOnHit(target, attacker) {
+        if (!attacker || !target) return 0;
+        const sm = this.game && this.game.statusManager;
+        if (!sm) return 0;
+        const ST = StatusManager.STATUS_TYPES;
+        if (!sm.hasStatus(attacker, ST.FIRE_ATTACK)) return 0;
+        const fireVal = sm.getStatusValue(attacker, ST.FIRE_ATTACK) || 3;
+        sm.addStatus(target, ST.BURNING, fireVal);
+        const newVal = fireVal - 1;
+        if (newVal <= 0) {
+            sm.removeStatus(attacker, ST.FIRE_ATTACK);
+        } else {
+            sm.addStatus(attacker, ST.FIRE_ATTACK, newVal);
+        }
+        return fireVal;
     }
 
     /**
@@ -808,22 +836,41 @@ class AttackManager {
     }
 
     _handleDeath(piece) {
-        if (this.game.deadUnitBoard) {
-            this.game.deadUnitBoard.recordDeath(piece);
-        } else {
-            // fallback
-            piece.isDead = true;
-            if (this.game.aliveUnits) this.game.aliveUnits.delete(piece);
+        if (!piece) return;
+        // 统一死亡收尾：走 game.handleUnitDeath（清 grid/registry/playerUnits、清盾与保护范围、清指示器、
+        // 在线模式广播 piece_death）；避免只记 DeadUnitBoard 导致“盾兵死了盾还在”“对手客户端不知道死亡”。
+        if (typeof this.game.handleUnitDeath === 'function') {
+            try { this.game.handleUnitDeath(piece); } catch (_) { /* 表现层失败仍要完成规则死亡 */ }
         }
+        // 兜底：测试桩/表现层失败的 handleUnitDeath 可能没有真正移出单位，这里补统一死亡清理
+        const stillAlive = !piece.isDead;
+        const stillInGrid = !!(this.game.grid && this.game.grid[piece.row] &&
+            this.game.grid[piece.row][piece.col] === piece);
+        const stillInRegistry = !!(this.game.unitRegistry && typeof this.game.unitRegistry.getById === 'function' &&
+            this.game.unitRegistry.getById(piece.id));
+        if (!stillAlive && !stillInGrid && !stillInRegistry) return;
+        if (this.game.deadUnitBoard && typeof this.game.deadUnitBoard.recordDeath === 'function') {
+            this.game.deadUnitBoard.recordDeath(piece);
+            return;
+        }
+        piece.isDead = true;
+        if (piece.type === 'shield_bearer') {
+            piece.shield = null;
+            piece.shieldMode = 'broken';
+            piece.shieldBroken = true;
+        }
+        if (this.game.grid && this.game.grid[piece.row] && this.game.grid[piece.row][piece.col] === piece) {
+            this.game.grid[piece.row][piece.col] = null;
+        }
+        if (this.game.unitRegistry && typeof this.game.unitRegistry.remove === 'function') {
+            try { this.game.unitRegistry.remove(piece); } catch (_) { /* ignore */ }
+        }
+        if (this.game.aliveUnits) this.game.aliveUnits.delete(piece);
     }
 
     _checkAndHandleDeath(piece) {
         if (piece.health <= 0 && !piece.isDead) {
             this._handleDeath(piece);
-            // 死亡动画
-            if (this.game.battleManager) {
-                this.game.battleManager.animatePieceRemoval(piece.row, piece.col, piece.id);
-            }
         }
     }
 

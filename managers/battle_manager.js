@@ -158,6 +158,9 @@ class BattleManager {
         const aliveUnits = this.game.unitRegistry ? this.game.unitRegistry.getAll() : (this.game.aliveUnits || this.game.pieces);
         
         for (const piece of aliveUnits) {
+            // 死亡/0 血单位（在线事件延迟、回滚残留、旧存档）绝不能再提供盾牌保护
+            if (!piece || piece.isDead || piece.isStructure) continue;
+            if (piece.health !== undefined && piece.health <= 0) continue;
             if (piece.type === 'shield_bearer' && piece.shieldMode === 'erected' && piece.shield) {
                 const shieldHealth = piece.shield.health !== undefined ? piece.shield.health : piece.shield;
                 if (shieldHealth <= 0) continue;

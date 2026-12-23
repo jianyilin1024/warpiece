@@ -179,9 +179,10 @@ class OnlineSyncManager {
 
     _applyAttack(data) {
         const target = this._findPiece(data.targetId);
-        if (!target) return;
+        if (!target || target.isDead) return;
 
-        target.health = data.remainingHealth;
+        const remaining = Math.max(0, Number(data.remainingHealth) || 0);
+        target.health = remaining;
 
         if (this.game.mouseHandler) {
             this.game.mouseHandler.showDamageNumberForPiece(target, data.damage, false);
@@ -194,6 +195,24 @@ class OnlineSyncManager {
                 const el = document.querySelector(`[data-piece-id="${target.id}"]`);
                 if (el) el.classList.remove('armored');
             }
+        }
+
+        // 火焰攻击等「命中即附加」状态：服务端把本次命中附加的状态随 attack 事件带过来，防守方即时同步
+        if (data.appliedStatus && this.game.statusManager && typeof this.game.statusManager.addStatus === 'function') {
+            try {
+                const st = data.appliedStatus;
+                this.game.statusManager.addStatus(target, st.type || 'burning', st.value != null ? st.value : 3);
+                if (this.game.displayManager && typeof this.game.displayManager.updateUnitInfo === 'function') {
+                    this.game.displayManager.updateUnitInfo(target);
+                }
+            } catch (_) { /* 状态同步失败时由回合快照兜底 */ }
+        }
+
+        // 权威端判定这次命中后生命归零：走与本地死亡/服务端重放同一套死亡收尾
+        // （由对手攻击击杀时服务端可能只发 attack 事件；这里不能只把血改成 0 留在场上）。
+        if (remaining <= 0) {
+            this._finalizeRemoteDeath(target, { row: target.row, col: target.col });
+            return;
         }
 
         const pieceElement = document.querySelector(`[data-piece-id="${target.id}"]`);
@@ -218,30 +237,86 @@ class OnlineSyncManager {
     }
 
     _applyDeath(data) {
-        const piece = this._findPiece(data.pieceId);
+        const piece = this._findPiece(data && data.pieceId);
         if (!piece) return;
+        this._finalizeRemoteDeath(piece, {
+            row: data && data.row != null ? data.row : piece.row,
+            col: data && data.col != null ? data.col : piece.col
+        });
+        this.game.checkGameEnd();
+    }
 
+    /**
+     * 远端确认死亡：与本地击杀/服务端重放共用同一套收尾。
+     *  - 清 grid / unitRegistry / playerUnits / aliveUnits / deadUnits / deadUnitBoard
+     *  - 盾兵：清盾（shield=null、shieldMode='broken'、shieldBroken=true）、移除减伤状态，重算保护范围/指示器
+     *  - 播放移除动画；不再把已死单位留在 registry/grid 里（否则会“盾还在/再次出现”）
+     */
+    _finalizeRemoteDeath(piece, pos) {
+        if (!piece) return;
+        const g = this.game;
+        const row = pos && pos.row != null ? pos.row : piece.row;
+        const col = pos && pos.col != null ? pos.col : piece.col;
+        if (typeof g.handleUnitDeath === 'function' && !piece.isDead) {
+            // 服务端事件位置与本地对象不一致时先对齐坐标，保证 grid 清理与动画落点正确
+            if (piece.row !== row || piece.col !== col) {
+                if (g.grid[piece.row] && g.grid[piece.row][piece.col] === piece) g.grid[piece.row][piece.col] = null;
+                piece.row = row;
+                piece.col = col;
+            }
+            try { g.handleUnitDeath(piece); } catch (_) { /* 表现层失败仍要完成死亡清理 */ }
+            const gridClean = !(g.grid && ((g.grid[row] && g.grid[row][col] === piece) ||
+                (g.grid[piece.row] && g.grid[piece.row][piece.col] === piece)));
+            const regClean = !(g.unitRegistry && typeof g.unitRegistry.getById === 'function' &&
+                g.unitRegistry.getById(piece.id));
+            if (piece.isDead && gridClean && regClean) return;
+        }
+        // 已标记死亡 / 测试桩没有 handleUnitDeath / 桩未真正清干净：显式兜底清理
         piece.isDead = true;
-        if (this.game.aliveUnits) this.game.aliveUnits.delete(piece);
-        if (this.game.deadUnits) this.game.deadUnits.add(piece);
-
-        if (piece.formations) piece.formations.clear();
-        piece.formationStatus = false;
-
+        if (piece.type === 'shield_bearer') {
+            piece.shield = null;
+            piece.shieldMode = 'broken';
+            piece.shieldBroken = true;
+        }
+        if (g.grid) {
+            if (g.grid[row] && g.grid[row][col] === piece) g.grid[row][col] = null;
+            if (g.grid[piece.row] && g.grid[piece.row][piece.col] === piece) g.grid[piece.row][piece.col] = null;
+        }
         if (piece.occupiedCells && piece.occupiedCells.length > 0) {
             for (const cell of piece.occupiedCells) {
-                if (this.game.grid[cell.row] && this.game.grid[cell.row][cell.col] === piece) {
-                    this.game.grid[cell.row][cell.col] = null;
+                if (g.grid && g.grid[cell.row] && g.grid[cell.row][cell.col] === piece) {
+                    g.grid[cell.row][cell.col] = null;
                 }
             }
-        } else {
-            if (this.game.grid[data.row] && this.game.grid[data.row][data.col] === piece) {
-                this.game.grid[data.row][data.col] = null;
-            }
         }
-
-        this.game.animatePieceRemoval(data.row, data.col, piece.id);
-        this.game.checkGameEnd();
+        if (g.unitRegistry && typeof g.unitRegistry.remove === 'function') {
+            try { g.unitRegistry.remove(piece); } catch (_) { /* ignore */ }
+        }
+        if (g.aliveUnits) g.aliveUnits.delete(piece);
+        if (g.deadUnits) g.deadUnits.add(piece);
+        try {
+            const pu = g.playerManager && g.playerManager.players &&
+                g.playerManager.players[piece.player] && g.playerManager.players[piece.player].units;
+            if (Array.isArray(pu)) {
+                const idx = pu.indexOf(piece);
+                if (idx !== -1) pu.splice(idx, 1);
+            }
+        } catch (_) { /* ignore */ }
+        if (g.deadUnitBoard && typeof g.deadUnitBoard.recordDeath === 'function') {
+            try { g.deadUnitBoard.recordDeath(piece); } catch (_) { /* ignore */ }
+        }
+        if (g.statusManager && typeof StatusManager !== 'undefined' &&
+            g.statusManager.removeStatus && StatusManager.STATUS_TYPES) {
+            try { g.statusManager.removeStatus(piece, StatusManager.STATUS_TYPES.IMPACT_RESISTANCE); } catch (_) { /* ignore */ }
+        }
+        try {
+            if (g.shieldBearerManager && typeof g.shieldBearerManager.updateAllShieldBearersProtectionRange === 'function') {
+                g.shieldBearerManager.updateAllShieldBearersProtectionRange();
+            }
+        } catch (_) { /* ignore */ }
+        try {
+            if (typeof g.animatePieceRemoval === 'function') g.animatePieceRemoval(row, col, piece.id);
+        } catch (_) { /* ignore */ }
     }
 
     _applyDrawCard() {

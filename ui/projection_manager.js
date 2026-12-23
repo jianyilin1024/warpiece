@@ -23,6 +23,12 @@ class MapProjectionManager {
         /** 网格单元格模板缓存：新建滚筒副本时 clone 模板，避免每次重建 1500 个 cell 的 JS/样式开销 */
         this._cellTemplate = null;
         this._cellTemplateKey = '';
+        /**
+         * syncAttackIndicators 生成的同步产物（各投影副本 + 主投影里被替换的红框）。
+         * 每次同步前必须整体清掉：旧代码只清管理器自己跟踪的原始指示器，副本被当成新源反复克隆，
+         * 一轮 ×(投影数) 指数膨胀（实测 10→50→250→1250→6250…），且移动后的旧范围不消失。
+         */
+        this._syncedIndicators = [];
         // 在 map-container 中创建或查找共享迷雾层
         this.fogCanvas = domCache.get('fog-layer');
         // 显式设置 map-container 的尺寸，覆盖 CSS width:fit-content 的约束
@@ -190,11 +196,15 @@ class MapProjectionManager {
             domCache.set('pieces-layer', piecesEl);
             // 隐藏原始锚点网格（移除 ID 避免冲突）
             const ag = document.getElementById('game-grid');
-            if (ag && ag.id === 'game-grid') {
-                // 注意：此时 ID 已被移到投影 0 的 gridEl 上，旧网格无 ID
+            if (ag && ag !== gridEl && ag.id === 'game-grid') {
+                // 只隐藏“真正的主投影之前那个旧锚点”；若旧锚点已不存在，绝不能把新建的 gridEl 自己隐藏掉
                 ag.removeAttribute('id');
                 ag.style.display = 'none';
             }
+            // 把 domCache 的 'game-grid' 也重定向到投影 0 的 gridEl。
+            // 之前它一直指向被隐藏的旧锚点：在线快照 setGridData() 会去重建隐藏旧网格，
+            // 投影 0 的格子永不更新，控制范围等按 domCache 挂载的覆盖层也挂到看不见的旧网格上。
+            domCache.set('game-grid', gridEl);
         } else {
             // 非主投影：从现有 pieces-layer 同步复制棋子
             this._syncPiecesToProjection(piecesEl, copyIndex);
@@ -231,6 +241,10 @@ class MapProjectionManager {
     }
 
     _destroyProjection(copyIndex) {
+        // 投影 0 是主交互区（#game-grid / #pieces-layer 与 domCache 锚点都在它上面），任何时候都不能销毁。
+        // 相机拖到远离原点（minCopy>0 或 maxCopy<0）时旧逻辑会把它删掉：#pieces-layer 消失、
+        // reloadAllPieces 抛错、幽灵副本没棋子可克隆，地图“越拖越坏”。
+        if (Number(copyIndex) === 0) return;
         const p = this.projections.get(copyIndex);
         if (p && p.root && p.root.parentNode) p.root.remove();
         this.projections.delete(copyIndex);
@@ -375,19 +389,71 @@ class MapProjectionManager {
 
     /* ---------- 攻击指示器同步（克隆 DOM 元素到各投影的格子） ---------- */
 
-    /** 将攻击指示器统一为标准 attack-indicator 画法，同步到所有投影 */
-    syncAttackIndicators() {
-        const selectors = '.attack-indicator,.attack-box,.archer-attack-indicator,.spear-attack,' +
+    /** 攻击指示器选择器（与各兵种管理器 / selection_manager 的清理列表保持一致） */
+    _indicatorSelectors() {
+        return '.attack-indicator,.attack-box,.archer-attack-indicator,.spear-attack,' +
             '.sword-attack,.cavalry-attack-indicator,.crossbowman-attack-indicator,' +
             '.mage-attack-indicator,.healer-attack-indicator,.knight-attack-indicator,' +
             '.elephant-ranged-attack-indicator,.elephant-melee-attack-indicator,' +
             '.strongman-attack-indicator,.thrower-attack-indicator';
+    }
+
+    /** 记录一个“同步产物”，方便下次同步 / 清除选择时精确移除 */
+    _trackSyncedIndicator(el) {
+        if (!el) return el;
+        try { el.dataset.projSynced = '1'; } catch (_) { /* ignore */ }
+        if (!Array.isArray(this._syncedIndicators)) this._syncedIndicators = [];
+        this._syncedIndicators.push(el);
+        return el;
+    }
+
+    /**
+     * 清掉上一轮 syncAttackIndicators 生成的副本（含主投影中被替换的红框）。
+     * 只删“同步产物 / 非主投影里的历史副本”，保留主投影/绝对层的原始指示器作为克隆源。
+     */
+    _clearSyncedIndicators() {
+        const tracked = this._syncedIndicators || [];
+        for (let i = 0; i < tracked.length; i++) {
+            const el = tracked[i];
+            if (el && el.parentNode) el.parentNode.removeChild(el);
+        }
+        if (Array.isArray(this._syncedIndicators)) this._syncedIndicators.length = 0;
+        if (typeof document === 'undefined' || !document.querySelectorAll) return;
+        // 兜底：带标记但未在数组里的产物（数组丢引用/跨投影残留）也清掉
+        try {
+            const marked = document.querySelectorAll('[data-proj-synced="1"]');
+            for (let i = 0; i < marked.length; i++) {
+                if (marked[i].parentNode) marked[i].parentNode.removeChild(marked[i]);
+            }
+        } catch (_) { /* ignore */ }
+        // 兼容旧版本遗留：非主投影里没有标记的副本也一并清除（主投影原始指示器保留供下面克隆）
+        const selectors = this._indicatorSelectors();
+        for (const [copyIndex, p] of this.projections) {
+            if (Number(copyIndex) === 0 || !p || !p.gridEl) continue;
+            const els = p.gridEl.querySelectorAll(selectors);
+            for (let i = 0; i < els.length; i++) {
+                if (els[i].parentNode) els[i].parentNode.removeChild(els[i]);
+            }
+        }
+    }
+
+    /** 将攻击指示器统一为标准 attack-indicator 画法，同步到所有投影（幂等，不累积副本） */
+    syncAttackIndicators() {
+        const selectors = this._indicatorSelectors();
+        // 先清上一轮同步产物：否则旧副本会被当成新源反复克隆（每轮 ×(投影数) 指数膨胀，
+        // 且移动后旧位置的范围永远不消失）。清完剩下的才是管理器画出的“源”指示器。
+        this._clearSyncedIndicators();
+        if (typeof document === 'undefined' || !document.querySelectorAll) return;
         const els = document.querySelectorAll(selectors);
         if (els.length === 0) return;
 
         for (let i = 0; i < els.length; i++) {
             const el = els[i];
-            const cell = el.closest('.cell');
+            // 防御：非主投影里的元素只可能是历史副本，不能再当源
+            const hostProj = el.closest ? el.closest('.map-projection') : null;
+            if (hostProj && hostProj.dataset && hostProj.dataset.copy !== undefined
+                && String(hostProj.dataset.copy) !== '0') continue;
+            const cell = el.closest ? el.closest('.cell') : null;
             let row, col;
             if (cell) {
                 row = parseInt(cell.dataset.row);
@@ -400,11 +466,12 @@ class MapProjectionManager {
             }
 
             // 收集颜色信息（用于统一画法）
-            const cs = getComputedStyle(el);
+            const cs = (typeof getComputedStyle === 'function') ? getComputedStyle(el) : {};
             const bgColor = cs.backgroundColor || 'rgba(255,0,0,0.15)';
             const borderColor = cs.borderTopColor || 'rgba(255,0,0,0.8)';
+            // 只有真正的粗框 attack-box / spear-attack 需要换画法；thrower 已是标准 attack-indicator，
+            // 且它保留 thrower-attack-indicator 类（clearThrowerAttackRange 按该类清理，不能改名丢掉）。
             const isRedBox = el.classList.contains('attack-box')
-                || el.classList.contains('thrower-attack-indicator')
                 || el.classList.contains('spear-attack');
 
             for (const [copyIdx, p] of this.projections) {
@@ -415,23 +482,38 @@ class MapProjectionManager {
                     // 红色攻击框（attack-box、thrower、spearman）→
                     // 不用原始 DOM（3px border + 60×60 畸变），
                     // 全部改用标准 attack-indicator 画法，只继承颜色
-                    if (copyIdx === 0) {
-                        // 替换投影 0 中的原始指示器
-                        el.remove();
+                    if (Number(copyIdx) === 0) {
+                        // 主投影：把原始红框“就地改造”成标准 attack-indicator 并移进对应格，保留为源（不标记）。
+                        // 这样重复 sync 时它只是普通的 attack-indicator，不会再生成一份；管理器 clear 时仍能
+                        // 通过自己 tracked 的原始引用把它移除（红框不会被丢成永远残留的旧范围）。
+                        el.className = 'attack-indicator';
+                        el.style.cssText = 'position:absolute;left:-1px;top:-1px;width:calc(100% + 2px);height:calc(100% + 2px);pointer-events:none;z-index:5';
+                        el.style.backgroundColor = bgColor;
+                        el.style.borderColor = borderColor;
+                        el.style.borderWidth = '2px';
+                        el.style.borderStyle = 'solid';
+                        el.dataset.row = row;
+                        el.dataset.col = col;
+                        if (el.parentNode !== projCell) projCell.appendChild(el);
+                    } else {
+                        const fresh = document.createElement('div');
+                        fresh.className = 'attack-indicator';
+                        fresh.style.cssText = 'position:absolute;left:-1px;top:-1px;width:calc(100% + 2px);height:calc(100% + 2px);pointer-events:none;z-index:5';
+                        fresh.style.backgroundColor = bgColor;
+                        fresh.style.borderColor = borderColor;
+                        fresh.style.borderWidth = '2px';
+                        fresh.style.borderStyle = 'solid';
+                        projCell.appendChild(fresh);
+                        this._trackSyncedIndicator(fresh);
                     }
-                    const fresh = document.createElement('div');
-                    fresh.className = 'attack-indicator';
-                    fresh.style.cssText = 'position:absolute;left:-1px;top:-1px;width:calc(100% + 2px);height:calc(100% + 2px);pointer-events:none;z-index:5';
-                    fresh.style.backgroundColor = bgColor;
-                    fresh.style.borderColor = borderColor;
-                    fresh.style.borderWidth = '2px';
-                    fresh.style.borderStyle = 'solid';
-                    projCell.appendChild(fresh);
                 } else {
                     // 标准指示器（已在 .cell 内，样式适配）→ 直接克隆
-                    if (copyIdx === 0) continue;
+                    if (Number(copyIdx) === 0) continue;
                     const dupe = el.cloneNode(true);
+                    // 克隆源可能带旧的同步标记（防御），统一重打标记
+                    try { dupe.dataset.projSynced = '1'; } catch (_) { /* ignore */ }
                     projCell.appendChild(dupe);
+                    this._trackSyncedIndicator(dupe);
                 }
             }
         }
@@ -439,14 +521,14 @@ class MapProjectionManager {
 
     /** 从所有投影的细胞中移除攻击指示器 */
     removeProjectionIndicators() {
-        const selectors = '.attack-indicator,.attack-box,.archer-attack-indicator,.spear-attack,' +
-            '.sword-attack,.cavalry-attack-indicator,.crossbowman-attack-indicator,' +
-            '.mage-attack-indicator,.healer-attack-indicator,.knight-attack-indicator,' +
-            '.elephant-ranged-attack-indicator,.elephant-melee-attack-indicator,' +
-            '.strongman-attack-indicator,.thrower-attack-indicator';
+        const selectors = this._indicatorSelectors();
+        this._clearSyncedIndicators();
         for (const [, p] of this.projections) {
+            if (!p || !p.gridEl) continue;
             const els = p.gridEl.querySelectorAll(selectors);
-            for (let i = 0; i < els.length; i++) els[i].remove();
+            for (let i = 0; i < els.length; i++) {
+                if (els[i].parentNode) els[i].parentNode.removeChild(els[i]);
+            }
         }
     }
 

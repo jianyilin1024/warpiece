@@ -718,6 +718,29 @@ async function testNewGameAndOnline() {
         assert(r2 === false, '预置单位地图应跳过选卡');
         return '已有 loadout / 预置单位地图均跳过 overlay';
     });
+    await check('N8 在线续玩恢复：isPreparationPhase=false / 已应用快照时 maybeShow 直接跳过；误弹的选卡在带 loadout 快照到达后关闭', async () => {
+        const game = makeNewGameInstance();
+        game.isOnlineMode = true; game.onlinePlayerId = 1; game.isPreparationPhase = false;
+        game._authoritySnapshotApplied = true;
+        game.deploymentConfig = { loadouts: { 1: DL.generateDefaultLoadout() } };
+        const r = await game.maybeShowOnlineLoadoutSelection();
+        assert(r === false && game._onlineLoadoutFlowShown === true, '已恢复战斗中的续玩局应跳过选卡');
+        // 模拟“快照已带 loadout，但选卡误开”：_dismissStaleOnlineLoadoutAfterSnapshot 应关闭且不提交
+        const w = g('window');
+        const realLS = w.LoadoutSelection;
+        let open = true, closed = false;
+        w.LoadoutSelection = { isOpen: () => open, close: () => { open = false; closed = true; } };
+        try {
+            const game2 = makeNewGameInstance();
+            game2.isOnlineMode = true; game2.onlinePlayerId = 2; game2.isPreparationPhase = false;
+            game2._onlineLoadoutSent = false; game2._onlineLoadoutFlowShown = true;
+            game2.deploymentConfig = { loadouts: { 2: DL.generateDefaultLoadout() } };
+            game2._dismissStaleOnlineLoadoutAfterSnapshot();
+            assert(open === false && closed === true, '误开的选卡应被关闭');
+            assert(game2._onlineLoadoutSent === false, '关闭选卡不应提交 setLoadout');
+        } finally { w.LoadoutSelection = realLS; }
+        return '战斗续玩跳过选卡；快照带 loadout 关闭误弹 overlay';
+    });
 }
 
 /* ───────────────────────── 9. 隐藏经营模式 ───────────────────────── */

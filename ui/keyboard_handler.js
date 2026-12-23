@@ -316,6 +316,21 @@ class KeyboardHandler {
         piecesToRotate.forEach(piece => {
             if (this.game.movementManager.changeDirection(piece, direction)) {
                 successCount++;
+                // 原地转向的即时视觉：changeDirection 只更新方向箭头，弓/弩贴图旋转需同步；
+                // 否则要等快照重绘才更新（滚动投影副本一并更新）。
+                if (piece && (piece.type === 'archer' || piece.type === 'crossbowman') && typeof UnitRenderer !== 'undefined') {
+                    try {
+                        const deg = UnitRenderer._dirRotation(piece.direction);
+                        const cls = piece.type === 'archer' ? '.bow-flash' : '.crossbow-flash';
+                        document.querySelectorAll(`.pieces-layer .piece[data-piece-id="${piece.id}"], .pieces-layer .piece[data-piece-id^="${piece.id}_p"]`).forEach(el => {
+                            const overlay = el.querySelector(cls);
+                            if (overlay) {
+                                overlay.style.transform = `rotate(${deg}deg)`;
+                                overlay.style.transformOrigin = 'center center';
+                            }
+                        });
+                    } catch (_) { /* 表现失败不影响转向 */ }
+                }
             }
         });
         
@@ -327,10 +342,80 @@ class KeyboardHandler {
         }
     }
 
+    /**
+     * 解析当前选中的轻骑兵。
+     * 正常路径走 SelectionManager.getSelectedUnits()（按 selectedPiece 的当前坐标查 grid）。
+     * 滚筒投影异常/被销毁、快照重建瞬间等场景下主 DOM 或 selectedPiece 坐标可能过期，
+     * 导致 getSelectedUnits() 返回 []，按 S 静默失效（公共 BUG q0i1 现场）。
+     * 这里补一条按 id / 对象引用解析真实单位的兜底，并把过期的 selectedPiece 校正回真实坐标。
+     */
+    _resolveSelectedCavalry() {
+        const game = this.game || {};
+        const currentPlayerId = game.playerManager ? game.playerManager.currentPlayerId : null;
+        let selected = [];
+        try {
+            if (game.selectionManager && typeof game.selectionManager.getSelectedUnits === 'function') {
+                selected = game.selectionManager.getSelectedUnits() || [];
+            }
+        } catch (_) { selected = []; }
+        const seen = new Set();
+        const out = [];
+        const push = (piece) => {
+            if (!piece || piece.isDead || piece.type !== 'cavalry' || (piece.health != null && piece.health <= 0)) return;
+            // 真实单位一定有 player；极简测试桩可能省略，此时不据此拒绝（保持旧行为）
+            if (currentPlayerId != null && piece.player != null && piece.player !== currentPlayerId) return;
+            const key = piece.id || piece;
+            if (seen.has(key)) return;
+            seen.add(key);
+            out.push(piece);
+        };
+        (selected || []).forEach(push);
+        if (out.length > 0) return out;
+
+        const findById = (id) => {
+            if (!id) return null;
+            try {
+                if (game.unitRegistry && typeof game.unitRegistry.getById === 'function') {
+                    const p = game.unitRegistry.getById(id);
+                    if (p && !p.isDead) return p;
+                }
+            } catch (_) { /* ignore */ }
+            try {
+                for (let r = 0; r < game.gridSizeY; r++) {
+                    const row = game.grid[r];
+                    if (!row) continue;
+                    for (let c = 0; c < game.gridSizeX; c++) {
+                        const p = row[c];
+                        if (p && p.id === id && !p.isDead) return p;
+                    }
+                }
+            } catch (_) { /* ignore */ }
+            return null;
+        };
+
+        const sp = game.selectedPiece;
+        if (sp) {
+            let piece = null;
+            try { piece = game.grid[sp.row] && game.grid[sp.row][sp.col]; } catch (_) { piece = null; }
+            if (!piece || piece.isDead || (sp.id && piece.id !== sp.id)) {
+                piece = findById(sp.id) || piece;
+            }
+            if (piece) {
+                push(piece);
+                if (piece.row !== sp.row || piece.col !== sp.col || (piece.id && sp.id && piece.id !== sp.id)) {
+                    try { game.selectedPiece = { row: piece.row, col: piece.col, id: piece.id }; } catch (_) { /* ignore */ }
+                }
+            }
+        }
+        if (out.length === 0 && Array.isArray(game.selectedPieces)) {
+            game.selectedPieces.forEach(push);
+        }
+        return out;
+    }
+
     handleSKey() {
-        const selectedUnits = this.game.selectionManager.getSelectedUnits();
-        const cavalry = selectedUnits.filter(p => p.type === 'cavalry');
-        
+        const cavalry = this._resolveSelectedCavalry();
+
         if (cavalry.length > 0 && this.game.cavalryManager) {
             cavalry.forEach(cavalryman => {
                 this.game.cavalryManager.toggleCavalryMode(cavalryman);

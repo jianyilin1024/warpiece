@@ -290,7 +290,15 @@ class FogOfWarManager {
             : this.game.playerManager.currentPlayerId;
         const viewPlayer = this._clampPlayer(currentPlayer || 1);
 
-        const grid = this.computeFogGridFor(viewPlayer);
+        // 纵观全局（权威模式）：globalViewPlayers 记录“本回合全图可见”的施放者。
+        // 服务端快照已给该玩家全亮 fogGrid/explored，但 applyAuthoritySnapshot 在 applySaveData 之后
+        // 还会调用 updateFog()；旧实现无条件按单位视野重算：explored 仍全 1（地形无雾），
+        // fogGrid 却缩回常规视野 → 只剩地形迷雾被撤、敌方单位仍被 applyFogVisibility 隐藏。
+        // 只要施放者仍在 globalViewPlayers 中，这里就必须维持全亮网格；回合结束服务端清掉该玩家后
+        // （或本地 turn:end → enableFog），再恢复常规视野计算。
+        const gv = this.game.globalViewPlayers;
+        const isGlobalView = !!(gv && typeof gv.has === 'function' && gv.has(viewPlayer));
+        const grid = isGlobalView ? new Array(rows * cols).fill(1) : this.computeFogGridFor(viewPlayer);
         if (!grid) return;
         // 先把“真实当前可见”并入永久探索，再叠加临时揭示（临时揭示不改变第一层/已探索）
         this._markExplored(viewPlayer, grid);

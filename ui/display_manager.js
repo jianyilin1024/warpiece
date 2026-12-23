@@ -433,6 +433,8 @@ class DisplayManager {
     renderPiece(row, col, player, pieceId) {
         const piecesLayer = domCache.get('pieces-layer');
         const piece = this.game.grid[row][col];
+        // 3.0 军旗/城墙/箭塔占位对象不是单位：不要用 UnitRenderer 默认单位图渲染
+        if (piece && piece.isStructure) return;
 
         const existingElement = piecesLayer.querySelector(`[data-piece-id="${pieceId}"]`);
         if (existingElement && piece && piece.occupiedCells && piece.occupiedCells.length > 1) {
@@ -735,7 +737,7 @@ class DisplayManager {
             for (let r = 0; r < this.game.gridSizeY; r++) {
                 for (let c = 0; c < this.game.gridSizeX; c++) {
                     const piece = this.game.grid[r][c];
-                    if (piece && piece.id && !piece.isDead && !seen.has(piece.id)) {
+                    if (piece && piece.id && !piece.isDead && !piece.isStructure && !seen.has(piece.id)) {
                         seen.add(piece.id);
                         units.push(piece);
                     }
@@ -747,6 +749,14 @@ class DisplayManager {
                 this.renderPiece(piece.row, piece.col, piece.player, piece.id);
             }
         }
+
+        // 3.0：pieces-layer 被清空会连军旗/城墙/箭塔 DOM 一起删掉，重绘单位后必须恢复结构覆盖层
+        // （否则在线快照/重连后建筑消失，或空 registry 回退把结构占位渲染成默认单位图）
+        try {
+            if (this.game.fortificationManager && typeof this.game.fortificationManager.refreshVisuals === 'function') {
+                this.game.fortificationManager.refreshVisuals();
+            }
+        } catch (_) { /* 结构重绘失败不影响单位显示 */ }
 
         if (this.game.healthBarController) this.game.healthBarController.updateAllHealthBars();
         this.applyFogVisibility();

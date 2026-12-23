@@ -755,6 +755,11 @@ function q(v) { return JSON.stringify(v); }
                 const g = game, bm = g.ballistaManager;
                 const b = g.playerManager.players[1].units.find(u => u.type === 'ballista' && !u.isDead);
                 const enemy = g.playerManager.players[2].units.find(u => u.id === '${manualSetup.targetId}');
+                // 3.0 修复后死亡单位会立即移出 playerManager.players[].units；若这一炮已击杀目标，
+                // 不再用已移除的 enemy 做瞄准诊断（manualAfter 会按 dead 判定）。
+                if (!enemy) {
+                    return { enemyGone: true, selected: g.selectedPiece, state: bm.getBallistaState(b), targets: [], beforeAim: 0, afterAim: 0 };
+                }
                 const beforeAim = bm.getBallistaAttackTargets(b).length;
                 bm._aimAtCell(b, enemy.row, enemy.col);
                 const afterAim = bm.getBallistaAttackTargets(b).length;
