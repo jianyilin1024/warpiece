@@ -126,7 +126,7 @@ class CrossbowmanManager extends UnitManager {
         return this.showRangeCells(cells, {
             className: 'attack-indicator crossbowman-attack-indicator',
             baseStyle: {
-                left: '-1px', top: '-1px', width: '30px', height: '30px',
+                left: '0', top: '0', width: '100%', height: '100%',
                 border: '2px solid red', backgroundColor: 'rgba(255, 0, 0, 0.3)', zIndex: '1'
             }
         });
@@ -182,6 +182,7 @@ class CrossbowmanManager extends UnitManager {
             this.setCrossbowmanState(piece, 1);
             piece.crossbowmanSpacePressedThisTurn = true;
             this.startReload(piece);
+            this.syncWindIntent(piece);
             // 上弦完成后立即显示瞄准射线（塔上灵活射击），避免“装了弦却看不到范围”
             const AM = this.game.aimedAttackManager;
             if (AM && AM.isFlexibleAimed(piece)) AM.showAimIndicators(piece);
@@ -205,6 +206,20 @@ class CrossbowmanManager extends UnitManager {
         }
         
         return false;
+    }
+
+    /**
+     * 在线权威：弩手“上弦”必须同步给服务端（状态 1 需跨回合保留）。
+     * 旧实现只在本地 setCrossbowmanState(1)，权威端始终是 0，下一回合快照把上弦状态清掉（BUG 4xvi）。
+     * 只走状态同步，不扣 AP/金币、不产生伤害；服务端 _doCrossbowWind 用同一规则校验并写状态。
+     */
+    syncWindIntent(piece) {
+        const g = this.game;
+        if (!piece || !g || g.isServerMode || !g.isOnlineMode || !g.authorityMode) return false;
+        if (g.onlineSync && g.onlineSync._receiving) return false;
+        if (!g.onlineBattle || !g.onlineBattle.connected || typeof g.onlineBattle.sendIntent !== 'function') return false;
+        g.onlineBattle.sendIntent({ type: 'crossbowWind', from: { row: piece.row, col: piece.col } });
+        return true;
     }
     
     /** 兼容入口：灵活射击不再按欧氏距离选“最近敌人”，改为当前瞄准射线上的目标（与指示器/实际命中一致） */

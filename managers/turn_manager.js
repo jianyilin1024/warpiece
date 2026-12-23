@@ -654,7 +654,10 @@ class TurnManager {
                     if (piece && piece.type === 'knight') {
                         if (piece.player === this.game.playerManager.currentPlayerId) {
                             this.game.knightManager.resetMoveDirection(piece.id);
+                            // 当前行动方的骑士不享受回合外免疫；同步旧兼容字段为 false（新判定不读取它）
+                            this.game.knightManager.setFirstAttackImmunity(piece.id, false);
                         } else {
+                            // 回合外免疫现为“整个对方回合持续生效”，每回合重置只是保持旧存档字段语义一致
                             this.game.knightManager.setFirstAttackImmunity(piece.id, true);
                         }
                     }

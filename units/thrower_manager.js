@@ -543,15 +543,16 @@ class ThrowerManager {
         const piecesLayer = document.getElementById('pieces-layer');
         const cellSize = 30; // 每个格子30px（调整为新 grid size）
         const gap = 2; // 格子间距1px（调整为新 gap size）
+        const pitch = cellSize + gap;
         
-        // 计算目标位置的中心点
-        const targetX = targetCol * (cellSize + gap) + cellSize / 2;
-        const targetY = targetRow * (cellSize + gap) + cellSize / 2;
+        // 计算目标位置的中心点（格距 32px，中心 = 格左上 + 16）
+        const targetX = targetCol * pitch + pitch / 2;
+        const targetY = targetRow * pitch + pitch / 2;
         
         // 为每个起始位置创建投掷物
         startPositions.forEach((startPos, index) => {
-            const startX = startPos.col * (cellSize + gap) + cellSize / 2;
-            const startY = startPos.row * (cellSize + gap) + cellSize / 2;
+            const startX = startPos.col * pitch + pitch / 2;
+            const startY = startPos.row * pitch + pitch / 2;
             
             // 创建投掷物元素
             const projectile = document.createElement('div');
@@ -606,8 +607,9 @@ class ThrowerManager {
         const gap = 2; // 格子间距1px（调整为新 gap size）
         
         // 计算爆炸位置的中心点
-        const centerX = col * (cellSize + gap) + cellSize / 2;
-        const centerY = row * (cellSize + gap) + cellSize / 2;
+        const pitch = cellSize + gap;
+        const centerX = col * pitch + pitch / 2;
+        const centerY = row * pitch + pitch / 2;
         
         // 创建爆炸元素
         const explosion = document.createElement('div');
@@ -1038,7 +1040,7 @@ class ThrowerManager {
             indicator.className = 'attack-indicator thrower-attack-indicator';
             indicator.dataset.row = pos.row;
             indicator.dataset.col = pos.col;
-            indicator.style.cssText = 'position:absolute;left:-1px;top:-1px;width:calc(100% + 2px);height:calc(100% + 2px);pointer-events:none;z-index:5;opacity:0.6;border-style:dashed';
+            indicator.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;box-sizing:border-box;pointer-events:none;z-index:5;opacity:0.6;border-style:dashed';
 
             if (direction === 'vertical') {
                 indicator.style.backgroundColor = 'rgba(255, 153, 0, 0.15)';

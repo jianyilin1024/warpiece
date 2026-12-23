@@ -330,10 +330,10 @@ class BallistaManager extends UnitManager {
             const highlight = document.createElement('div');
             highlight.className = 'ballista-range-cell';
             highlight.style.position = 'absolute';
-            highlight.style.left = '-1px';
-            highlight.style.top = '-1px';
-            highlight.style.width = `${cellSize}px`;
-            highlight.style.height = `${cellSize}px`;
+            highlight.style.left = '0';
+            highlight.style.top = '0';
+            highlight.style.width = '100%';
+            highlight.style.height = '100%';
             highlight.style.backgroundColor = 'rgba(255, 69, 0, 0.3)';
             highlight.style.border = '2px solid rgba(255, 69, 0, 0.8)';
             highlight.style.pointerEvents = 'none';
@@ -897,8 +897,8 @@ class BallistaManager extends UnitManager {
         const endCol = Math.round(centerCol + rayDirX * maxRange);
         const endRow = Math.round(centerRow + rayDirY * maxRange);
         
-        const endLeft = endCol * (cellSize + gap) + cellSize / 2;
-        const endTop = endRow * (cellSize + gap) + cellSize / 2;
+        const endLeft = endCol * (cellSize + gap) + (cellSize + gap) / 2;
+        const endTop = endRow * (cellSize + gap) + (cellSize + gap) / 2;
         
         const arrow = document.createElement('div');
         arrow.className = 'ballista-arrow';
@@ -912,8 +912,8 @@ class BallistaManager extends UnitManager {
         arrow.style.transformOrigin = 'left center';
         arrow.style.boxShadow = '0 0 5px rgba(255, 255, 0, 0.8)';
         
-        const startLeft = centerCol * (cellSize + gap) + cellSize / 2;
-        const startTop = centerRow * (cellSize + gap) + cellSize / 2;
+        const startLeft = centerCol * (cellSize + gap) + (cellSize + gap) / 2;
+        const startTop = centerRow * (cellSize + gap) + (cellSize + gap) / 2;
         
         // 箭尾从 3x3 中心开始，旋转轴在中心，避免旧版 -30px 造成“从左上角射出”
         arrow.style.left = `${startLeft}px`;
@@ -1129,10 +1129,10 @@ class BallistaManager extends UnitManager {
         projectile.style.background = '#8B4513';
         projectile.style.borderRadius = '2px';
         
-        const startLeft = attacker.col * (cellSize + gap) + cellSize / 2;
-        const startTop = attacker.row * (cellSize + gap) + cellSize / 2;
-        const endLeft = targetCol * (cellSize + gap) + cellSize / 2;
-        const endTop = targetRow * (cellSize + gap) + cellSize / 2;
+        const startLeft = attacker.col * (cellSize + gap) + (cellSize + gap) / 2;
+        const startTop = attacker.row * (cellSize + gap) + (cellSize + gap) / 2;
+        const endLeft = targetCol * (cellSize + gap) + (cellSize + gap) / 2;
+        const endTop = targetRow * (cellSize + gap) + (cellSize + gap) / 2;
         
         const angle = Math.atan2(endTop - startTop, endLeft - startLeft);
         const degrees = angle * (180 / Math.PI);
@@ -1186,8 +1186,8 @@ class BallistaManager extends UnitManager {
         impact.style.pointerEvents = 'none';
         impact.style.width = '50px';
         impact.style.height = '50px';
-        impact.style.left = `${col * (cellSize + gap) + cellSize / 2 - 25}px`;
-        impact.style.top = `${row * (cellSize + gap) + cellSize / 2 - 25}px`;
+        impact.style.left = `${col * (cellSize + gap) + (cellSize + gap) / 2 - 25}px`;
+        impact.style.top = `${row * (cellSize + gap) + (cellSize + gap) / 2 - 25}px`;
         impact.style.background = 'radial-gradient(circle, #fff, #ff4500, #8b0000)';
         impact.style.borderRadius = '50%';
         impact.style.opacity = '1';

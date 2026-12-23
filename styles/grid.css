@@ -41,8 +41,21 @@
     grid-template-rows: repeat(30, 32px);
     gap: 0;
     background: linear-gradient(135deg, rgba(90, 143, 90, 0.6) 0%, rgba(74, 122, 74, 0.6) 100%);
-    border: 2px solid rgba(61, 107, 61, 0.8);
+    /* 2026-12-23 视觉几何统一：边框改用 ::after 绘制，不再占布局。
+       旧写法 border:2px 把所有 .cell 起点推到 (map+2,map+2)，而迷雾 canvas 从 map(0,0)
+       按 32px 格距绘制，导致迷雾/范围/篝火与深色格线整体错位 2px。现在 cell 从 map 原点
+       开始（32px pitch），fog/pieces/覆盖层共享同一坐标系，外框视觉由 ::after 保留。 */
+    position: relative;
     backdrop-filter: blur(2px);
+}
+
+.grid::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border: 2px solid rgba(61, 107, 61, 0.8);
+    pointer-events: none;
+    z-index: 6;
 }
 
 .cell {

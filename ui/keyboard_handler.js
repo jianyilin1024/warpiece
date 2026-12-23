@@ -589,6 +589,10 @@ class KeyboardHandler {
             if (state === 0) {
                 this.game.crossbowmanManager.setCrossbowmanState(piece, 1);
                 piece.crossbowmanSpacePressedThisTurn = true;
+                // 在线权威：上弦状态必须同步（否则下一回合权威快照把弩手重置回未上弦，BUG 4xvi）
+                if (typeof this.game.crossbowmanManager.syncWindIntent === 'function') {
+                    this.game.crossbowmanManager.syncWindIntent(piece);
+                }
                 this.game.crossbowmanManager.startReload(piece);
                 anyAttacked = true;
             }

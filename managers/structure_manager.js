@@ -422,8 +422,9 @@ class StructureManager {
         const gap = GAME_CONFIG.GRID.GAP;
         const left = trainingCamp.startCol * (cellSize + gap);
         const top = trainingCamp.startRow * (cellSize + gap);
-        const width = 3 * cellSize + 2 * gap;
-        const height = 3 * cellSize + 2 * gap;
+        // 3×3 实际占格 = 3 个完整 pitch（旧写法 3*30+2*2=94 比真实 96 少 2px）
+        const width = 3 * (cellSize + gap);
+        const height = 3 * (cellSize + gap);
         
         campElement.style.left = left + 'px';
         campElement.style.top = top + 'px';
@@ -1071,16 +1072,22 @@ class StructureManager {
         const existing = document.getElementById(campfire.id);
         if (existing) existing.remove();
         
-        const cellSize = 30;
+        // 与 .cell 使用同一几何：pitch = CELL_SIZE + GAP = 32，cell 从 map 原点 (0,0) 起算。
+        // 旧实现用 col*30/row*30/30×30（忽略 2px 间距与原点），每列/行漂移 2px，
+        // 例如 (7,26) 会偏到 (963,323)，而真实格在 (1017,339)（li5q）。
+        const gridCfg = (typeof GAME_CONFIG !== 'undefined' && GAME_CONFIG && GAME_CONFIG.GRID) || {};
+        const cellSize = gridCfg.CELL_SIZE || 30;
+        const gap = gridCfg.GAP != null ? gridCfg.GAP : 2;
+        const pitch = cellSize + gap;
         
         const campfireElement = document.createElement('div');
         campfireElement.id = campfire.id;
         campfireElement.className = 'campfire building';
         campfireElement.style.position = 'absolute';
-        campfireElement.style.left = `${campfire.col * cellSize}px`;
-        campfireElement.style.top = `${campfire.row * cellSize}px`;
-        campfireElement.style.width = `${cellSize}px`;
-        campfireElement.style.height = `${cellSize}px`;
+        campfireElement.style.left = `${campfire.col * pitch}px`;
+        campfireElement.style.top = `${campfire.row * pitch}px`;
+        campfireElement.style.width = `${pitch}px`;
+        campfireElement.style.height = `${pitch}px`;
         campfireElement.style.zIndex = '3';
         campfireElement.dataset.row = campfire.row;
         campfireElement.dataset.col = campfire.col;

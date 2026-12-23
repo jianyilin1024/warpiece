@@ -91,6 +91,37 @@ class KnightManager extends UnitManager {
         }
         return false;
     }
+
+    /**
+     * 回合外免疫（2026-12-23 规则澄清，BUG kc0d）：
+     * 骑士在「对方回合」（自己不是当前行动方）受到敌方攻击时免疫全部伤害——不是只免疫第一次。
+     * 判定只依赖当前回合归属、骑士归属、攻击者是否敌方，不读取易失的 firstAttackImmunity Map；
+     * 因此存档/快照/续玩/回合切换后自动正确，也不会在上一回合被消耗后新回合失效。
+     * 命中即附加的状态（火攻灼烧/火焰点数消耗）不在此处拦截，仍由 _processUnitHit 照常结算。
+     *
+     * @param {Object} piece 受击单位
+     * @param {Object|number|null} attackerOrPlayer 攻击者对象或攻击方玩家 id；缺省按当前行动方（敌方）处理
+     * @returns {boolean} 是否应完全免疫本次伤害
+     */
+    isOutOfTurnImmune(piece, attackerOrPlayer) {
+        if (!piece || piece.type !== 'knight' || piece.isDead) return false;
+        const pm = this.game && this.game.playerManager;
+        if (!pm || pm.currentPlayerId == null) return false;
+        const currentPlayer = Number(pm.currentPlayerId);
+        const knightPlayer = Number(piece.player);
+        if (!Number.isFinite(currentPlayer) || !Number.isFinite(knightPlayer)) return false;
+        // 自己的回合不享受回合外免疫
+        if (knightPlayer === currentPlayer) return false;
+        let attackerPlayer = null;
+        if (attackerOrPlayer && typeof attackerOrPlayer === 'object') {
+            if (attackerOrPlayer.player != null) attackerPlayer = Number(attackerOrPlayer.player);
+        } else if (attackerOrPlayer != null) {
+            attackerPlayer = Number(attackerOrPlayer);
+        }
+        // 明确是友方（同玩家）来源时不免疫；来源未知/缺省（卡牌、范围伤害等）按当前行动方敌方处理
+        if (attackerPlayer != null && Number.isFinite(attackerPlayer) && attackerPlayer === knightPlayer) return false;
+        return true;
+    }
     
     getAttackRange(piece) {
         if (!piece) return [];

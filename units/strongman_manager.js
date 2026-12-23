@@ -24,10 +24,16 @@ class StrongmanManager extends UnitManager {
             if (pieceElement) {
                 pieceElement.dataset.row = toRow;
                 pieceElement.dataset.col = toCol;
-                const cellSize = 30;
-                const gap = 2;
-                pieceElement.style.left = `${toCol * (cellSize + gap)}px`;
-                pieceElement.style.top = `${toRow * (cellSize + gap)}px`;
+                // 象兵可能是竖向/斜向占位：交给象兵管理器按真实 32px 格距统一重算位置
+                if (this.game.elephantWarriorManager && typeof this.game.elephantWarriorManager.updateDirectionVisual === 'function') {
+                    this.game.elephantWarriorManager.updateDirectionVisual(piece);
+                } else {
+                    const cellSize = 30;
+                    const gap = 2;
+                    const pitch = cellSize + gap;
+                    pieceElement.style.left = `${toCol * pitch + (pitch - 26) / 2}px`;
+                    pieceElement.style.top = `${toRow * pitch + (pitch - 26) / 2}px`;
+                }
             }
         } else {
             this.game.movementManager.forceMovePiece(piece, fromRow, fromCol, toRow, toCol);
@@ -499,12 +505,15 @@ class StrongmanManager extends UnitManager {
         
         const cellSize = 30;
         const gap = 2;
+        const pitch = cellSize + gap;
+        // 26px 棋子在 32px 格中居中（偏移 3px），动画起止点与真实渲染位置一致
+        const pieceOffset = (pitch - 26) / 2;
         
         // 计算起始和结束位置（像素）
-        const startX = startCol * (cellSize + gap);
-        const startY = startRow * (cellSize + gap);
-        const endX = endCol * (cellSize + gap);
-        const endY = endRow * (cellSize + gap);
+        const startX = startCol * pitch + pieceOffset;
+        const startY = startRow * pitch + pieceOffset;
+        const endX = endCol * pitch + pieceOffset;
+        const endY = endRow * pitch + pieceOffset;
         
         // 计算抛物线参数（参考植物大战僵尸的投掷效果）
         const duration = 500; // 动画持续时间（毫秒）
@@ -931,8 +940,15 @@ class StrongmanManager extends UnitManager {
                             piecesLayer.querySelector(`[data-piece-id="${piece.id}"]`);
         
         if (pieceElement) {
-            pieceElement.style.left = `${newCol * 40}px`;
-            pieceElement.style.top = `${newRow * 40}px`;
+            // 历史遗留 40px 格距（真实 32px）；与 displayManager.updatePiecePosition 保持一致
+            const gridCfg = (typeof GAME_CONFIG !== 'undefined' && GAME_CONFIG && GAME_CONFIG.GRID) || {};
+            const pitch = (gridCfg.CELL_SIZE || 30) + (gridCfg.GAP != null ? gridCfg.GAP : 2);
+            if (this.game.displayManager && typeof this.game.displayManager.updatePiecePosition === 'function') {
+                this.game.displayManager.updatePiecePosition(pieceElement, newRow, newCol, newRow, newCol);
+            } else {
+                pieceElement.style.left = `${newCol * pitch + (pitch - 26) / 2}px`;
+                pieceElement.style.top = `${newRow * pitch + (pitch - 26) / 2}px`;
+            }
             pieceElement.dataset.row = newRow;
             pieceElement.dataset.col = newCol;
         }

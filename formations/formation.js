@@ -1036,10 +1036,12 @@ class FormationManager {
                     attackBox.dataset.row = targetRow;
                     attackBox.dataset.col = targetCol;
                     attackBox.style.position = 'absolute';
-                    attackBox.style.left = `${targetCol * 40}px`;
-                    attackBox.style.top = `${targetRow * 40}px`;
-                    attackBox.style.width = '40px';
-                    attackBox.style.height = '40px';
+                    // 与真实格距一致：track = CELL_SIZE + GAP = 32px（旧值 40px 每格错 8px）
+                    const pitch = (() => { const g = (typeof GAME_CONFIG !== 'undefined' && GAME_CONFIG && GAME_CONFIG.GRID) || {}; return (g.CELL_SIZE || 30) + (g.GAP != null ? g.GAP : 2); })();
+                    attackBox.style.left = `${targetCol * pitch}px`;
+                    attackBox.style.top = `${targetRow * pitch}px`;
+                    attackBox.style.width = `${pitch}px`;
+                    attackBox.style.height = `${pitch}px`;
                     attackBox.style.border = '2px solid #ff6600';
                     attackBox.style.backgroundColor = 'rgba(255, 102, 0, 0.3)';
                     attackBox.style.pointerEvents = 'none';
@@ -2132,14 +2134,15 @@ class FormationManager {
         }
         
         // 计算方框位置和大小（基于网格坐标，与棋子同步）
-        const cellSize = 30; // 每个格子30px（调整为新 grid size）
-        const gap = 2; // 格子间距1px（调整为新 gap size）
+        // 真实 .cell：track = CELL_SIZE + GAP = 32px，从 map 原点起（grid 边框不再占布局）
+        const cellSize = 32;
+        const gap = 0;
         
         if (type === 'traditional') {
             // 传统2x2阵型
-            const left = col * (cellSize + gap) + 2; // 2px是边框偏移 (based on new grid)
-            const top = row * (cellSize + gap) + 2;
-            const size = 2 * cellSize + gap;
+            const left = col * (cellSize + gap);
+            const top = row * (cellSize + gap);
+            const size = 2 * (cellSize + gap);
             
             attackBox.style.left = left + 'px';
             attackBox.style.top = top + 'px';
@@ -2147,9 +2150,9 @@ class FormationManager {
             attackBox.style.height = size + 'px';
         } else if (type === 'wedge') {
             // 楔形阵型 - 单个格子
-            const left = col * (cellSize + gap) + 3;
-            const top = row * (cellSize + gap) + 3;
-            const size = cellSize;
+            const left = col * (cellSize + gap);
+            const top = row * (cellSize + gap);
+            const size = cellSize + gap;
             
             attackBox.style.left = left + 'px';
             attackBox.style.top = top + 'px';
@@ -2219,14 +2222,15 @@ class FormationManager {
         attackBox.dataset.type = 'wedge';
         
         // 计算方框位置和大小（基于网格坐标，与棋子同步）
-        const cellSize = 30; // 每个格子30px（调整为新 grid size）
-        const gap = 2; // 格子间距1px（调整为新 gap size）
+        // 真实 .cell：track = CELL_SIZE + GAP = 32px，从 map 原点起（grid 边框不再占布局）
+        const cellSize = 32;
+        const gap = 0;
         
         // 楔形攻击框是1*2的
-        const left = col * (cellSize + gap) + 2; // 2px是边框偏移 (based on new grid)
-        const top = row * (cellSize + gap) + 2;
-        const boxWidth = width * cellSize + (width - 1) * gap;
-        const boxHeight = height * cellSize + (height - 1) * gap;
+        const left = col * (cellSize + gap);
+        const top = row * (cellSize + gap);
+        const boxWidth = width * (cellSize + gap);
+        const boxHeight = height * (cellSize + gap);
         
         attackBox.style.left = left + 'px';
         attackBox.style.top = top + 'px';
@@ -2434,13 +2438,14 @@ class FormationManager {
         hexagramBox.dataset.type = 'hexagram';
         
         // 计算方框位置和大小（覆盖3x3区域）
-        const cellSize = 30; // 每个格子30px
-        const gap = 2; // 格子间距1px
+        // 真实 .cell：track = CELL_SIZE + GAP = 32px，从 map 原点起（grid 边框不再占布局）
+        const cellSize = 32;
+        const gap = 0;
         
-        const left = startCol * (cellSize + gap) + 2;
-        const top = startRow * (cellSize + gap) + 2;
-        const width = (endCol - startCol + 1) * cellSize + (endCol - startCol) * gap;
-        const height = (endRow - startRow + 1) * cellSize + (endRow - startRow) * gap;
+        const left = startCol * (cellSize + gap);
+        const top = startRow * (cellSize + gap);
+        const width = (endCol - startCol + 1) * (cellSize + gap);
+        const height = (endRow - startRow + 1) * (cellSize + gap);
         
         hexagramBox.style.left = left + 'px';
         hexagramBox.style.top = top + 'px';

@@ -422,8 +422,9 @@ class JapaneseApologyCard extends Card {
     showKillEffect(row, col) {
         const mapContainer = document.getElementById('map-container');
         if (!mapContainer) return;
-        const cellSize = 30;
-        const gap = 2;
+        // 与真实 .cell 对齐：track=32px、从 map 原点起
+        const cellSize = 32;
+        const gap = 0;
         
         const effect = document.createElement('div');
         effect.className = 'kill-effect';
@@ -627,6 +628,18 @@ class LightPossessionCard extends Card {
                         continue;
                     }
                     damagedUnits.add(piece);
+
+                    // 回合外骑士免疫（BUG kc0d）：卡牌陨石等直接伤害同样遵守“对方回合内免疫全部攻击”
+                    const km = game.knightManager;
+                    if (piece.type === 'knight' && km && typeof km.isOutOfTurnImmune === 'function' &&
+                        km.isOutOfTurnImmune(piece, currentPlayer)) {
+                        try {
+                            if (game.mouseHandler && typeof game.mouseHandler.showDamageNumber === 'function') {
+                                game.mouseHandler.showDamageNumber(piece.row, piece.col, '免疫', false);
+                            }
+                        } catch (_) { /* ignore */ }
+                        continue;
+                    }
                     
                     let damage = 16;
                     let armorPiercing = 6;
@@ -723,8 +736,9 @@ class LightPossessionCard extends Card {
                 }
             }
         } catch (_) { /* ignore */ }
-        const cellSize = 30;
-        const gap = 2;
+        // 与真实 .cell 对齐：track=32px、从 map 原点起（流星 2×2 覆盖 64×64）
+        const cellSize = 32;
+        const gap = 0;
         
         const meteors = [];
         

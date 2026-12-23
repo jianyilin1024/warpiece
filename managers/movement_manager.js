@@ -211,20 +211,21 @@ class MovementManager {
         const cellSize = GAME_CONFIG.GRID.CELL_SIZE;
         const gap = GAME_CONFIG.GRID.GAP;
         const pieceSize = 26;
+        const pitch = cellSize + gap;
         
         let targetLeft, targetTop;
         let currentLeft, currentTop;
         
         if (piece && piece.occupiedCells && piece.occupiedCells.length > 1) {
-            targetLeft = targetMinCol * (cellSize + gap);
-            targetTop = targetMinRow * (cellSize + gap);
-            currentLeft = (fromCol - 1) * (cellSize + gap);
-            currentTop = (fromRow - 1) * (cellSize + gap);
+            targetLeft = targetMinCol * pitch;
+            targetTop = targetMinRow * pitch;
+            currentLeft = (fromCol - 1) * pitch;
+            currentTop = (fromRow - 1) * pitch;
         } else {
-            targetLeft = toCol * (cellSize + gap) + (cellSize - pieceSize) / 2 + 2;
-            targetTop = toRow * (cellSize + gap) + (cellSize - pieceSize) / 2 + 2;
-            currentLeft = fromCol * (cellSize + gap) + (cellSize - pieceSize) / 2 + 2;
-            currentTop = fromRow * (cellSize + gap) + (cellSize - pieceSize) / 2 + 2;
+            targetLeft = toCol * pitch + (pitch - pieceSize) / 2;
+            targetTop = toRow * pitch + (pitch - pieceSize) / 2;
+            currentLeft = fromCol * pitch + (pitch - pieceSize) / 2;
+            currentTop = fromRow * pitch + (pitch - pieceSize) / 2;
         }
         
         // 滚筒地图：同步所有投影中对应棋子的位置 + dataset

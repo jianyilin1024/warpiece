@@ -107,7 +107,7 @@ class ArcherManager extends UnitManager {
         return this.showRangeCells(cells, {
             className: 'attack-indicator archer-attack-indicator',
             baseStyle: {
-                left: '-1px', top: '-1px', width: '30px', height: '30px',
+                left: '0', top: '0', width: '100%', height: '100%',
                 border: '2px solid red', backgroundColor: 'rgba(255, 0, 0, 0.3)', zIndex: '1'
             }
         });

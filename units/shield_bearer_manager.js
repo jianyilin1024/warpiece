@@ -224,8 +224,9 @@ class ShieldBearerManager {
         }
         
         const positions = this.getProtectionRange(piece);
-        const cellSize = 30;
-        const gap = 2;
+        // 与真实 .cell 尺寸一致：32×32（track=CELL_SIZE+GAP），从 map 原点起算
+        const cellSize = 32;
+        const gap = 0;
         
         const direction = piece.direction;
         

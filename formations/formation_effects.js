@@ -306,8 +306,9 @@ class FormationEffectsManager {
                 const cellSize = 30;
                 const gap = 2;
                 const pieceSize = 26;
-                const newLeft = newCol * (cellSize + gap) + (cellSize - pieceSize) / 2 + 2;
-                const newTop = newRow * (cellSize + gap) + (cellSize - pieceSize) / 2 + 2;
+                // 真实格距 32px，26px 棋子居中 → 偏移 3px（不再 +2 边框补偿）
+                const newLeft = newCol * (cellSize + gap) + ((cellSize + gap) - pieceSize) / 2;
+                const newTop = newRow * (cellSize + gap) + ((cellSize + gap) - pieceSize) / 2;
                 pieceElement.style.left = newLeft + 'px';
                 pieceElement.style.top = newTop + 'px';
             }

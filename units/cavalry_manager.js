@@ -63,6 +63,8 @@ class CavalryManager extends UnitManager {
         if (!piece || piece.type !== 'cavalry') return false;
         if (piece.player !== this.game.playerManager.currentPlayerId) return false;
         if (piece.health <= 0) return false;
+        // 本回合已攻击（含近战被盾吸收/骑士免疫等 0 伤命中、骑射/空射）后不能再切换形态（BUG 9g74）
+        if (this.hasAttackedThisTurn(piece)) return false;
         const pieceId = piece.id;
         const maxMoves = piece.moveSpeed + (piece.extraMoves || 0);
         const currentMoves = this.game.movementManager.getPieceMoves(pieceId) || 0;
@@ -73,6 +75,23 @@ class CavalryManager extends UnitManager {
             if (this.game.playerManager.getActionPoints(this.game.playerManager.currentPlayerId) < cost) return false;
         }
         return true;
+    }
+
+    /** 本回合是否已经攻击过：usedThisTurn 与 playerManager.attackedUnits 双读，保持一致 */
+    hasAttackedThisTurn(piece) {
+        if (!piece || !piece.id) return false;
+        if (this.usedThisTurn.has(piece.id)) return true;
+        const pm = this.game && this.game.playerManager;
+        if (pm && typeof pm.hasUnitAttacked === 'function' && pm.hasUnitAttacked(piece.id)) return true;
+        return false;
+    }
+
+    /** 标记轻骑兵本回合已攻击（单一写入口，确保 usedThisTurn / attackedUnits 同步） */
+    _markCavalryAttacked(piece) {
+        if (!piece || !piece.id) return;
+        this.usedThisTurn.add(piece.id);
+        const pm = this.game && this.game.playerManager;
+        if (pm && typeof pm.recordUnitAttack === 'function') pm.recordUnitAttack(piece.id);
     }
 
     toggleCavalryMode(piece, options) {
@@ -263,7 +282,7 @@ class CavalryManager extends UnitManager {
         return this.showRangeCells(cells, {
             className: 'attack-indicator cavalry-attack-indicator',
             baseStyle: {
-                left: '-1px', top: '-1px', width: '30px', height: '30px',
+                left: '0', top: '0', width: '100%', height: '100%',
                 border: '2px solid red', backgroundColor: 'rgba(255, 0, 0, 0.3)', zIndex: '1'
             }
         });
@@ -304,7 +323,7 @@ class CavalryManager extends UnitManager {
         return this.showRangeCells(cells, {
             className: 'attack-indicator cavalry-attack-indicator',
             baseStyle: {
-                left: '-1px', top: '-1px', width: '30px', height: '30px',
+                left: '0', top: '0', width: '100%', height: '100%',
                 border: '2px solid red', backgroundColor: 'rgba(255, 0, 0, 0.3)', zIndex: '1'
             }
         });
@@ -322,7 +341,7 @@ class CavalryManager extends UnitManager {
         
         const pieceKey = piece.id;
         
-        if (this.usedThisTurn.has(pieceKey)) {
+        if (this.hasAttackedThisTurn(piece)) {
             return false;
         }
         
@@ -355,7 +374,7 @@ class CavalryManager extends UnitManager {
         if (attacker.health <= 0 || attacker.isDead) { done(); return false; }
         if (attacker.player !== this.game.playerManager.currentPlayerId) { done(); return false; }
         const pieceKey = attacker.id;
-        if (this.usedThisTurn.has(pieceKey)) { done(); return false; }
+        if (this.hasAttackedThisTurn(attacker)) { done(); return false; }
         if (this.game.statusManager && this.game.statusManager.isStunned(attacker)) { done(); return false; }
 
         const shot = AM.prepareShot(attacker, aim);
@@ -364,7 +383,7 @@ class CavalryManager extends UnitManager {
             done();
             return false;
         }
-        this.usedThisTurn.add(pieceKey);
+        this._markCavalryAttacked(attacker);
 
         const sentIntent = AM.sendAimedIntent(attacker, shot);
         if (sentIntent) AM.beginSuppressBroadcast(attacker);
@@ -391,6 +410,10 @@ class CavalryManager extends UnitManager {
     }
     
     meleeAttack(piece) {
+        if (!piece || piece.health <= 0) return false;
+        if (piece.player !== this.game.playerManager.currentPlayerId) return false;
+        if (this.hasAttackedThisTurn(piece)) return false;
+        if (this.game.statusManager && this.game.statusManager.isStunned(piece)) return false;
         const targets = this.getMeleeAttackRange(piece);
         
         if (targets.length === 0) {
@@ -406,19 +429,28 @@ class CavalryManager extends UnitManager {
         const attackResults = this.emitAttackToCells(piece, targets, {
             baseDamage: damage
         });
-        
-        if (attackResults.totalDamage > 0) {
-            this.usedThisTurn.add(pieceKey);
-            this.game.playerManager.consumeActionPoints(piece.player, 1);
+
+        // BUG 9g74：只要攻击确实命中（造成伤害、被盾牌/护甲吸收成 0、命中回合外免疫骑士、
+        // 命中挂火攻等）就视为本回合已攻击并扣 1 AP——不能因 totalDamage=0 允许切骑射再打一次。
+        const landed = Array.isArray(attackResults.hits) && attackResults.hits.some(hit => hit && !hit.blocked);
+        if (landed) {
+            this._markCavalryAttacked(piece);
+            if (this.game.playerManager && typeof this.game.playerManager.consumeActionPoints === 'function') {
+                this.game.playerManager.consumeActionPoints(piece.player, 1);
+            }
         }
         
         this.game.checkGameEnd();
         this.game.updateGameInfo();
         
-        return attackResults.totalDamage > 0;
+        return landed;
     }
     
     archerAttack(piece) {
+        if (!piece || piece.health <= 0 || piece.isDead) return false;
+        if (piece.player !== this.game.playerManager.currentPlayerId) return false;
+        if (this.hasAttackedThisTurn(piece)) return false;
+        if (this.game.statusManager && this.game.statusManager.isStunned(piece)) return false;
         const targets = this.getArcherAttackRange(piece);
         
         if (targets.length === 0) {
@@ -442,7 +474,7 @@ class CavalryManager extends UnitManager {
             this.game.updateGameInfo();
         });
         
-        this.usedThisTurn.add(pieceKey);
+        this._markCavalryAttacked(piece);
         
         this.game.playerManager.consumeActionPoints(piece.player, 1);
         

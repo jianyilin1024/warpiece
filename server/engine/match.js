@@ -525,6 +525,7 @@ class AuthoritativeMatch {
             case 'prepReady': return this._doPrepReady(pid);
             case 'prepSkip': return this._doPrepSkip(pid);
             case 'ballistaWind': return this._doBallistaWind(pid, intent);
+            case 'crossbowWind': return this._doCrossbowWind(pid, intent);
             case 'toggleShield': return this._doToggleShield(pid, intent);
             case 'toggleCavalry': return this._doToggleCavalry(pid, intent);
             case 'drawCard': return this._doDrawCard(pid);
@@ -1545,6 +1546,35 @@ class AuthoritativeMatch {
         return { pieceId: piece.id, row: piece.row, col: piece.col, state: state + 1 };
     }
 
+    /**
+     * 在线弩手上弦（两段操作第一段）：不扣 AP/金币，只把装填状态 1 持久化到权威状态。
+     * 旧实现只在客户端本地置 state=1，服务端快照未记录 → 下一回合被重置为未上弦（BUG 4xvi）。
+     */
+    _doCrossbowWind(pid, intent) {
+        const from = intent.from || {};
+        const piece = this._ownedPieceAt(pid, from.row, from.col);
+        if (!piece) return { code: 'no_piece', error: '该格没有你的单位' };
+        if (piece.type !== 'crossbowman') return { code: 'bad_unit', error: '该单位不是弩手' };
+        const mgr = this.game.crossbowmanManager;
+        if (!mgr || typeof mgr.getCrossbowmanState !== 'function' || typeof mgr.setCrossbowmanState !== 'function') {
+            return { code: 'engine_error', error: '弩手管理器未初始化' };
+        }
+        if (piece.health <= 0 || piece.isDead) return { code: 'dead_unit', error: '该单位已阵亡' };
+        if (this.game.statusManager && typeof this.game.statusManager.isStunned === 'function' && this.game.statusManager.isStunned(piece)) {
+            return { code: 'stunned', error: '单位被眩晕，无法上弦' };
+        }
+        const state = mgr.getCrossbowmanState(piece);
+        if (state >= 1) return { code: 'already_loaded', error: '弩手已经上弦' };
+        if (piece.crossbowmanSpacePressedThisTurn) return { code: 'already_wound', error: '本回合已经上过弦' };
+        mgr.setCrossbowmanState(piece, 1);
+        piece.crossbowmanSpacePressedThisTurn = true;
+        this._pushEvent({
+            op: 'crossbow_wind',
+            data: { row: piece.row, col: piece.col, player: pid, state: 1, pieceId: piece.id }
+        });
+        return { pieceId: piece.id, row: piece.row, col: piece.col, state: 1 };
+    }
+
     /** 在线同时布阵：记录单方准备；双方都准备后进入战斗，P1 先手 */
     _doPrepReady(pid) {
         if (!this.game.simultaneousPreparation) {
@@ -1830,6 +1860,13 @@ class AuthoritativeMatch {
             }
             case 'ballistaWind': {
                 if (!outcome || !outcome.state) return { ok: false, code: 'illegal_wind', error: '上弦没有生效' };
+                return { ok: true, accepted: outcome };
+            }
+            case 'crossbowWind': {
+                const p = outcome && outcome.pieceId ? this.unitById(outcome.pieceId) : null;
+                if (!p || !outcome || outcome.state !== 1 || this.game.crossbowmanManager.getCrossbowmanState(p) !== 1) {
+                    return { ok: false, code: 'illegal_wind', error: '上弦没有生效' };
+                }
                 return { ok: true, accepted: outcome };
             }
             case 'drawCard': {

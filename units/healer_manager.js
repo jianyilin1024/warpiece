@@ -211,10 +211,10 @@ class HealerManager extends UnitManager {
         projectile.style.borderRadius = '50%';
         projectile.style.boxShadow = '0 0 10px #90ee90, 0 0 20px #00ff00';
         
-        const startLeft = attacker.col * (cellSize + gap) + cellSize / 2;
-        const startTop = attacker.row * (cellSize + gap) + cellSize / 2;
-        const endLeft = targetCol * (cellSize + gap) + cellSize / 2;
-        const endTop = targetRow * (cellSize + gap) + cellSize / 2;
+        const startLeft = attacker.col * (cellSize + gap) + (cellSize + gap) / 2;
+        const startTop = attacker.row * (cellSize + gap) + (cellSize + gap) / 2;
+        const endLeft = targetCol * (cellSize + gap) + (cellSize + gap) / 2;
+        const endTop = targetRow * (cellSize + gap) + (cellSize + gap) / 2;
         
         projectile.style.left = `${startLeft - 10}px`;
         projectile.style.top = `${startTop - 10}px`;
@@ -265,8 +265,8 @@ class HealerManager extends UnitManager {
         healing.style.pointerEvents = 'none';
         healing.style.width = '40px';
         healing.style.height = '40px';
-        healing.style.left = `${col * (cellSize + gap) + cellSize / 2 - 20}px`;
-        healing.style.top = `${row * (cellSize + gap) + cellSize / 2 - 20}px`;
+        healing.style.left = `${col * (cellSize + gap) + (cellSize + gap) / 2 - 20}px`;
+        healing.style.top = `${row * (cellSize + gap) + (cellSize + gap) / 2 - 20}px`;
         healing.style.background = 'radial-gradient(circle, #fff, #90ee90, #00ff00)';
         healing.style.borderRadius = '50%';
         healing.style.opacity = '1';

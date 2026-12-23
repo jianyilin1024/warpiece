@@ -342,10 +342,10 @@ class MageManager extends UnitManager {
         projectile.style.borderRadius = '50%';
         projectile.style.boxShadow = '0 0 10px #9370db, 0 0 20px #4b0082';
         
-        const startLeft = attacker.col * (cellSize + gap) + cellSize / 2;
-        const startTop = attacker.row * (cellSize + gap) + cellSize / 2;
-        const endLeft = targetCol * (cellSize + gap) + cellSize / 2;
-        const endTop = targetRow * (cellSize + gap) + cellSize / 2;
+        const startLeft = attacker.col * (cellSize + gap) + (cellSize + gap) / 2;
+        const startTop = attacker.row * (cellSize + gap) + (cellSize + gap) / 2;
+        const endLeft = targetCol * (cellSize + gap) + (cellSize + gap) / 2;
+        const endTop = targetRow * (cellSize + gap) + (cellSize + gap) / 2;
         
         projectile.style.left = `${startLeft - 10}px`;
         projectile.style.top = `${startTop - 10}px`;
@@ -396,8 +396,8 @@ class MageManager extends UnitManager {
         explosion.style.pointerEvents = 'none';
         explosion.style.width = '40px';
         explosion.style.height = '40px';
-        explosion.style.left = `${col * (cellSize + gap) + cellSize / 2 - 20}px`;
-        explosion.style.top = `${row * (cellSize + gap) + cellSize / 2 - 20}px`;
+        explosion.style.left = `${col * (cellSize + gap) + (cellSize + gap) / 2 - 20}px`;
+        explosion.style.top = `${row * (cellSize + gap) + (cellSize + gap) / 2 - 20}px`;
         explosion.style.background = 'radial-gradient(circle, #fff, #9370db, #4b0082)';
         explosion.style.borderRadius = '50%';
         explosion.style.opacity = '1';

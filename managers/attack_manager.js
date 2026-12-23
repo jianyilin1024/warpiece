@@ -338,6 +338,18 @@ class AttackManager {
     //  单元命中处理
     // ════════════════════════════════════════════
 
+    /**
+     * 骑士回合外免疫的统一判定入口（BUG kc0d）。
+     * 规则：骑士在对方回合（自己不是当前行动方）受到敌方攻击时免疫全部伤害。
+     * 不读取 firstAttackImmunity Map，避免其被消耗/存档丢失/续玩后导致后续攻击不再免疫。
+     */
+    _isKnightOutOfTurnImmune(piece, attacker) {
+        if (!piece || piece.type !== 'knight') return false;
+        const km = this.game && this.game.knightManager;
+        if (!km || typeof km.isOutOfTurnImmune !== 'function') return false;
+        return km.isOutOfTurnImmune(piece, attacker || null);
+    }
+
     _processUnitHit(piece, attacker, baseDamage, attackingPlayer, config) {
         const {
             isRangedAttack, armorPenetration,
@@ -352,20 +364,18 @@ class AttackManager {
             if (heightDiff > 0) extraPen += heightDiff;
         }
 
-        // 骑士先手免疫
-        if (piece.type === 'knight') {
-            const km = this.game.knightManager;
-            if (km && km.hasFirstAttackImmunity(piece.id)) {
-                km.consumeFirstAttackImmunity(piece.id);
-                if (showVisualEffect) {
-                    this._showDamageNumber(piece.row, piece.col, '免疫', { kind: 'block' });
-                }
-                // 免疫也算命中：火焰攻击仍应挂上灼烧（不造成伤害）
-                const immuneFire = this._applyFireAttackOnHit(piece, attacker);
-                // 联机：0 伤害的命中（含挂状态/消耗免疫）也要发 attack intent，否则服务端不重放本次攻击
-                this._broadcastUnitHit(piece, attacker, 0, immuneFire);
-                return { entity: piece, entityType: 'unit', damage: 0, killed: false };
+        // 骑士回合外免疫（BUG kc0d）：对方回合内免疫全部攻击，不再是“首击只免疫一次”。
+        // 判定只看当前回合归属（KnightManager.isOutOfTurnImmune），不消耗/不依赖易失 Map。
+        if (this._isKnightOutOfTurnImmune(piece, attacker)) {
+            if (showVisualEffect) {
+                this._showDamageNumber(piece.row, piece.col, '免疫', { kind: 'block' });
             }
+            // 免疫也算命中：火焰攻击仍应挂上灼烧（不造成伤害）并扣火焰攻击点数
+            const immuneFire = this._applyFireAttackOnHit(piece, attacker);
+            // 联机：免疫/0 伤害的命中同样是一次已执行的攻击，必须发 attack intent，
+            // 否则服务端不会重放本次攻击（AP/已攻击状态/火攻状态都可能回退）。
+            this._broadcastUnitHit(piece, attacker, 0, immuneFire);
+            return { entity: piece, entityType: 'unit', damage: 0, killed: false };
         }
 
         // 盾牌保护 + 伤害结算（唯一实现；此前单位伤害与盾牌伤害各算一次，
@@ -402,8 +412,9 @@ class AttackManager {
         const fireVal = this._applyFireAttackOnHit(piece, attacker);
 
         // 联机：把命中结果实时同步给对手（回合结束时还会整状态同步一次兜底）。
-        // 造成伤害，或虽 0 伤害但命中挂上了状态/消耗了免疫/命中盾牌（含完全格挡）→ 都要发 attack intent
-        // （服务端据此重放；否则本地扣 AP/破盾后服务端不知道，下一次快照会回滚）。
+        // 只要确实命中（造成伤害、0 伤害被护甲/盾牌/免疫吸收、命中挂状态、命中盾牌含完全格挡）
+        // 就是一次已执行的攻击，都要发 attack intent；服务端据此重放，否则本地扣 AP/破盾/
+        // 标记已攻击后服务端不知道，下一次快照会回滚（9g74）。
         this._broadcastUnitHit(piece, attacker, damageResult.actualDamage, fireVal, shieldInfo, shieldBlocked);
 
         return {
@@ -443,9 +454,9 @@ class AttackManager {
         if (!this.game.isOnlineMode || !this.game.onlineSync || this.game.onlineSync._receiving) return false;
         if (this.game.aimedAttackManager && typeof this.game.aimedAttackManager.shouldSuppressBroadcast === 'function' &&
             this.game.aimedAttackManager.shouldSuppressBroadcast(attacker)) return false;
-        // 命中盾牌（吸收 >0 / 破盾 / 完全格挡为 0）同样是一次生效攻击，必须发 intent；
-        // 否则本地已扣 AP/金币、盾状态已变，服务端却未重放 → 快照回滚。
-        if (!(actualDamage > 0 || fireVal || shieldInfo || shieldBlocked)) return false;
+        // 注意：调用本方法即代表一次真实命中（_processUnitHit 只在通过目标校验并结算后调用）。
+        // 盾牌完全格挡/护甲吸收/回合外免疫等 0 本体伤的命中同样是已执行的攻击，必须发 intent，
+        // 否则本地已扣 AP/金币、盾状态/已攻击标记已变，服务端却未重放 → 快照回滚。
         if (!piece || !attacker) return false;
         const data = {
             targetId: piece.id,
@@ -727,15 +738,12 @@ class AttackManager {
             return this._handleGreedyDamage(piece, damage, attacker, options);
         }
 
-        // 骑士首击免疫（统一在此判定，覆盖所有伤害来源；_processUnitHit 里的同款判断是给
-        // 「命中但完全免疫」保留 0 伤害特效的入口，这里再判一次不会重复消费）
-        const attackerPlayer = attacker ? attacker.player : this.game.playerManager.currentPlayerId;
-        if (piece.type === 'knight' && piece.player !== attackerPlayer && this.game.knightManager) {
-            if (this.game.knightManager.hasFirstAttackImmunity(piece.id)) {
-                this.game.knightManager.consumeFirstAttackImmunity(piece.id);
-                if (showVisualEffect) this._showDamageNumber(piece.row, piece.col, '免疫', { kind: 'block' });
-                return { actualDamage: 0 };
-            }
+        // 骑士回合外免疫（BUG kc0d，统一在此兜底，覆盖所有伤害来源/直接调用入口）：
+        // 对方回合内免疫全部伤害，不再只免疫第一次；不消耗/不依赖 firstAttackImmunity Map。
+        // _processUnitHit 里同款判断负责保留 0 伤害特效与命中挂火攻；这里再判一次不会重复消费。
+        if (this._isKnightOutOfTurnImmune(piece, attacker)) {
+            if (showVisualEffect) this._showDamageNumber(piece.row, piece.col, '免疫', { kind: 'block' });
+            return { actualDamage: 0 };
         }
 
         // 非致命限制

@@ -2371,6 +2371,7 @@ class GridManager {
 
         const cellSize = 30;
         const gap = 2;
+        const pitch = cellSize + gap;
 
         const stepColors = {
             0: 'rgba(255, 255, 0, 0.35)',     // 黄 - 无需移动
@@ -2387,10 +2388,10 @@ class GridManager {
             const color = stepColors[Math.min(steps, 5)] || 'rgba(128, 0, 0, 0.10)';
             el.style.cssText = [
                 'position:absolute',
-                `left:${cc * (cellSize + gap)}px`,
-                `top:${cr * (cellSize + gap)}px`,
-                `width:${cellSize}px`,
-                `height:${cellSize}px`,
+                `left:${cc * pitch}px`,
+                `top:${cr * pitch}px`,
+                `width:${pitch}px`,
+                `height:${pitch}px`,
                 `background:${color}`,
                 'border:1px solid rgba(255, 255, 0, 0.3)',
                 'box-sizing:border-box'

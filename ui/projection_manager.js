@@ -70,9 +70,10 @@ class MapProjectionManager {
             // 滚筒模式下地图尺寸真的变了：按新列×行重建各投影格子（棋子层位置随新格宽对齐）
             for (const [, p] of this.projections) {
                 p.gridEl.innerHTML = '';
-                p.gridEl.style.gridTemplateColumns = 'repeat(' + cols + ',' + this.cellSize + 'px)';
-                p.gridEl.style.gridTemplateRows = 'repeat(' + rows + ',' + this.cellSize + 'px)';
-                p.gridEl.style.gap = this.gap + 'px';
+                // 与主投影/迷雾同一坐标系：track=CELL_SIZE+GAP(32px)、gap=0，cell 为 32×32 从原点起
+                p.gridEl.style.gridTemplateColumns = 'repeat(' + cols + ',' + this.cellTotal + 'px)';
+                p.gridEl.style.gridTemplateRows = 'repeat(' + rows + ',' + this.cellTotal + 'px)';
+                p.gridEl.style.gap = '0px';
                 this._renderCellsInto(p.gridEl);
             }
             this._projectedCols = cols;
@@ -154,7 +155,7 @@ class MapProjectionManager {
         const gridEl = document.createElement('div');
         gridEl.className = 'grid projection-grid' + (isPrimary ? ' primary-grid' : '');
         if (isPrimary) gridEl.id = 'game-grid';
-        gridEl.style.cssText = 'display:grid;grid-template-columns:repeat(' + this.game.gridSizeX + ',' + this.cellSize + 'px);grid-template-rows:repeat(' + this.game.gridSizeY + ',' + this.cellSize + 'px);gap:' + this.gap + 'px;pointer-events:auto;width:100%';
+        gridEl.style.cssText = 'display:grid;grid-template-columns:repeat(' + this.game.gridSizeX + ',' + this.cellTotal + 'px);grid-template-rows:repeat(' + this.game.gridSizeY + ',' + this.cellTotal + 'px);gap:0px;pointer-events:auto;width:100%';
         // 优先从缓存模板快速复制（每个副本仍拥有独立 DOM 节点）；模板失效时回退逐格渲染
         const tpl = this._getCellTemplate();
         if (tpl) {
@@ -225,9 +226,11 @@ class MapProjectionManager {
             const src = anchors[i];
             const ghost = src.cloneNode(true);
             ghost.dataset.pieceId = ghost.dataset.pieceId + '_p' + copyIndex;
-            // 投影内的 pieces-layer 与投影同原点，棋子只需本列位置
-            const col = parseInt(src.dataset.col);
-            ghost.style.left = (col * this.cellTotal + (this.cellSize - pieceSize) / 2 + 2) + 'px';
+            // 投影内的 pieces-layer 与主 pieces-layer 同坐标系（root 原点相同）：
+            // 直接沿用源元素的 left/top（含多格单位/象兵斜向等特殊覆盖），不再按 dataset.col 重算
+            // （旧实现既多 +2 边框补偿，又对床弩/象兵用逻辑锚点列而非视觉左上角，副本会错格）。
+            ghost.style.left = src.style.left;
+            ghost.style.top = src.style.top;
             // cloneNode 不复制 addEventListener，手动补齐交互
             ghost.addEventListener('mouseenter', () => {
                 const r = parseInt(ghost.dataset.row);
@@ -395,7 +398,7 @@ class MapProjectionManager {
             '.sword-attack,.cavalry-attack-indicator,.crossbowman-attack-indicator,' +
             '.mage-attack-indicator,.healer-attack-indicator,.knight-attack-indicator,' +
             '.elephant-ranged-attack-indicator,.elephant-melee-attack-indicator,' +
-            '.strongman-attack-indicator,.thrower-attack-indicator';
+            '.strongman-attack-indicator,.thrower-attack-indicator,.ballista-range-cell';
     }
 
     /** 记录一个“同步产物”，方便下次同步 / 清除选择时精确移除 */
@@ -487,7 +490,7 @@ class MapProjectionManager {
                         // 这样重复 sync 时它只是普通的 attack-indicator，不会再生成一份；管理器 clear 时仍能
                         // 通过自己 tracked 的原始引用把它移除（红框不会被丢成永远残留的旧范围）。
                         el.className = 'attack-indicator';
-                        el.style.cssText = 'position:absolute;left:-1px;top:-1px;width:calc(100% + 2px);height:calc(100% + 2px);pointer-events:none;z-index:5';
+                        el.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;box-sizing:border-box;pointer-events:none;z-index:5';
                         el.style.backgroundColor = bgColor;
                         el.style.borderColor = borderColor;
                         el.style.borderWidth = '2px';
@@ -498,7 +501,7 @@ class MapProjectionManager {
                     } else {
                         const fresh = document.createElement('div');
                         fresh.className = 'attack-indicator';
-                        fresh.style.cssText = 'position:absolute;left:-1px;top:-1px;width:calc(100% + 2px);height:calc(100% + 2px);pointer-events:none;z-index:5';
+                        fresh.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;box-sizing:border-box;pointer-events:none;z-index:5';
                         fresh.style.backgroundColor = bgColor;
                         fresh.style.borderColor = borderColor;
                         fresh.style.borderWidth = '2px';

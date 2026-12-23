@@ -400,10 +400,11 @@ class UnitRenderer {
         projectile.style.display = 'block';
         projectile.style.transform = `rotate(${degrees}deg)`;
 
-        const startLeft = fromCol * (cellSize + gap) + cellSize / 2;
-        const startTop = fromRow * (cellSize + gap) + cellSize / 2;
-        const endLeft = toCol * (cellSize + gap) + cellSize / 2;
-        const endTop = toRow * (cellSize + gap) + cellSize / 2;
+        // 真实格心 = 列*32 + 16（旧 cellSize/2=15 在 32px 格中偏 1px）
+        const startLeft = fromCol * (cellSize + gap) + (cellSize + gap) / 2;
+        const startTop = fromRow * (cellSize + gap) + (cellSize + gap) / 2;
+        const endLeft = toCol * (cellSize + gap) + (cellSize + gap) / 2;
+        const endTop = toRow * (cellSize + gap) + (cellSize + gap) / 2;
         projectile.style.left = `${startLeft}px`;
         projectile.style.top = `${startTop}px`;
         mapContainer.appendChild(projectile);

@@ -679,9 +679,11 @@ class DisplayManager {
         const cellSize = GAME_CONFIG.GRID.CELL_SIZE;
         const gap = GAME_CONFIG.GRID.GAP;
         const pieceSize = 26;
+        const pitch = cellSize + gap;
 
-        const left = col * (cellSize + gap) + (cellSize - pieceSize) / 2 + 2;
-        const top = row * (cellSize + gap) + (cellSize - pieceSize) / 2 + 2;
+        // 真实 cell 为 pitch×pitch（32×32），从 map 原点起算；26px 棋子居中 → 偏移 (32-26)/2 = 3px。
+        const left = col * pitch + (pitch - pieceSize) / 2;
+        const top = row * pitch + (pitch - pieceSize) / 2;
 
         pieceElement.style.left = left + 'px';
         pieceElement.style.top = top + 'px';

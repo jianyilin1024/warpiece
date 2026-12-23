@@ -210,10 +210,16 @@ class UnitManager {
      */
     showRangeCells(cells, spec = {}) {
         if (!spec.append) this.clearOwnIndicators();
-        const cfg = Object.assign({}, this.indicatorSpec(), spec);
+        // baseStyle 深合并：只传配色（如 mage/healer 只给 border/background）的子类也必须继承
+        // 默认几何 left/top 0 + 100%×100%，否则绝对定位在 flex 居中的 .cell 里会缩成 4×4 的
+        // 静态位置小点（实测 mage/healer 曾偏 14px、宽高仅 4px）。
+        const defaultSpec = this.indicatorSpec();
+        const cfg = Object.assign({}, defaultSpec, spec);
+        cfg.baseStyle = Object.assign({}, defaultSpec.baseStyle || {}, spec.baseStyle || {});
         const gridCfg = (typeof GAME_CONFIG !== 'undefined' && GAME_CONFIG.GRID) || {};
         const cellSize = cfg.cellSize || gridCfg.CELL_SIZE || 30;
         const gap = cfg.gap != null ? cfg.gap : (gridCfg.GAP != null ? gridCfg.GAP : 1);
+        const pitch = cellSize + gap;
         const layer = cfg.mode === 'absolute' ? document.getElementById('map-container') : null;
         const seen = new Set();
         let created = 0;
@@ -237,10 +243,11 @@ class UnitManager {
 
             if (cfg.mode === 'absolute') {
                 if (!layer) continue;
-                indicator.style.left = `${col * (cellSize + gap) + 2}px`;
-                indicator.style.top = `${row * (cellSize + gap) + 2}px`;
-                indicator.style.width = `${cellSize}px`;
-                indicator.style.height = `${cellSize}px`;
+                // 绝对层以 map-container 为坐标原点，与 .grid 的 cell 起点完全一致（不再 +2 边框补偿）
+                indicator.style.left = `${col * pitch}px`;
+                indicator.style.top = `${row * pitch}px`;
+                indicator.style.width = `${pitch}px`;
+                indicator.style.height = `${pitch}px`;
                 layer.appendChild(indicator);
             } else {
                 const cellElement = this.game.getCellElement(row, col);
@@ -328,7 +335,7 @@ class UnitManager {
         return this.showRangeCells(cells, {
             className,
             append,
-            baseStyle: { left: '-1px', top: '-1px', width: '30px', height: '30px', borderRadius: '3px' }
+            baseStyle: { left: '0', top: '0', width: '100%', height: '100%', borderRadius: '3px' }
         });
     }
     
@@ -755,10 +762,10 @@ class UnitManager {
         projectile.style.display = 'block';
         projectile.style.transform = `rotate(${degrees}deg)`;
 
-        const startLeft = fromCol * (cellSize + gap) + cellSize / 2;
-        const startTop = fromRow * (cellSize + gap) + cellSize / 2;
-        const endLeft = toCol * (cellSize + gap) + cellSize / 2;
-        const endTop = toRow * (cellSize + gap) + cellSize / 2;
+        const startLeft = fromCol * (cellSize + gap) + (cellSize + gap) / 2;
+        const startTop = fromRow * (cellSize + gap) + (cellSize + gap) / 2;
+        const endLeft = toCol * (cellSize + gap) + (cellSize + gap) / 2;
+        const endTop = toRow * (cellSize + gap) + (cellSize + gap) / 2;
         projectile.style.left = `${startLeft}px`;
         projectile.style.top = `${startTop}px`;
         mapContainer.appendChild(projectile);

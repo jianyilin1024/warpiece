@@ -689,7 +689,8 @@ function q(v) { return JSON.stringify(v); }
                 const left = parseFloat(arrow.style.left);
                 const top = parseFloat(arrow.style.top);
                 arrow.remove();
-                return { hasArrow: true, left, top, expectedLeft: b.col * 32 + 15, expectedTop: b.row * 32 + 15 - 2 };
+                // 2026-12-23 视觉几何统一：32px 格心 = col*32 + 16（旧实现按 30px 格宽算成 +15，偏 1px）
+                return { hasArrow: true, left, top, expectedLeft: b.col * 32 + 16, expectedTop: b.row * 32 + 16 - 2 };
             })()`);
             assert(data.hasArrow, '没有生成箭矢 DOM');
             assert(Math.abs(data.left - data.expectedLeft) < 0.01, '箭矢 left 不在 3×3 中心：' + q(data));

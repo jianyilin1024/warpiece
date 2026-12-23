@@ -301,10 +301,10 @@ async function main() {
             assert(fake.classList.contains('orientation-diagonal'), '斜向象兵未加 orientation-diagonal 类');
             assert(fake.style['--ele-diag-rot'] === '-45deg', 'down-left 旋转角应为 -45deg，实际 ' + fake.style['--ele-diag-rot']);
             // 图片中心应位于两逻辑格中心连线中点（服务端沙箱 GAME_CONFIG fallback：CELL_SIZE 30 + GAP 1 → pitch 31，
-            // 格中心偏移 = CELL_SIZE/2 + 2 = 17；对齐 .grid 2px 边框）
-            // down-left: anchor (20,20) + head (21,19) → cx=((20+19)/2)*31+17=621.5, cy=((20+21)/2)*31+17=652.5
+            // 2026-12-23 视觉几何统一后格中心 = pitch/2 = 15.5，不再有 .grid 2px 边框偏移）
+            // down-left: anchor (20,20) + head (21,19) → cx=((20+19)/2)*31+15.5=620, cy=((20+21)/2)*31+15.5=651
             const left = parseFloat(fake.style.left), top = parseFloat(fake.style.top);
-            assert(Math.abs((left + 30.5) - 621.5) < 0.01 && Math.abs((top + 15) - 652.5) < 0.01,
+            assert(Math.abs((left + 30.5) - 620) < 0.01 && Math.abs((top + 15) - 651) < 0.01,
                 '斜向象兵图片中心不在两格中点：left=' + left + ' top=' + top);
             // 顺时针转 left 则回正向
             g.elephantWarriorManager.rotateToDirection(el, 'left');
@@ -328,13 +328,13 @@ async function main() {
                     g2.elephantWarriorManager.updateDirectionVisual(kat);
                     m2.sandbox.document.querySelector = () => makeFakeElement();
                     const l3 = parseFloat(f3.style.left), t3 = parseFloat(f3.style.top);
-                    // 两格中点（pitch 31，格中心偏移 17）：cx=((26+25)/2)*31+17=807.5, cy=((14+15)/2)*31+17=466.5
-                    assert(Math.abs((l3 + 30.5) - 807.5) < 0.01 && Math.abs((t3 + 15) - 466.5) < 0.01,
+                    // 两格中点（pitch 31，格中心偏移 15.5）：cx=((26+25)/2)*31+15.5=806, cy=((14+15)/2)*31+15.5=465
+                    assert(Math.abs((l3 + 30.5) - 806) < 0.01 && Math.abs((t3 + 15) - 465) < 0.01,
                         'h9k1 斜向象兵图片仍按包围盒左上角定位（会压住 (14,25)）：left=' + l3 + ' top=' + t3);
                     assert(f3.style['--ele-diag-rot'] === '-45deg', 'h9k1 down-left 旋转角异常');
                 } finally { m2.dispose(); }
             }
-            return 'down-left 中心=(639,671)/旋转 -45°；h9k1 Katherine 中心=(831,479)，旧实现会画在 (14,25)+(14,26) 压住 P1 斧兵';
+            return 'down-left 中心=(620,651)/旋转 -45°；h9k1 Katherine 中心=(806,465)，旧实现会画在 (14,25)+(14,26) 压住 P1 斧兵';
         } finally { m.dispose(); }
     });
 

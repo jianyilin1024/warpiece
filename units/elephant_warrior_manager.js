@@ -16,7 +16,7 @@ class ElephantWarriorManager extends UnitManager {
         }
 
         const hostileStyle = { border: '2px solid yellow', backgroundColor: 'rgba(255, 255, 0, 0.3)' };
-        const baseStyle = { left: '-1px', top: '-1px', width: '30px', height: '30px', zIndex: '1' };
+        const baseStyle = { left: '0', top: '0', width: '100%', height: '100%', zIndex: '1' };
 
         // 远程：16 格射线，遇敌/敌方建筑即停
         const rangedCells = [];
@@ -274,9 +274,9 @@ class ElephantWarriorManager extends UnitManager {
             } else if (diagonal) {
                 const pitch = GAME_CONFIG.GRID.CELL_SIZE + GAME_CONFIG.GRID.GAP;
                 // 与 DisplayManager.updatePiecePosition 的格子中心同一坐标系：
-                // 棋子中心 = col*pitch + (CELL_SIZE/2 + 2)（+2 为 .grid 的 2px 边框/基准偏移）。
-                // 这样图片中心才落在两个真实格子中心连线的中点，而不是偏 2px。
-                const half = GAME_CONFIG.GRID.CELL_SIZE / 2 + 2;
+                // 真实 .cell 从 map 原点起、宽 pitch=32px，中心 = col*pitch + pitch/2（16px）。
+                // 这样图片中心才落在两个真实格子中心连线的中点。
+                const half = pitch / 2;
                 const anchorCell = oc[0] || { row: piece.row, col: piece.col };
                 const headCell = oc[1] || anchorCell;
                 const cx = ((anchorCell.col + headCell.col) / 2) * pitch + half;
@@ -732,9 +732,9 @@ class ElephantWarriorManager extends UnitManager {
         const minRow = Math.min(...piece.occupiedCells.map(c => c.row));
         const minCol = Math.min(...piece.occupiedCells.map(c => c.col));
         const startLeft = minCol * 32 + 30;
-        const startTop = minRow * 32 + 15;
-        const endLeft = target.col * 32 + 15;
-        const endTop = target.row * 32 + 15;
+        const startTop = minRow * 32 + 16;
+        const endLeft = target.col * 32 + 16;
+        const endTop = target.row * 32 + 16;
         
         arrow.style.left = startLeft + 'px';
         arrow.style.top = startTop + 'px';
