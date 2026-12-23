@@ -189,50 +189,46 @@ class CavalryManager extends UnitManager {
         return targets;
     }
     
+    /**
+     * 骑射普通形态的射线：复用 AimedAttackManager 的共享扫描——
+     * 修复 467n：原先只找第一个敌人，会穿过盾牌保护格/高地/基地命中盾后单位。
+     * 骑射仍不穿透：命中首个阻挡物（盾保护格/敌方单位/建筑/基地/训练营）即停。
+     */
     getArcherAttackRange(piece) {
         if (!piece || !piece.direction) return [];
-        
-        const offset = this.getDirectionOffset(piece.direction);
-        const targets = [];
-        const fireType = piece.fireType || 'direct';
-        
-        for (let i = 1; i <= 12; i++) {
-            const targetRow = piece.row + offset.row * i;
-            const targetCol = piece.col + offset.col * i;
-            
-            if (targetRow < 0 || targetRow >= this.game.gridSizeY ||
-                targetCol < 0 || targetCol >= this.game.gridSizeX) {
-                break;
-            }
-            
-            const targetPiece = this.game.grid[targetRow][targetCol];
-            
-            if (targetPiece && !targetPiece.isDead) {
-                if (targetPiece.player !== piece.player) {
-                    targets.push({
-                        row: targetRow,
-                        col: targetCol,
-                        piece: targetPiece,
-                        distance: i
-                    });
-                    break;
-                } else {
-                    continue;
-                }
-            }
+        const AM = this.game.aimedAttackManager;
+        if (AM && typeof AM.collectAimTargets === 'function') {
+            return AM.collectAimTargets(piece, this.getDirectionRotation(piece.direction), {
+                ignoreArcherMode: true, maxRange: 12
+            }).targets;
         }
-        
-        return targets;
+        return [];
     }
-    
+
+    /** 灵活射击（塔上）的当前瞄准射线目标（供指示器/批量/旧调用） */
+    getAimedAttackRange(piece) {
+        const AM = this.game.aimedAttackManager;
+        if (AM && AM.isFlexibleAimed(piece)) return AM.getCurrentAimTargets(piece);
+        return [];
+    }
+
     showAttackIndicators(piece) {
         if (!piece || !piece.direction) {
             this.clearOwnIndicators();
             return 0;
         }
+        const AM = this.game.aimedAttackManager;
+        if (AM && AM.isFlexibleAimed(piece)) return AM.showAimIndicators(piece);
         return piece.cavalryMode === 'melee'
             ? this.showMeleeAttackIndicators(piece)
             : this.showArcherAttackIndicators(piece);
+    }
+
+    /** 多选时叠加显示：灵活射击同样画瞄准射线（不清掉其它单位的指示器） */
+    showAttackIndicatorsWithoutClear(piece) {
+        const AM = this.game.aimedAttackManager;
+        if (AM && AM.isFlexibleAimed(piece)) return AM.showAimIndicators(piece, { append: true });
+        return super.showAttackIndicatorsWithoutClear(piece);
     }
 
     showMeleeAttackIndicators(piece) {
@@ -278,17 +274,32 @@ class CavalryManager extends UnitManager {
             this.clearOwnIndicators();
             return 0;
         }
-        const offset = this.getDirectionOffset(piece.direction);
+        const AM = this.game.aimedAttackManager;
         const enemyStyle = { border: '2px solid yellow', backgroundColor: 'rgba(255, 255, 0, 0.4)' };
-        const cells = [];
-        for (let i = 1; i <= 12; i++) {
-            const row = piece.row + offset.row * i;
-            const col = piece.col + offset.col * i;
-            if (row < 0 || row >= this.game.gridSizeY || col < 0 || col >= this.game.gridSizeX) break;
-            const rowData = this.game.grid[row];
-            const target = rowData && rowData[col];
-            const isEnemy = target && !target.isDead && target.player !== piece.player;
-            cells.push({ row, col, style: isEnemy ? enemyStyle : {} });
+        const shieldStyle = { border: '2px solid #4169E1', backgroundColor: 'rgba(65, 105, 225, 0.4)' };
+        let cells;
+        if (AM && typeof AM.collectAimTargets === 'function') {
+            // 指示器与真实射线一致：画到首个阻挡物为止（不再穿盾画满 12 格）
+            const ray = AM.collectAimTargets(piece, this.getDirectionRotation(piece.direction), {
+                ignoreArcherMode: true, maxRange: 12
+            });
+            const byKey = new Map();
+            for (const t of ray.targets) byKey.set(`${t.row},${t.col}`, t);
+            cells = ray.cells.map(c => {
+                const t = byKey.get(`${c.row},${c.col}`);
+                let style = {};
+                if (t) style = t.type === 'shield' ? shieldStyle : (t.piece || t.type === 'base' || t.type === 'trainingCamp' ? enemyStyle : {});
+                return { row: c.row, col: c.col, style };
+            });
+        } else {
+            const offset = this.getDirectionOffset(piece.direction);
+            cells = [];
+            for (let i = 1; i <= 12; i++) {
+                const row = piece.row + offset.row * i;
+                const col = piece.col + offset.col * i;
+                if (row < 0 || row >= this.game.gridSizeY || col < 0 || col >= this.game.gridSizeX) break;
+                cells.push({ row, col });
+            }
         }
         return this.showRangeCells(cells, {
             className: 'attack-indicator cavalry-attack-indicator',
@@ -318,12 +329,65 @@ class CavalryManager extends UnitManager {
         if (this.game.statusManager.isStunned(piece)) {
             return false;
         }
+
+        // 塔上骑射（flexible_shot + archer 形态）：与床弩同款鼠标瞄准射线；melee 形态仍走近战
+        const AM = this.game.aimedAttackManager;
+        if (AM && AM.isFlexibleAimed(piece)) {
+            return AM.fireAtCurrentAim(piece);
+        }
         
         if (piece.cavalryMode === 'melee') {
             return this.meleeAttack(piece);
         } else {
             return this.archerAttack(piece);
         }
+    }
+
+    /**
+     * 灵活射击·瞄准射线（骑射形态，与床弩共用 AimedAttackManager）。
+     * 保留轻骑兵规则：1 AP + 本回合已行动标记、伤害=attackPower(6)、skipArmorPenetration、不穿透。
+     */
+    executeAimedAttackWithCallback(attacker, aim, callback = null) {
+        const AM = this.game.aimedAttackManager;
+        const done = () => { if (callback) callback(); };
+        if (!AM || !attacker || attacker.type !== 'cavalry') { done(); return false; }
+        if (attacker.cavalryMode !== 'archer') { done(); return false; }
+        if (attacker.health <= 0 || attacker.isDead) { done(); return false; }
+        if (attacker.player !== this.game.playerManager.currentPlayerId) { done(); return false; }
+        const pieceKey = attacker.id;
+        if (this.usedThisTurn.has(pieceKey)) { done(); return false; }
+        if (this.game.statusManager && this.game.statusManager.isStunned(attacker)) { done(); return false; }
+
+        const shot = AM.prepareShot(attacker, aim);
+        if (!this.game.playerManager.consumeActionPoints(attacker.player, 1)) {
+            if (this.game.displayManager) this.game.displayManager.showMessage('行动点不足，无法射击');
+            done();
+            return false;
+        }
+        this.usedThisTurn.add(pieceKey);
+
+        const sentIntent = AM.sendAimedIntent(attacker, shot);
+        if (sentIntent) AM.beginSuppressBroadcast(attacker);
+        const finish = () => {
+            if (sentIntent) AM.endSuppressBroadcast(attacker);
+            AM.clearAimIndicators(attacker);
+            done();
+        };
+
+        this.playArcherAttackAnimation(attacker, shot.cell.row, shot.cell.col, () => {
+            try {
+                this.emitAttackToCells(attacker, shot.targets, {
+                    baseDamage: attacker.attackPower || 6,
+                    isRangedAttack: true,
+                    skipArmorPenetration: true
+                });
+                this.game.checkGameEnd();
+                this.game.updateGameInfo();
+            } finally {
+                finish();
+            }
+        });
+        return true;
     }
     
     meleeAttack(piece) {

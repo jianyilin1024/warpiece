@@ -196,13 +196,20 @@ class BallistaManager extends UnitManager {
         };
     }
 
-    /** 让弩头指向某个格子中心（手动瞄准/点击目标时使用） */
-    _aimAtCell(piece, row, col) {
-        const angle = Math.atan2(row - piece.row, col - piece.col) * (180 / Math.PI);
+    /** 让弩头指向某个角度（权威端按 intent.aimAngle 精确重放时使用，与客户端鼠标角度完全一致） */
+    _aimAtAngle(piece, angleDeg) {
+        const angle = Number(angleDeg);
+        if (!Number.isFinite(angle)) return null;
         piece.crossbowRotation = angle;
         this.rotation = angle;
         this._rotateHeadVisual(piece, angle);
         return angle;
+    }
+
+    /** 让弩头指向某个格子中心（手动瞄准/点击目标时使用） */
+    _aimAtCell(piece, row, col) {
+        const angle = Math.atan2(row - piece.row, col - piece.col) * (180 / Math.PI);
+        return this._aimAtAngle(piece, angle);
     }
 
     handleCellClick(event) {
@@ -598,7 +605,20 @@ class BallistaManager extends UnitManager {
         }
         
         this.isAnimating = true;
-        
+
+        // 共享瞄准模块：在线权威下整次床弩射击只发一条显式 attack intent（瞄准角随意图走，空放也发），
+        // 并抑制命中级自动广播，避免多目标/空放重复意图或服务端不知道本次发射。
+        const aimedMgr = this._getAimedManager();
+        const angleRad = this.rotation * (Math.PI / 180);
+        const aimCell = {
+            row: piece.row + Math.round(Math.sin(angleRad) * 20),
+            col: piece.col + Math.round(Math.cos(angleRad) * 20)
+        };
+        if (aimedMgr && typeof aimedMgr.sendAimedIntent === 'function' &&
+            aimedMgr.sendAimedIntent(piece, { cell: aimCell, angle: this.rotation })) {
+            aimedMgr.beginSuppressBroadcast(piece);
+        }
+
         let pieceElement = this.game.getPieceElement(piece.row, piece.col);
         
         if (!pieceElement && piece.occupiedCells && piece.occupiedCells.length > 1) {
@@ -620,6 +640,7 @@ class BallistaManager extends UnitManager {
                 this.clearAttackRange();
                 this.game.updateGameInfo();
                 this.isAnimating = false;
+                if (aimedMgr && typeof aimedMgr.endSuppressBroadcast === 'function') aimedMgr.endSuppressBroadcast(piece);
             });
         };
         // 无头规则测试/极端降级没有 DOM 覆盖层时：跳过纯表现动画，照常走投射物与结算管线
@@ -631,101 +652,36 @@ class BallistaManager extends UnitManager {
         return true;
     }
     
+    /** 兼容无 ManagerLoader 的旧测试桩：按需创建共享瞄准管理器（真实游戏由 manager_config 统一创建） */
+    _getAimedManager() {
+        if (!this.game.aimedAttackManager && typeof AimedAttackManager !== 'undefined') {
+            try { this.game.aimedAttackManager = new AimedAttackManager(this.game); } catch (_) { /* 旧桩无 DOM 也能跑纯规则 */ }
+        }
+        return this.game.aimedAttackManager || null;
+    }
+
     /**
-     * 超覆盖线段：返回从 (r0,c0) 到 (r1,c1) 连线经过的所有格子（含起点）
-     * 修复旧版按单位向量逐格采样在陡峭角度下漏格的问题
+     * 超覆盖线段：统一由共享模块 AimedAttackManager.cellsOnLine 实现（床弩/弓/弩/骑射同一套）。
+     * 保留此方法作为床弩内部/旧测试的兼容入口。
      */
     _cellsOnLine(r0, c0, r1, c1) {
-        const cells = [];
-        const dr = r1 - r0, dc = c1 - c0;
-        const nr = Math.abs(dr), nc = Math.abs(dc);
-        const sr = dr > 0 ? 1 : dr < 0 ? -1 : 0;
-        const sc = dc > 0 ? 1 : dc < 0 ? -1 : 0;
-        let r = r0, c = c0;
-        cells.push([r, c]);
-        if (nr === 0 && nc === 0) return cells;
-        if (nr === 0) {
-            for (let i = 1; i <= nc; i++) cells.push([r, c + sc * i]);
-            return cells;
+        const AM = this._getAimedManager();
+        if (AM && AM.constructor && typeof AM.constructor.cellsOnLine === 'function') {
+            return AM.constructor.cellsOnLine(r0, c0, r1, c1);
         }
-        if (nc === 0) {
-            for (let i = 1; i <= nr; i++) cells.push([r + sr * i, c]);
-            return cells;
-        }
-        let ix = 0, iy = 0;
-        while (ix < nr || iy < nc) {
-            const decision = (1 + 2 * ix) * nc - (1 + 2 * iy) * nr;
-            if (decision === 0) {
-                // 恰好穿过格角：包含角旁格，并从对角格继续
-                if (ix < nr) { r += sr; ix++; cells.push([r, c]); }
-                if (iy < nc) { c += sc; iy++; cells.push([r, c]); }
-            } else if (decision < 0) {
-                r += sr; ix++; cells.push([r, c]);
-            } else {
-                c += sc; iy++; cells.push([r, c]);
-            }
-        }
-        return cells;
+        return [[r0, c0]];
     }
 
     /**
      * 沿指定角度（度）收集床弩射线命中的所有目标。
-     * 攻击方式：选择距自身 20 格的一个格子，弩头旋转面向该格，
-     * 做中心格到它的连线，攻击连线经过的所有格子上的单位。
+     * 几何/高地/盾牌/基地/训练营/单位判定统一在 AimedAttackManager.collectAimTargets；
+     * 床弩是唯一 pierce=true 的兵种（路径上所有敌方目标都命中）。
      * @param {number} angleDeg - 弩头朝向角度（度，0°=向右）
      */
     _collectLineTargets(piece, angleDeg) {
-        const targets = [];
-        const maxRange = 20;
-        const rad = angleDeg * (Math.PI / 180);
-        const endRow = piece.row + Math.round(Math.sin(rad) * maxRange);
-        const endCol = piece.col + Math.round(Math.cos(rad) * maxRange);
-        const cells = this._cellsOnLine(piece.row, piece.col, endRow, endCol);
-        const ownCell = this.game.gridManager ? this.game.gridManager.getCellData(piece.row, piece.col) : null;
-        const attackerHeight = ownCell && typeof ownCell.height === 'number'
-            ? ownCell.height
-            : (piece.height || 0);
-        const enemyPlayer = piece.player === 1 ? 2 : 1;
-
-        for (let i = 1; i < cells.length; i++) {
-            const [checkRow, checkCol] = cells[i];
-            if (checkRow < 0 || checkRow >= this.game.gridSizeY ||
-                checkCol < 0 || checkCol >= this.game.gridSizeX) {
-                break;
-            }
-
-            // 高于自身的高地阻挡射线
-            if (this.game.gridManager) {
-                const cellData = this.game.gridManager.getCellData(checkRow, checkCol);
-                if (cellData && typeof cellData.height === 'number') {
-                    if (cellData.height > attackerHeight) {
-                        break;
-                    }
-                }
-            }
-
-            const isBase = this.game.isPositionInBase(checkRow, checkCol, enemyPlayer);
-            if (isBase) {
-                targets.push({ row: checkRow, col: checkCol, type: 'base' });
-                continue;
-            }
-
-            const trainingCamp = this.game.structureManager.isPositionInTrainingCamp(checkRow, checkCol);
-            if (trainingCamp && trainingCamp.player === enemyPlayer) {
-                targets.push({
-                    row: checkRow, col: checkCol,
-                    type: 'trainingCamp', trainingCampId: trainingCamp.id
-                });
-                continue;
-            }
-
-            const targetPiece = this.game.grid[checkRow]?.[checkCol];
-            if (targetPiece && targetPiece.health > 0 && targetPiece.player !== piece.player) {
-                targets.push({ row: checkRow, col: checkCol, piece: targetPiece });
-            }
-        }
-
-        return targets;
+        const AM = this._getAimedManager();
+        if (!AM || typeof AM.collectAimTargets !== 'function') return [];
+        return AM.collectAimTargets(piece, angleDeg, { maxRange: 20, pierce: true }).targets;
     }
 
     getBallistaAttackTargets(piece) {

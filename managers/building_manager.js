@@ -508,7 +508,11 @@ class BuildingManager {
         
         for (const strongman of strongmen) {
             const visionRange = this.game.fogOfWarManager?.getUnitVisionRange?.(strongman) || (strongman.speed + 3);
-            const distance = Math.abs(strongman.row - row) + Math.abs(strongman.col - col);
+            // 滚动联通：视野距离必须走环形列距（同 FogOfWarManager 的环向视野），否则最右列壮汉
+            // 看不到/建不到最左列（列差 49 而不是 1）。
+            const distance = (this.game.scrollingMap && typeof this.game.ringDist === 'function')
+                ? this.game.ringDist(strongman.row, strongman.col, row, col)
+                : Math.abs(strongman.row - row) + Math.abs(strongman.col - col);
             
             if (distance <= visionRange) {
                 return true;
@@ -990,14 +994,35 @@ class BuildingManager {
         } else if (id === 'banner') {
             direction = this.deploymentBuildingDirection === 'vertical' ? 'vertical' : 'horizontal';
         }
-        // 3.0 在线权威：建筑/军旗放置交给服务端统一校验与广播，本地不预测（等待 prep_place_building 事件/快照）
+        // 3.0 在线权威：规则事件只发给对手（room_runtime），发起方必须像单位布阵一样先本地预测，
+        // 否则布阵者看不到自己放的军旗/箭塔/城墙，直到后续权威快照才突然出现（在线 BUG xmr8 / 军旗放置）。
+        // 服务端仍是权威：本地预测结构会随后续快照对齐；若服务端拒绝，权威回滚快照会清掉/恢复。
         if (this.game.isOnlineMode && (this.game.authorityMode || this.game.isOnlineMode) &&
             this.game.onlineBattle && typeof this.game.onlineBattle.sendIntent === 'function') {
             if (!this.game.onlineBattle.connected) {
                 return fail('offline', '尚未连接服务器，稍后再试');
             }
+            let localRes = null;
+            try {
+                localRes = fm.placeDeploymentBuilding(id, row, col, pid, direction);
+            } catch (e) {
+                return fail('error', `放置${meta.name}时出错：${e && e.message ? e.message : '未知错误'}`);
+            }
+            if (!localRes || !localRes.ok) {
+                const reason = (localRes && localRes.reason) || 'rejected';
+                const fallback = reason === 'not_enough_gold'
+                    ? `金币不足！${meta.name}需要 ${meta.price} 金币`
+                    : (reason === 'banner_exists' ? '每方只能放置一面军旗' : `无法在此放置${meta.name}`);
+                return fail(reason, (localRes && localRes.message) || fallback);
+            }
+            const localCost = (localRes.cost != null) ? localRes.cost : (Number(meta.price) || 0);
+            if (this.game.updateGameInfo) this.game.updateGameInfo();
+            try { this.updateDeploymentPanel(); } catch (_) { /* ignore */ }
+            if (this.game.displayManager) {
+                this.game.displayManager.showMessage(`已放置${meta.name}${localCost > 0 ? '（-' + localCost + ' 金币）' : ''}`);
+            }
             this.game.onlineBattle.sendIntent({ type: 'prepPlaceBuilding', buildingId: id, row, col, direction });
-            return { ok: true, pending: true, cost: Number(meta.price) || 0 };
+            return localRes;
         }
         let res = null;
         try {

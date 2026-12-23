@@ -91,6 +91,43 @@ function q(v) { try { return JSON.stringify(v); } catch (_) { return String(v); 
             return q({ forts: after.forts.length, structPieces: after.structPieces, pieces: after.pieces });
         });
 
+        await check('banner-1 军旗机制：无军旗的玩家不能结束准备，放好后才能进入下一阶段', async () => {
+            const res = await evalJS(`(async () => {
+                const g = game, fm = g.fortificationManager, im = g.gameInitManager;
+                const wait = ms => new Promise(r => setTimeout(r, ms));
+                const before = { prep: g.isPreparationPhase, player: g.preparationPhasePlayer, has1: im.hasPreparedBanner(1), has2: im.hasPreparedBanner(2) };
+                if (!before.has1 || before.has2) return { before, error: 'fixture: expected P1 banner only' };
+                // P1 已有军旗 → 可结束自己的准备，轮到 P2（尚无军旗）
+                const p1Skip = im.skipPreparationPhase();
+                await wait(120);
+                const mid = { prep: g.isPreparationPhase, player: g.preparationPhasePlayer, ret: p1Skip };
+                if (!mid.prep || mid.player !== 2) return { before, mid, error: 'P1 with banner should advance to P2 prep' };
+                // P2 未放军旗：结束准备必须被拒，仍停在准备阶段
+                const p2Rejected = im.skipPreparationPhase();
+                await wait(120);
+                const blocked = { prep: g.isPreparationPhase, player: g.preparationPhasePlayer, ret: p2Rejected, msg: (document.getElementById('message') || {}).textContent || '' };
+                // P2 放下军旗后可正常结束准备并开战
+                let spot = null;
+                for (let r = 2; r < g.gridSizeY - 3 && !spot; r++) for (let c = 26; c < g.gridSizeX - 3 && !spot; c++) {
+                    if (!g.grid[r][c] && fm._validatePlacement('banner', 2, r, c, 'horizontal').ok) spot = { r, c };
+                }
+                if (!spot) return { before, mid, blocked, error: 'no P2 banner spot' };
+                const placed = fm.placeDeploymentBuilding('banner', spot.r, spot.c, 2, 'horizontal');
+                await wait(150);
+                const p2Accepted = im.skipPreparationPhase();
+                await wait(350);
+                const after = { prep: g.isPreparationPhase, player: g.preparationPhasePlayer, ret: p2Accepted, placed: !!(placed && placed.ok), has2: im.hasPreparedBanner(2) };
+                return { before, mid, blocked, after };
+            })()`);
+            assert(res && !res.error, q(res));
+            assert(res.before.has1 === true && res.before.has2 === false, '前置军旗状态异常：' + q(res));
+            assert(res.mid.ret === true && res.mid.prep === true && res.mid.player === 2, 'P1 有军旗应可把准备权交给 P2：' + q(res));
+            assert(res.blocked.ret === false && res.blocked.prep === true && res.blocked.player === 2, 'P2 无军旗应被拒绝结束准备：' + q(res));
+            assert(/军旗/.test(res.blocked.msg || ''), '应提示先放置军旗：' + q(res.blocked));
+            assert(res.after.ret === true && res.after.prep === false && res.after.has2 === true, 'P2 放军旗后应可开战：' + q(res.after));
+            return q({ blockedMsg: res.blocked.msg, after: res.after });
+        });
+
         await check('yxxw-1 续玩快照带 loadout & 战斗阶段：maybeShowOnlineLoadoutSelection 不弹选卡', async () => {
             const skip = await evalJS(`(async () => { LoadoutSelection.close(); game._onlineLoadoutFlowShown = false; game._onlineLoadoutSent = false; game.isOnlineMode = true; game.onlinePlayerId = 1; game.gameMode = 'deployment'; game._authoritySnapshotApplied = true; game.isPreparationPhase = false; const r = await game.maybeShowOnlineLoadoutSelection(); return { ret: r, open: LoadoutSelection.isOpen(), shown: !!game._onlineLoadoutFlowShown }; })()`);
             assert(skip.ret === false && skip.open === false && skip.shown === true, '应跳过选卡：' + q(skip));

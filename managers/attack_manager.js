@@ -131,6 +131,11 @@ class AttackManager {
 
             hitResult.row = row;
             hitResult.col = col;
+            // 盾牌保护空格被命中（无单位目标）：与单位命中一样发 attack 事件/意图，
+            // 服务端才能重放「只打盾」的攻击并即时同步盾血/破盾。
+            if (validation.entityType === 'shield') {
+                this._broadcastShieldHit(hitResult, attacker, row, col);
+            }
             results.hits.push(hitResult);
             results.totalDamage += (hitResult.damage || 0);
             // 盾牌破碎不是单位死亡：不把盾兵本体塞进 killedUnits（否则击杀统计/死亡处理会误判）
@@ -389,6 +394,7 @@ class AttackManager {
 
         // 盾牌信息来自上面的统一结算；这里只保留斧兵的额外护甲伤害
         const shieldInfo = damageResult.shieldInfo;
+        const shieldBlocked = !!damageResult.shieldBlocked;
 
         const armorDmg = this._handleAxeWarriorArmorDamage(piece, attacker, axeWarriorAttack, showVisualEffect);
 
@@ -396,9 +402,9 @@ class AttackManager {
         const fireVal = this._applyFireAttackOnHit(piece, attacker);
 
         // 联机：把命中结果实时同步给对手（回合结束时还会整状态同步一次兜底）。
-        // 造成伤害，或虽 0 伤害但命中挂上了状态/消耗了免疫 → 都要发 attack intent（服务端据此重放）；
-        // 纯 0 伤害且无状态变化的命中保持旧行为不发，避免无意义 intent。
-        this._broadcastUnitHit(piece, attacker, damageResult.actualDamage, fireVal);
+        // 造成伤害，或虽 0 伤害但命中挂上了状态/消耗了免疫/命中盾牌（含完全格挡）→ 都要发 attack intent
+        // （服务端据此重放；否则本地扣 AP/破盾后服务端不知道，下一次快照会回滚）。
+        this._broadcastUnitHit(piece, attacker, damageResult.actualDamage, fireVal, shieldInfo, shieldBlocked);
 
         return {
             entity: piece,
@@ -406,14 +412,40 @@ class AttackManager {
             damage: damageResult.actualDamage + (armorDmg || 0),
             killed,
             shieldDamaged: !!shieldInfo,
+            shieldBlocked,
             shieldInfo
         };
     }
 
+    /** 目标被敌方盾牌挡住时的联机字段（客户端 shield 状态即时同步由 shield-online 接收端消费） */
+    _shieldAttackFields(shieldBearer, shieldInfo, destroyedOverride) {
+        const shield = shieldBearer && shieldBearer.shield;
+        const raw = shield && typeof shield === 'object' && shield.health !== undefined
+            ? shield.health
+            : (typeof shield === 'number' ? shield : 0);
+        const shieldHealth = shield ? Math.max(0, Number(raw) || 0) : 0;
+        const destroyed = destroyedOverride !== undefined ? !!destroyedOverride
+            : (!!shieldBearer && (shieldBearer.shieldMode === 'broken' || !shieldBearer.shield || shieldHealth <= 0));
+        return {
+            targetType: 'shield',
+            shieldBearerId: shieldBearer ? shieldBearer.id : null,
+            shieldBearerRow: shieldBearer ? shieldBearer.row : null,
+            shieldBearerCol: shieldBearer ? shieldBearer.col : null,
+            shieldDamage: shieldInfo ? (shieldInfo.damage || 0) : 0,
+            shieldHealth,
+            shieldMode: destroyed ? 'broken' : (shieldBearer ? (shieldBearer.shieldMode || 'erected') : 'broken'),
+            shieldDestroyed: destroyed
+        };
+    }
+
     /** 联机命中事件（同时是 attack intent 来源；服务端重放时收集给对手） */
-    _broadcastUnitHit(piece, attacker, actualDamage, fireVal) {
+    _broadcastUnitHit(piece, attacker, actualDamage, fireVal, shieldInfo = null, shieldBlocked = false) {
         if (!this.game.isOnlineMode || !this.game.onlineSync || this.game.onlineSync._receiving) return false;
-        if (!(actualDamage > 0 || fireVal)) return false;
+        if (this.game.aimedAttackManager && typeof this.game.aimedAttackManager.shouldSuppressBroadcast === 'function' &&
+            this.game.aimedAttackManager.shouldSuppressBroadcast(attacker)) return false;
+        // 命中盾牌（吸收 >0 / 破盾 / 完全格挡为 0）同样是一次生效攻击，必须发 intent；
+        // 否则本地已扣 AP/金币、盾状态已变，服务端却未重放 → 快照回滚。
+        if (!(actualDamage > 0 || fireVal || shieldInfo || shieldBlocked)) return false;
         if (!piece || !attacker) return false;
         const data = {
             targetId: piece.id,
@@ -427,6 +459,41 @@ class AttackManager {
             targetCol: piece.col
         };
         if (fireVal) data.appliedStatus = { type: 'burning', value: fireVal };
+        if (shieldInfo || shieldBlocked) {
+            const bearer = (shieldInfo && shieldInfo.bearer) ||
+                (this.game.battleManager && typeof this.game.battleManager.checkShieldProtection === 'function'
+                    ? this.game.battleManager.checkShieldProtection(piece, attacker)
+                    : null);
+            if (bearer) Object.assign(data, this._shieldAttackFields(bearer, shieldInfo, shieldInfo ? shieldInfo.destroyed : undefined));
+        }
+        this.game.onlineSync.broadcast('attack', data);
+        return true;
+    }
+
+    /**
+     * 命中「盾牌保护格」（该格没有单位，或目标就是盾兵本体被护盾完全吸收）时补发 attack 事件/意图。
+     * 服务端重放时该事件进入 authority_events 给对手；客户端发送时 onlineSync._toIntent 转成 attack intent
+     * （target = 实际被瞄准的格），服务端 _doAttack 允许盾保护空格并重放。
+     */
+    _broadcastShieldHit(hitResult, attacker, row, col) {
+        if (!this.game.isOnlineMode || !this.game.onlineSync || this.game.onlineSync._receiving) return false;
+        if (this.game.aimedAttackManager && typeof this.game.aimedAttackManager.shouldSuppressBroadcast === 'function' &&
+            this.game.aimedAttackManager.shouldSuppressBroadcast(attacker)) return false;
+        const bearer = hitResult && hitResult.entity;
+        if (!attacker || !bearer || bearer.type !== 'shield_bearer') return false;
+        const info = hitResult.shieldInfo || { bearer, damage: 0, destroyed: false };
+        const data = {
+            targetId: bearer.id,
+            remainingHealth: Math.max(0, bearer.health),
+            damage: hitResult.damage || 0,
+            armorDurability: bearer.armor ? bearer.armor.durability : undefined,
+            attackerId: attacker.id || null,
+            attackerRow: attacker.row,
+            attackerCol: attacker.col,
+            targetRow: row,
+            targetCol: col
+        };
+        Object.assign(data, this._shieldAttackFields(bearer, info, hitResult.killed));
         this.game.onlineSync.broadcast('attack', data);
         return true;
     }
@@ -460,7 +527,9 @@ class AttackManager {
         if (config.showVisualEffect !== false) this._showDamageEffect(row, col, res.damage || 0);
         // 在线：结构受伤也广播 attack 事件，让权威端 _judge 判定生效并让对手看到伤害
         if (this.game.isOnlineMode && this.game.onlineSync && !this.game.onlineSync._receiving &&
-            res.damage > 0 && attacker) {
+            res.damage > 0 && attacker &&
+            !(this.game.aimedAttackManager && typeof this.game.aimedAttackManager.shouldSuppressBroadcast === 'function' &&
+                this.game.aimedAttackManager.shouldSuppressBroadcast(attacker))) {
             try {
                 this.game.onlineSync.broadcast('attack', {
                     targetId: null,
@@ -484,6 +553,32 @@ class AttackManager {
         return { entity: structure, entityType: 'structure', damage: res.damage || 0, killed: !!res.killed };
     }
 
+    /**
+     * 战斧对盾额外伤害：真实浏览器里 data_loader 可能只提供小写 shieldDamage，
+     * 或 GAME_CONFIG.BATTLE 尚未合并 → 旧代码 `damage + undefined = NaN` 把盾血打成 NaN。
+     * 统一安全取数，任何情况下都返回有限数字（默认 4）。
+     */
+    _shieldDamageBonus() {
+        try {
+            const b = (typeof GAME_CONFIG !== 'undefined' && GAME_CONFIG && GAME_CONFIG.BATTLE) || {};
+            const raw = b.SHIELD_DAMAGE !== undefined ? b.SHIELD_DAMAGE : b.shieldDamage;
+            const n = Number(raw);
+            return Number.isFinite(n) ? n : 4;
+        } catch (_) { return 4; }
+    }
+
+    /** 盾血归一：非有限值（NaN/undefined/字符串）回退到 maxHealth 或 16，并夹在 [0, max] 内 */
+    _normalizeShieldHealth(bearer) {
+        const shield = bearer && bearer.shield;
+        if (!shield) return 0;
+        const maxRaw = Number(shield.maxHealth);
+        const max = Number.isFinite(maxRaw) && maxRaw > 0 ? maxRaw : 16;
+        let raw = (typeof shield === 'object' && shield.health !== undefined) ? shield.health : shield;
+        let n = Number(raw);
+        if (!Number.isFinite(n)) n = max;
+        return Math.max(0, Math.min(n, max));
+    }
+
     _processShieldHit(shieldBearer, attacker, baseDamage, isAxeWarrior, showVisualEffect, damageCap = Infinity) {
         const none = {
             entity: shieldBearer || null, entityType: 'shield',
@@ -491,10 +586,12 @@ class AttackManager {
         };
         if (!shieldBearer || !shieldBearer.shield) return none;
 
-        let shieldDamage = baseDamage;
-        if (isAxeWarrior) shieldDamage += GAME_CONFIG.BATTLE.SHIELD_DAMAGE;
+        let shieldDamage = Number(baseDamage);
+        if (!Number.isFinite(shieldDamage)) shieldDamage = 0;
+        if (isAxeWarrior) shieldDamage += this._shieldDamageBonus();
 
-        const shieldArmor = shieldBearer.shield.armor || 6;
+        const shieldArmorRaw = Number(shieldBearer.shield.armor);
+        const shieldArmor = Number.isFinite(shieldArmorRaw) ? shieldArmorRaw : 6;
         const afterArmor = Math.max(0, shieldDamage - shieldArmor);
         const cap = Number.isFinite(damageCap) ? Math.max(0, damageCap) : Infinity;
         if (afterArmor <= 0 || cap <= 0) {
@@ -504,11 +601,12 @@ class AttackManager {
             return none;
         }
 
-        const sh = shieldBearer.shield.health !== undefined ? shieldBearer.shield.health : shieldBearer.shield;
+        // 先归一盾血（防 NaN 存档/旧档/缺字段），再算吸收量
+        const sh = this._normalizeShieldHealth(shieldBearer);
         const absorbed = Math.min(afterArmor, sh, cap);
 
         if (shieldBearer.shield && typeof shieldBearer.shield === 'object') {
-            shieldBearer.shield.health = Math.max(0, (shieldBearer.shield.health || 0) - absorbed);
+            shieldBearer.shield.health = Math.max(0, sh - absorbed);
         }
 
         if (this.game.battleManager && typeof this.game.battleManager.updateShieldHealthBar === 'function') {
@@ -753,21 +851,24 @@ class AttackManager {
             return { ...none, actualDamage: r.actualDamage, tempHealthDamage: r.tempHealthDamage || 0 };
         }
 
-        let shieldDamage = damage;
+        let shieldDamage = Number(damage);
+        if (!Number.isFinite(shieldDamage)) shieldDamage = 0;
         if (attacker && attacker.type === 'axe_warrior') {
-            shieldDamage += GAME_CONFIG.BATTLE.SHIELD_DAMAGE;
+            shieldDamage += this._shieldDamageBonus();
         }
-        const shieldArmor = shieldBearer.shield.armor || 6;
+        const shieldArmorRaw = Number(shieldBearer.shield.armor);
+        const shieldArmor = Number.isFinite(shieldArmorRaw) ? shieldArmorRaw : 6;
         const afterArmor = Math.max(0, shieldDamage - shieldArmor);
         if (afterArmor <= 0) {
             if (this.game.battleManager) this.game.battleManager.updateShieldHealthBar(shieldBearer);
-            return none;
+            // 盾牌完全格挡（箭矢 6 伤 vs 盾甲 6）：仍算一次“命中盾牌”的生效攻击，需发 intent 同步 AP/金币
+            return { ...none, shieldBlocked: true };
         }
 
-        const shieldHealth = shieldBearer.shield.health !== undefined ? shieldBearer.shield.health : shieldBearer.shield;
+        const shieldHealth = this._normalizeShieldHealth(shieldBearer);
         const absorbed = Math.min(afterArmor, shieldHealth);
         if (shieldBearer.shield && typeof shieldBearer.shield === 'object') {
-            shieldBearer.shield.health = (shieldBearer.shield.health || 0) - absorbed;
+            shieldBearer.shield.health = Math.max(0, shieldHealth - absorbed);
         }
         if (this.game.battleManager) this.game.battleManager.updateShieldHealthBar(shieldBearer);
 

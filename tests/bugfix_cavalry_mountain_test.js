@@ -242,7 +242,8 @@ function atM(s, row, col, dir, moves, ap, label) {
         // 包装目标是平原：正常跨边界
         setPlains(g, 3, 9, 0);
         mm.movePiece(3, 0, 3, -1);
-        at(snap(g, left), 3, 9, 'right', 1, 7, '左边界合法');
+        // 2026-12-23 scroll-wrap：跨左边界向左走，朝向应为 left（旧实现用 adjustedToCol-fromCol=9 → 误判 right）
+        at(snap(g, left), 3, 9, 'left', 1, 7, '左边界合法');
         assert(g.grid[3][9] === left && g.grid[3][0] === null, '跨边界合法移动后 grid 不对');
         assert(g.slideCalls === 1, '跨边界合法移动应播 1 次动画');
         return '左(-1→9)/右(10→0) 包装目标为山均拒；改平原后跨边界移动成功 AP8→7';

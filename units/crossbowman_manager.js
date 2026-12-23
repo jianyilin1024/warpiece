@@ -96,9 +96,8 @@ class CrossbowmanManager extends UnitManager {
 
     getAttackRange(piece) {
         if (!piece || !piece.direction) return [];
-        if (this.game.statusManager && this.game.statusManager.hasFlexibleShot(piece)) {
-            return this.getFlexibleShotTargets(piece);
-        }
+        const AM = this.game.aimedAttackManager;
+        if (AM && AM.isFlexibleAimed(piece)) return AM.getCurrentAimTargets(piece);
         return this.scanCrossbowRay(piece).targets;
     }
 
@@ -110,8 +109,10 @@ class CrossbowmanManager extends UnitManager {
             this.clearOwnIndicators();
             return 0;
         }
-        if (this.game.statusManager && this.game.statusManager.hasFlexibleShot(piece)) {
-            return this.showFlexibleShotIndicators(piece);
+        const AM = this.game.aimedAttackManager;
+        if (AM && AM.isFlexibleAimed(piece)) {
+            // 与床弩一致的瞄准射线（=实际命中路径）：不再只高亮“射程内最近敌人”的目标格
+            return AM.showAimIndicators(piece);
         }
 
         const colorByKind = {
@@ -132,18 +133,19 @@ class CrossbowmanManager extends UnitManager {
     }
 
     showFlexibleShotIndicators(piece) {
-        if (!piece) return 0;
-        const cells = this.getFlexibleShotTargets(piece).map(target => ({
-            row: target.row,
-            col: target.col,
-            style: { border: '2px solid yellow', backgroundColor: 'rgba(255, 255, 0, 0.4)' }
-        }));
-        return this.showRangeCells(cells, {
-            className: 'attack-indicator crossbowman-attack-indicator',
-            baseStyle: {
-                left: '-1px', top: '-1px', width: '30px', height: '30px', zIndex: '1'
-            }
-        });
+        const AM = this.game.aimedAttackManager;
+        if (AM && AM.isFlexibleAimed(piece)) return AM.showAimIndicators(piece);
+        return 0;
+    }
+
+    /** 多选时叠加显示：灵活射击同样画瞄准射线（不清掉其它单位的指示器） */
+    showAttackIndicatorsWithoutClear(piece) {
+        const AM = this.game.aimedAttackManager;
+        if (AM && AM.isFlexibleAimed(piece)) {
+            if (this.getCrossbowmanState(piece) === 1) return AM.showAimIndicators(piece, { append: true });
+            return 0;
+        }
+        return super.showAttackIndicatorsWithoutClear(piece);
     }
     
     
@@ -180,18 +182,17 @@ class CrossbowmanManager extends UnitManager {
             this.setCrossbowmanState(piece, 1);
             piece.crossbowmanSpacePressedThisTurn = true;
             this.startReload(piece);
+            // 上弦完成后立即显示瞄准射线（塔上灵活射击），避免“装了弦却看不到范围”
+            const AM = this.game.aimedAttackManager;
+            if (AM && AM.isFlexibleAimed(piece)) AM.showAimIndicators(piece);
             return true;
         } else if (currentState === 1) {
-            let targets;
-            let isFlexibleShot = false;
-            
-            if (this.game.statusManager && this.game.statusManager.hasFlexibleShot(piece)) {
-                targets = this.getFlexibleShotTargets(piece);
-                isFlexibleShot = true;
-            } else {
-                targets = this.getAttackRange(piece);
+            // 灵活射击（塔上）：与床弩同款鼠标瞄准射线，空格=朝当前瞄准方向发射；允许空射
+            const AM = this.game.aimedAttackManager;
+            if (AM && AM.isFlexibleAimed(piece)) {
+                return AM.fireAtCurrentAim(piece);
             }
-            
+            const targets = this.getAttackRange(piece);
             if (targets.length === 0) {
                 return false;
             }
@@ -199,48 +200,97 @@ class CrossbowmanManager extends UnitManager {
             this.setCrossbowmanState(piece, 0);
             piece.crossbowmanSpacePressedThisTurn = true;
             const nearestTarget = targets[0];
-            this.executeAttack(piece, nearestTarget, isFlexibleShot);
+            this.executeAttack(piece, nearestTarget, false);
             return true;
         }
         
         return false;
     }
     
+    /** 兼容入口：灵活射击不再按欧氏距离选“最近敌人”，改为当前瞄准射线上的目标（与指示器/实际命中一致） */
     getFlexibleShotTargets(piece) {
-        if (!piece) return [];
-        
-        const maxRange = this.game.statusManager ? 
-            this.game.statusManager.getFlexibleShotRange(piece) : 16;
-        
-        const targets = [];
-        
-        for (let row = 0; row < this.game.gridSizeY; row++) {
-            for (let col = 0; col < this.game.gridSizeX; col++) {
-                if (row === piece.row && col === piece.col) continue;
-                
-                const rowDiff = row - piece.row;
-                const colDiff = col - piece.col;
-                const geometricDistance = Math.sqrt(rowDiff * rowDiff + colDiff * colDiff);
-                
-                if (geometricDistance > maxRange) continue;
-                
-                const targetPiece = this.game.grid[row][col];
-                if (!targetPiece || targetPiece.player === piece.player) continue;
+        const AM = this.game.aimedAttackManager;
+        if (AM && typeof AM.getCurrentAimTargets === 'function') return AM.getCurrentAimTargets(piece);
+        return [];
+    }
 
-                if (targetPiece.isDead || targetPiece.health <= 0) continue;
+    /**
+     * 灵活射击·瞄准射线（与床弩共用 AimedAttackManager，但保留弩手原规则）：
+     * 两段装填（state=1 才能发射）、1 AP + 6 金币、不穿透（命中射线首个阻挡物即停）。
+     */
+    executeAimedAttackWithCallback(attacker, aim, callback = null) {
+        const AM = this.game.aimedAttackManager;
+        const done = () => { if (callback) callback(); };
+        if (!AM || !attacker || attacker.type !== 'crossbowman') { done(); return false; }
+        if (attacker.player !== this.game.playerManager.currentPlayerId) { done(); return false; }
+        if (attacker.health <= 0 || attacker.isDead) { done(); return false; }
+        if (this.game.statusManager && this.game.statusManager.isStunned(attacker)) { done(); return false; }
+        const pieceId = attacker.id;
+        if (this.attackingCrossbowmen.has(pieceId)) { done(); return false; }
+        // 两段操作：本回合刚上弦（或已发射）不能同回合发射；必须已上弦（state=1）
+        if (attacker.crossbowmanSpacePressedThisTurn) { done(); return false; }
+        if (this.getCrossbowmanState(attacker) !== 1) { done(); return false; }
 
-                targets.push({
-                    row: row,
-                    col: col,
-                    piece: targetPiece,
-                    distance: geometricDistance
-                });
-            }
+        const shot = AM.prepareShot(attacker, aim);
+        const actionPointsConsumed = this.game.playerManager.consumeActionPoints(attacker.player, 1);
+        if (!actionPointsConsumed) {
+            if (this.game.displayManager) this.game.displayManager.showMessage('行动点不足，无法射击');
+            done();
+            return false;
         }
-        
-        targets.sort((a, b) => a.distance - b.distance);
-        
-        return targets;
+        const goldConsumed = this.game.playerManager.consumeGold(attacker.player, 6);
+        if (!goldConsumed) {
+            this.game.playerManager.refundActionPoints(attacker.player, 1);
+            if (this.game.displayManager) this.game.displayManager.showMessage('金币不足，弩手射击需要 6 金币');
+            done();
+            return false;
+        }
+        this.attackingCrossbowmen.add(pieceId);
+        this.setCrossbowmanState(attacker, 0);
+        attacker.crossbowmanSpacePressedThisTurn = true;
+
+        const sentIntent = AM.sendAimedIntent(attacker, shot);
+        if (sentIntent) AM.beginSuppressBroadcast(attacker);
+        const finish = () => {
+            if (sentIntent) AM.endSuppressBroadcast(attacker);
+            AM.clearAimIndicators(attacker);
+            done();
+        };
+
+        this.playAttackAnimation(attacker, () => {
+            this.fireArrow(attacker, { row: shot.cell.row, col: shot.cell.col }, () => {
+                try {
+                    const damage = attacker.attackPower || 6;
+                    const armorPenetration = this.game.statusManager
+                        ? this.game.statusManager.getArmorBreakValue(attacker) : 2;
+                    const targetInfo = shot.targets[0] || null;
+                    const attackResults = this.emitAttackToCells(attacker, shot.targets, {
+                        baseDamage: damage,
+                        isRangedAttack: true,
+                        armorPenetration,
+                        showVisualEffect: true
+                    });
+                    this.game.emitOperation('crossbowman_attack', {
+                        attacker,
+                        targetType: targetInfo ? (targetInfo.type || 'unit') : null,
+                        target: attackResults.hits[0]?.entity || null,
+                        targetRow: targetInfo ? targetInfo.row : shot.cell.row,
+                        targetCol: targetInfo ? targetInfo.col : shot.cell.col,
+                        isFlexibleShot: true,
+                        aimed: true,
+                        damageDealt: attackResults.totalDamage,
+                        kills: attackResults.killedUnits.length
+                    });
+                    this.game.checkGameEnd();
+                    this.game.updateGameInfo();
+                    this.setCrossbowmanState(attacker, 0);
+                } finally {
+                    this.attackingCrossbowmen.delete(pieceId);
+                    finish();
+                }
+            }, true);
+        });
+        return true;
     }
     
     startReload(piece) {
@@ -280,6 +330,14 @@ class CrossbowmanManager extends UnitManager {
     }
     
     executeAttackWithCallback(attacker, target, isFlexibleShot = false, callback = null) {
+        const AM = this.game.aimedAttackManager;
+        // 灵活射击（塔上）或显式标记：走共享瞄准射线；目标格即瞄准格（批量/旧调用/服务端重放共用）
+        if (target && (isFlexibleShot || (AM && AM.isFlexibleAimed(attacker)))) {
+            const aim = (target.aimAngle !== undefined && target.aimAngle !== null)
+                ? { cell: { row: target.row, col: target.col }, angle: target.aimAngle }
+                : { cell: { row: target.row, col: target.col } };
+            return this.executeAimedAttackWithCallback(attacker, aim, callback);
+        }
         const pieceId = attacker.id;
         this.attackingCrossbowmen.add(pieceId);
         

@@ -421,7 +421,12 @@ class MovementManager {
         // 矢型阵（2026-12-22）：成员资格必须按“移动前”判定，先取快照；本次移动方向按意图位移计算（8 向）。
         // 额外 +1 移动与移动后的 firstMoveDir / allMovesAsMember 记录共用这两项。
         const preMoveFormation = this.getArrowPreMoveFormation(piece);
-        const arrowMoveDirection = this.getDirectionFromMovement(toCol - fromCol, toRow - fromRow);
+        // 滚动联通：方向必须按“环向一步”的有符号位移判定。旧实现用 raw toCol-fromCol：
+        // 49→0（按右键向右跨边界）会得到 -49 → 被误判为向左/左斜，方向与玩家操作相反。
+        const ringColDiff = (this.game.scrollingMap && typeof this.game.ringDelta === 'function')
+            ? this.game.ringDelta(fromCol, toCol)
+            : (toCol - fromCol);
+        const arrowMoveDirection = this.getDirectionFromMovement(ringColDiff, toRow - fromRow);
 
         let maxMoves = piece.moveSpeed + (piece.extraMoves || 0);
         
@@ -448,14 +453,17 @@ class MovementManager {
         let isRollingMove = false;
         
         if (this.game.scrollingMap) {
-            // 滚动模式下任何越界列都通过 ncol 包装（跨边界移动或直接跳跃）
+            // 滚动联通：列环向归一后，仅当「环形列距 ≤ 1」且行距 ≤ 1 的一步才允许。
+            // 旧实现 Math.abs(toCol-fromCol)>1 会把 49→25 这类任意列跳跃当成合法移动（无路径/不计步）；
+            // 现在只有跨边界一步（49→0 / 0→49，或 raw -1/50 包回）才进入滚动移动分支。
             adjustedToCol = this.game.ncol(toCol);
-            isRollingMove = (adjustedToCol !== toCol) || 
-                Math.abs(toCol - fromCol) > 1 ||
-                (toCol === -1 || toCol === this.game.gridSizeX);
+            const ringStep = Math.abs(ringColDiff);
+            const wrapCol = adjustedToCol !== toCol;
+            isRollingMove = rowDiff <= 1 && ringStep <= 1 && (rowDiff > 0 || ringStep > 0) &&
+                (rowDiff > 0 || wrapCol || ringStep === 1);
         }
         
-        const colDiffForDirection = toCol - fromCol;
+        const colDiffForDirection = ringColDiff;
         const rowDiffForDirection = toRow - fromRow;
         
         if (piece.type === 'knight' && this.game.knightManager) {
@@ -557,6 +565,7 @@ class MovementManager {
                     this.movedPieces.add(pieceId);
                 }
                 
+                const oldDirectionBeforeBlocked = piece.direction;
                 this.updatePieceDirection(piece, colDiffForDirection, rowDiffForDirection, piece.row, piece.col);
                 if (this.game.knightManager) {
                     this.game.knightManager.lockMoveDirection(piece);
@@ -590,6 +599,22 @@ class MovementManager {
                 }
                 
                 this.recordMoveDistance(pieceId, 1);
+
+                // 联机权威：被挡路时“原地转向”同样改了朝向并扣了首次移动 AP/移动次数，
+                // 必须同步为 rotate 意图；否则服务端仍按旧朝向判定，随后按空格攻击会被
+                // illegal_attack 拒绝，回滚快照把本回合的转向/扣点整个还原回上一步状态。
+                // （与 changeDirection 的联机同步条件保持一致；服务端 _doRotate 走同一 changeDirection。）
+                if (oldDirectionBeforeBlocked !== piece.direction &&
+                    this.game.isOnlineMode && this.game.authorityMode &&
+                    this.game.onlineBattle && this.game.onlineBattle.connected &&
+                    typeof this.game.onlineBattle.sendIntent === 'function' &&
+                    this.game.onlineSync && !this.game.onlineSync._receiving) {
+                    this.game.onlineBattle.sendIntent({
+                        type: 'rotate',
+                        from: { row: piece.row, col: piece.col },
+                        direction: piece.direction
+                    });
+                }
                 
                 this.hasMovedPiece = true;
                 this.game.updateGameInfo();
@@ -711,7 +736,7 @@ class MovementManager {
                     piece.updateHeight(newCellData);
                 }
                 
-                this.updatePieceDirection(piece, adjustedToCol - fromCol, toRow - fromRow, fromRow, fromCol);
+                this.updatePieceDirection(piece, ringColDiff, toRow - fromRow, fromRow, fromCol);
                 if (this.game.knightManager) {
                     this.game.knightManager.lockMoveDirection(piece);
                 }

@@ -1677,6 +1677,11 @@ class WarPieceGame {
     applyAuthoritySnapshot(payload) {
         const snapshot = payload && payload.snapshot;
         if (!snapshot || !snapshot.save) return;
+        // 卡牌表现（光武附体等）播放期间暂存权威快照，动画结束后再由 CardManager 应用，
+        // 保证客户端「先动画、后结算」且伤害只由服务端权威结算一次。
+        if (!this._flushingCardFxSnapshot && this.cardManager &&
+            typeof this.cardManager.shouldDeferSnapshot === 'function' &&
+            this.cardManager.shouldDeferSnapshot(payload)) return;
         // 续玩/刷新进入新局页时，权威首帧可能早于 initializeGame 到达：先排队，等棋盘就绪再应用
         const ready = this._gameInitialized === true && Array.isArray(this.grid) && this.grid.length > 0 && !!this.turnManager;
         if (!ready) {
@@ -1850,6 +1855,14 @@ class WarPieceGame {
             case 'discard_card': {
                 const cardName = (data && data.cardName) || '一张卡牌';
                 if (this.displayManager) this.displayManager.showMessage('对手弃掉了：' + cardName);
+                return;
+            }
+
+            case 'card_fx': {
+                // 在线卡牌表现事件（光武附体陨石落点等）：只做客户端动画，不改规则状态
+                if (this.cardManager && typeof this.cardManager.handleRemoteCardFx === 'function') {
+                    this.cardManager.handleRemoteCardFx(data);
+                }
                 return;
             }
 

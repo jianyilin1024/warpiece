@@ -178,8 +178,22 @@ class OnlineSyncManager {
     }
 
     _applyAttack(data) {
-        const target = this._findPiece(data.targetId);
-        if (!target || target.isDead) return;
+        if (!data) return;
+        // 盾牌同步：attack 事件可携带 shieldBearerId / shieldHealth / shieldMode / shieldBroken / shieldDestroyed。
+        // 必须在处理 target 之前先落盾状态：纯打盾（目标格为空、targetId=null）或护盾完全吸收（本体 0 伤）时
+        // 防守方也要立刻看到盾条扣减/破盾/保护范围消失，而不是等下一回合快照。
+        const shieldBearer = data.shieldBearerId != null ? this._findPiece(data.shieldBearerId) : null;
+        if (shieldBearer && !shieldBearer.isDead) {
+            this._applyShieldState(shieldBearer, data);
+        }
+        const target = data.targetId != null ? this._findPiece(data.targetId) : null;
+        if (!target || target.isDead) {
+            // 纯打盾/只更新盾：刷新盾兵血条与单位信息面板后结束
+            if (shieldBearer && this.game.displayManager && typeof this.game.displayManager.updateUnitInfo === 'function') {
+                try { this.game.displayManager.updateUnitInfo(shieldBearer); } catch (_) { /* ignore */ }
+            }
+            return;
+        }
 
         const remaining = Math.max(0, Number(data.remainingHealth) || 0);
         target.health = remaining;
@@ -233,6 +247,88 @@ class OnlineSyncManager {
                 const el = document.querySelector(`[data-piece-id="${target.id}"]`);
                 if (el) this.game.battleManager.updateBallistaHealthBar(el, target);
             }
+        }
+    }
+
+    /**
+     * 把 attack 事件中的权威盾状态应用到本地盾兵：
+     *  - 盾血扣减/未破：更新 shield.health + 立盾外观/血条/单位信息；
+     *  - 盾血归 0 / destroyed / broken：立即清盾（shield=null、shieldMode='broken'、shieldBroken=true）、
+     *    移除冲击减伤状态、切破盾外观，并立刻重算保护范围指示器（不再残留不可见的盾格）。
+     * 对旧服务端（事件不带盾字段）保持 no-op，仍由回合快照兜底。
+     */
+    _applyShieldState(shieldBearer, data) {
+        if (!shieldBearer || shieldBearer.type !== 'shield_bearer' || shieldBearer.isDead || !data) return;
+        const hasShieldInfo = data.shieldHealth !== undefined || data.shieldMode !== undefined ||
+            data.shieldBroken !== undefined || data.shieldDestroyed !== undefined || data.shieldDamage !== undefined;
+        if (!hasShieldInfo) return;
+        const game = this.game;
+        const rawMax = shieldBearer.shield ? Number(shieldBearer.shield.maxHealth) : NaN;
+        const maxHealth = Number.isFinite(rawMax) && rawMax > 0 ? rawMax : 16;
+        let nextHealth;
+        if (data.shieldHealth !== undefined) {
+            const parsed = Number(data.shieldHealth);
+            nextHealth = Number.isFinite(parsed) ? Math.max(0, Math.min(parsed, maxHealth)) : 0;
+        } else if (shieldBearer.shield) {
+            const cur = Number(shieldBearer.shield.health);
+            nextHealth = Number.isFinite(cur) ? Math.max(0, cur) : 0;
+        } else {
+            nextHealth = 0;
+        }
+        if (data.shieldMode === 'broken' || data.shieldBroken === true || data.shieldDestroyed === true || nextHealth <= 0) {
+            // 立即破盾：与本地预测/权威端同一套收尾（状态、减伤、外观、保护范围指示器）
+            shieldBearer.shield = null;
+            shieldBearer.shieldMode = 'broken';
+            shieldBearer.shieldBroken = true;
+            try {
+                if (game.statusManager && typeof StatusManager !== 'undefined' && StatusManager.STATUS_TYPES) {
+                    game.statusManager.removeStatus(shieldBearer, StatusManager.STATUS_TYPES.IMPACT_RESISTANCE);
+                }
+            } catch (_) { /* ignore */ }
+            let visualDone = false;
+            try {
+                if (game.battleManager && typeof game.battleManager.updateShieldDestroyedVisuals === 'function') {
+                    game.battleManager.updateShieldDestroyedVisuals(shieldBearer);
+                    visualDone = true;
+                }
+            } catch (_) { /* ignore */ }
+            if (!visualDone) {
+                try {
+                    if (game.shieldBearerManager && typeof game.shieldBearerManager.updateAllShieldBearersProtectionRange === 'function') {
+                        game.shieldBearerManager.updateAllShieldBearersProtectionRange();
+                    }
+                } catch (_) { /* ignore */ }
+            }
+            return;
+        }
+        // 未破盾：扣减后的盾血与模式即时生效（并同步血条/立盾外观/面板）
+        if (shieldBearer.shield && typeof shieldBearer.shield === 'object') {
+            shieldBearer.shield.health = nextHealth;
+            if (shieldBearer.shield.maxHealth == null) shieldBearer.shield.maxHealth = maxHealth;
+        } else {
+            shieldBearer.shield = { health: nextHealth, maxHealth, armor: 6, durability: Infinity };
+        }
+        if (data.shieldMode === 'erected' || data.shieldMode === 'raised') {
+            shieldBearer.shieldMode = data.shieldMode;
+        }
+        let barDone = false;
+        try {
+            if (game.shieldBearerManager && typeof game.shieldBearerManager.updateShieldVisuals === 'function') {
+                // 会同步立盾/收盾外观 + 保护范围指示器
+                game.shieldBearerManager.updateShieldVisuals(shieldBearer);
+            }
+        } catch (_) { /* ignore */ }
+        try {
+            if (game.battleManager && typeof game.battleManager.updateShieldHealthBar === 'function') {
+                game.battleManager.updateShieldHealthBar(shieldBearer);
+                barDone = true;
+            }
+        } catch (_) { /* ignore */ }
+        if (!barDone && game.healthBarController && typeof game.healthBarController.updateUnitHealthBar === 'function') {
+            try {
+                const el = document.querySelector(`[data-piece-id="${shieldBearer.id}"]`);
+                if (el) game.healthBarController.updateUnitHealthBar(el, shieldBearer);
+            } catch (_) { /* ignore */ }
         }
     }
 

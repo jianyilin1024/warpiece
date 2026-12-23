@@ -1,12 +1,13 @@
 class ArcherManager extends UnitManager {
     static UNIT_TYPE = 'archer';
 
-    /** 灵活射击状态下改为全向目标 */
+    /** 灵活射击：与床弩同一套鼠标瞄准射线（空格=朝当前瞄准方向发射）；普通状态仍按朝向扫描 */
     executeSpace(piece) {
-        const flexible = !!(this.game.statusManager && this.game.statusManager.hasFlexibleShot(piece));
-        const targets = flexible ? this.getFlexibleShotTargets(piece) : this.getAttackRange(piece);
+        const AM = this.game.aimedAttackManager;
+        if (AM && AM.isFlexibleAimed(piece)) return AM.fireAtCurrentAim(piece);
+        const targets = this.getAttackRange(piece);
         if (!targets || targets.length === 0) return false;
-        this.executeAttack(piece, targets[0], flexible);
+        this.executeAttack(piece, targets[0], false);
         return true;
     }
 
@@ -83,10 +84,14 @@ class ArcherManager extends UnitManager {
     }
 
     getAttackRange(piece) {
+        const AM = this.game.aimedAttackManager;
+        if (AM && AM.isFlexibleAimed(piece)) return AM.getCurrentAimTargets(piece);
         return this.scanArcherRay(piece).targets;
     }
     
     showAttackIndicators(piece) {
+        const AM = this.game.aimedAttackManager;
+        if (AM && AM.isFlexibleAimed(piece)) return AM.showAimIndicators(piece);
         if (!piece || !piece.direction || !['up', 'down', 'left', 'right'].includes(piece.direction)) {
             this.clearOwnIndicators();
             return 0;
@@ -109,45 +114,92 @@ class ArcherManager extends UnitManager {
     }
     
     
+    /** 兼容入口：灵活射击的目标不再按欧氏距离“全图最近”，而是当前瞄准射线上的目标（与指示器/实际命中一致） */
     getFlexibleShotTargets(piece) {
-        if (!piece) return [];
-        
-        const maxRange = this.game.statusManager ? 
-            this.game.statusManager.getFlexibleShotRange(piece) : 12;
-        
-        const targets = [];
-        const attackerHeight = piece.height || 0;
-        
-        for (let row = 0; row < this.game.gridSizeY; row++) {
-            for (let col = 0; col < this.game.gridSizeX; col++) {
-                if (row === piece.row && col === piece.col) continue;
-                
-                const rowDiff = row - piece.row;
-                const colDiff = col - piece.col;
-                const geometricDistance = Math.sqrt(rowDiff * rowDiff + colDiff * colDiff);
-                
-                if (geometricDistance > maxRange) continue;
-                
-                const targetPiece = this.game.grid[row][col];
-                if (!targetPiece || targetPiece.player === piece.player) continue;
-                
-                if (targetPiece.health <= 0) continue;
-                
-                targets.push({
-                    row: row,
-                    col: col,
-                    piece: targetPiece,
-                    distance: geometricDistance
-                });
-            }
+        const AM = this.game.aimedAttackManager;
+        if (AM && typeof AM.getCurrentAimTargets === 'function') return AM.getCurrentAimTargets(piece);
+        return [];
+    }
+
+    /** 多选时叠加显示：灵活射击同样画瞄准射线（不清掉其它单位的指示器） */
+    showAttackIndicatorsWithoutClear(piece) {
+        const AM = this.game.aimedAttackManager;
+        if (AM && AM.isFlexibleAimed(piece)) return AM.showAimIndicators(piece, { append: true });
+        return super.showAttackIndicatorsWithoutClear(piece);
+    }
+
+    /**
+     * 灵活射击·瞄准射线（与床弩共用 AimedAttackManager 的几何/目标/盾牌判定）。
+     * 保留弓箭手规则：1 AP、伤害=attackPower、普通箭不穿透（命中射线首个阻挡物即停）。
+     * 允许空射（与床弩一致）；在线权威下只发一条显式 attack intent，服务端按同一角度重放。
+     */
+    executeAimedAttackWithCallback(attacker, aim, callback = null) {
+        const AM = this.game.aimedAttackManager;
+        const done = () => { if (callback) callback(); };
+        if (!AM || !attacker || attacker.type !== 'archer') { done(); return false; }
+        if (attacker.player !== this.game.playerManager.currentPlayerId) { done(); return false; }
+        if (attacker.health <= 0 || attacker.isDead) { done(); return false; }
+        if (this.game.statusManager && this.game.statusManager.isStunned(attacker)) { done(); return false; }
+        if (this.isUsed(attacker)) { done(); return false; }
+
+        const shot = AM.prepareShot(attacker, aim);
+        // 先扣行动点再标记「已行动」：行动点不足时不能把弓箭手整回合锁死
+        if (!this.game.playerManager.consumeActionPoints(attacker.player, 1)) {
+            if (this.game.displayManager) this.game.displayManager.showMessage('行动点不足，无法射击');
+            done();
+            return false;
         }
-        
-        targets.sort((a, b) => a.distance - b.distance);
-        
-        return targets;
+        this.markUsed(attacker);
+
+        // 在线：整次射击一条意图（含空射）；本地命中级广播抑制，成功后恢复
+        const sentIntent = AM.sendAimedIntent(attacker, shot);
+        if (sentIntent) AM.beginSuppressBroadcast(attacker);
+        const finish = () => {
+            if (sentIntent) AM.endSuppressBroadcast(attacker);
+            AM.clearAimIndicators(attacker);
+            done();
+        };
+
+        this.playAttackAnimation(attacker, () => {
+            this.fireArrow(attacker, { row: shot.cell.row, col: shot.cell.col }, () => {
+                try {
+                    const targetInfo = shot.targets[0] || null;
+                    const attackResults = this.emitAttackToCells(attacker, shot.targets, {
+                        baseDamage: attacker.attackPower || 6,
+                        isRangedAttack: true,
+                        showVisualEffect: true
+                    });
+                    this.game.emitOperation('archer_attack', {
+                        attacker,
+                        targetType: targetInfo ? (targetInfo.type || 'unit') : null,
+                        target: attackResults.hits[0]?.entity || null,
+                        targetRow: targetInfo ? targetInfo.row : shot.cell.row,
+                        targetCol: targetInfo ? targetInfo.col : shot.cell.col,
+                        distance: targetInfo ? targetInfo.distance : 0,
+                        isFlexibleShot: true,
+                        aimed: true,
+                        damageDealt: attackResults.totalDamage,
+                        kills: attackResults.killedUnits.length
+                    });
+                    this.game.checkGameEnd();
+                    this.game.updateGameInfo();
+                } finally {
+                    finish();
+                }
+            }, true);
+        });
+        return true;
     }
     
     executeAttackWithCallback(attacker, target, isFlexibleShot = false, callback = null) {
+        const AM = this.game.aimedAttackManager;
+        // 灵活射击（塔上）或显式标记：走共享瞄准射线；目标格即瞄准格（批量/旧调用/服务端重放共用）
+        if (target && (isFlexibleShot || (AM && AM.isFlexibleAimed(attacker)))) {
+            const aim = (target.aimAngle !== undefined && target.aimAngle !== null)
+                ? { cell: { row: target.row, col: target.col }, angle: target.aimAngle }
+                : { cell: { row: target.row, col: target.col } };
+            return this.executeAimedAttackWithCallback(attacker, aim, callback);
+        }
         // 先扣行动点再标记「已行动」：行动点不足时不能把弓箭手整回合锁死
         const actionPointsConsumed = this.game.playerManager.consumeActionPoints(attacker.player, 1);
         if (!actionPointsConsumed) {

@@ -946,12 +946,25 @@ class SaveManager {
         piece.extraMoves = pieceData.extraMoves || 0;
         piece.shieldMode = pieceData.shieldMode || piece.shieldMode;
         piece.shieldBroken = !!pieceData.shieldBroken;
-        piece.shield = pieceData.shield ? {
-            health: pieceData.shield.health,
-            maxHealth: pieceData.shield.maxHealth != null ? pieceData.shield.maxHealth : 16,
-            armor: pieceData.shield.armor != null ? pieceData.shield.armor : 6,
-            durability: pieceData.shield.durability != null ? pieceData.shield.durability : Infinity
-        } : null;
+        // 盾血归一：旧版客户端把斧兵破盾加成算成 undefined→NaN，JSON 落成 null；
+        // 读档/权威快照回放时必须恢复成有限值（NaN/null 按满盾兜底），否则血条/单位信息一直显示 NaN。
+        piece.shield = pieceData.shield ? (() => {
+            const raw = pieceData.shield;
+            const rawMax = Number(raw.maxHealth);
+            const maxHealth = Number.isFinite(rawMax) && rawMax > 0 ? rawMax : 16;
+            const rawHealth = raw.health;
+            const parsedHealth = Number(rawHealth);
+            const health = (rawHealth === null || rawHealth === undefined || !Number.isFinite(parsedHealth))
+                ? maxHealth
+                : Math.max(0, Math.min(parsedHealth, maxHealth));
+            const rawArmor = Number(raw.armor);
+            return {
+                health,
+                maxHealth,
+                armor: Number.isFinite(rawArmor) ? rawArmor : 6,
+                durability: raw.durability != null ? raw.durability : Infinity
+            };
+        })() : null;
         if (pieceData.armorPenetration !== undefined) piece.armorPenetration = pieceData.armorPenetration;
         if (pieceData.attackMode) piece.attackMode = pieceData.attackMode;
         piece.hasAttacked = !!pieceData.hasAttacked;

@@ -378,6 +378,14 @@ async function main() {
             await Promise.all([host.waitFor('authority_snapshot', 25000), guest.waitFor('authority_snapshot', 25000)]);
 
             // 双方同时布阵：不按 P1/P2 轮流
+            // 2026-12-23 军旗机制：结束准备前必须已放置己方军旗
+            host.send('intent', { intent: { type: 'prepPlaceBuilding', buildingId: 'banner', row: 2, col: 2, direction: 'horizontal' } });
+            const ackHostBanner = await host.waitFor('intent_ack');
+            assert(ackHostBanner.accepted && ackHostBanner.accepted.buildingId === 'banner', '房主放军旗没有生效: ' + JSON.stringify(ackHostBanner).slice(0, 200));
+            guest.send('intent', { intent: { type: 'prepPlaceBuilding', buildingId: 'banner', row: 2, col: 46, direction: 'horizontal' } });
+            const ackGuestBanner = await guest.waitFor('intent_ack');
+            assert(ackGuestBanner.accepted && ackGuestBanner.accepted.buildingId === 'banner', '客人放军旗没有生效: ' + JSON.stringify(ackGuestBanner).slice(0, 200));
+
             host.send('intent', { intent: { type: 'prepPlace', row: 14, col: 6, unitType: 'sword_warrior' } });
             const ackHost = await host.waitFor('intent_ack');
             assert(ackHost.accepted && ackHost.accepted.pieceId, '房主放子没有生效');
@@ -421,6 +429,13 @@ async function main() {
             await host2.waitFor('authority_snapshot', 25000);
 
             // 先手布一个子，然后双方跳过布阵
+            host2.send('intent', { intent: { type: 'prepPlaceBuilding', buildingId: 'banner', row: 2, col: 2, direction: 'horizontal' } });
+            const bannerAck1 = await host2.waitFor('intent_ack');
+            assert(bannerAck1.intentType === 'prepPlaceBuilding' && bannerAck1.accepted, '先手放军旗失败: ' + JSON.stringify(bannerAck1).slice(0, 200));
+            guest2.send('intent', { intent: { type: 'prepPlaceBuilding', buildingId: 'banner', row: 2, col: 46, direction: 'horizontal' } });
+            const bannerAck2 = await guest2.waitFor('intent_ack');
+            assert(bannerAck2.intentType === 'prepPlaceBuilding' && bannerAck2.accepted, '后手放军旗失败: ' + JSON.stringify(bannerAck2).slice(0, 200));
+
             host2.send('intent', { intent: { type: 'prepPlace', row: 14, col: 6, unitType: 'sword_warrior' } });
             const placeAck = await host2.waitFor('intent_ack');
             assert(placeAck.intentType === 'prepPlace', '放子没有被接受');

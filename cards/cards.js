@@ -255,6 +255,105 @@ class CardManager {
     }
 
     /** 在线权威：发送 playCard 意图（卡牌留在手牌里，等权威快照成功才移除） */
+    /* ───────── 光武附体（及同类卡）在线陨石化表现：动画与权威快照延迟应用 ───────── */
+
+    /** 施放端：立即播放陨石动画，并在动画结束前暂存权威快照 */
+    _beginLocalCardFx(card, cells, duration = 850) {
+        if (typeof document === 'undefined') return;
+        const list = (cells || []).map(c => ({ row: c.row, col: c.col }));
+        this._cardFx = { cells: list, duration, endsAt: Date.now() + duration + 150, timer: null };
+        try { card.showMeteorEffect(this.game, list); } catch (_) { /* ignore */ }
+        if (this._cardFx.timer) clearTimeout(this._cardFx.timer);
+        this._cardFx.timer = setTimeout(() => this._finishLocalCardFx(), duration + 170);
+        this._scheduleDeferredFlush();
+    }
+
+    _finishLocalCardFx() {
+        if (this._cardFx && this._cardFx.timer) { clearTimeout(this._cardFx.timer); this._cardFx.timer = null; }
+        this._cardFx = null;
+        this._flushDeferredAuthoritySnapshot();
+    }
+
+    /** 对手端：服务端通过 authority_events 广播实际落点（按己方视野过滤后的格子） */
+    handleRemoteCardFx(data) {
+        if (!data || data.kind !== 'light_possession') return;
+        if (!Number.isInteger(data.row) || !Number.isInteger(data.col)) return;
+        const duration = Number(data.duration) || 850;
+        let fx = this._remoteCardFx;
+        const now = Date.now();
+        if (!fx || now > fx.endsAt + 80) {
+            fx = this._remoteCardFx = { cells: [], duration, endsAt: now + duration + 150, started: false, timer: null };
+        }
+        fx.cells.push({ row: data.row, col: data.col });
+        fx.endsAt = Math.max(fx.endsAt, now + duration + 150);
+        if (!fx.started && typeof document !== 'undefined') {
+            fx.started = true;
+            setTimeout(() => this._playRemoteCardFx(fx), 25);
+        }
+        this._scheduleDeferredFlush();
+    }
+
+    _playRemoteCardFx(fx) {
+        if (!fx || this._remoteCardFx !== fx) return;
+        const card = this.cardTypes && this.cardTypes['light_possession'];
+        try {
+            if (card && typeof card.showMeteorEffect === 'function' && typeof document !== 'undefined') {
+                card.showMeteorEffect(this.game, fx.cells);
+            }
+        } catch (_) { /* ignore */ }
+        fx.endsAt = Date.now() + fx.duration + 150;
+        if (fx.timer) clearTimeout(fx.timer);
+        fx.timer = setTimeout(() => {
+            if (this._remoteCardFx === fx) this._remoteCardFx = null;
+            this._flushDeferredAuthoritySnapshot();
+        }, fx.duration + 170);
+    }
+
+    /** game.applyAuthoritySnapshot 入口调用：动画未结束时暂存快照，动画结束再应用（不重复结算） */
+    shouldDeferSnapshot(payload) {
+        const now = Date.now();
+        const localActive = !!(this._cardFx && now < this._cardFx.endsAt);
+        const remoteActive = !!(this._remoteCardFx && now < this._remoteCardFx.endsAt);
+        if (!localActive && !remoteActive) return false;
+        this._deferredAuthoritySnapshot = payload;
+        this._scheduleDeferredFlush();
+        return true;
+    }
+
+    _scheduleDeferredFlush() {
+        if (this._deferredFlushTimer) return;
+        const t = [];
+        if (this._cardFx) t.push(this._cardFx.endsAt);
+        if (this._remoteCardFx) t.push(this._remoteCardFx.endsAt);
+        if (!t.length) return;
+        const wait = Math.max(0, Math.max(...t) - Date.now()) + 30;
+        this._deferredFlushTimer = setTimeout(() => {
+            this._deferredFlushTimer = null;
+            this._flushDeferredAuthoritySnapshot();
+        }, wait);
+    }
+
+    _flushDeferredAuthoritySnapshot() {
+        const now = Date.now();
+        const localActive = !!(this._cardFx && now < this._cardFx.endsAt);
+        const remoteActive = !!(this._remoteCardFx && now < this._remoteCardFx.endsAt);
+        const payload = this._deferredAuthoritySnapshot;
+        if (!payload || localActive || remoteActive) {
+            if (payload) this._scheduleDeferredFlush();
+            return;
+        }
+        this._deferredAuthoritySnapshot = null;
+        if (this._deferredFlushTimer) { clearTimeout(this._deferredFlushTimer); this._deferredFlushTimer = null; }
+        try {
+            this.game._flushingCardFxSnapshot = true;
+            if (typeof this.game.applyAuthoritySnapshot === 'function') this.game.applyAuthoritySnapshot(payload);
+        } catch (err) {
+            console.error('[CardFx] 应用延迟快照失败:', err && err.message || err);
+        } finally {
+            this.game._flushingCardFxSnapshot = false;
+        }
+    }
+
     _sendPlayCardIntent(entry, target) {
         const card = entry && entry.card;
         if (!card) return false;
@@ -410,6 +509,16 @@ class CardManager {
         if (targetless) {
             // 点击即时卡/无目标卡：立即生效；在线只发意图，等快照成功后才从手牌消失
             if (authority) {
+                // 光武附体：施放端先用确定性落点提前播放陨石动画；服务端仍权威结算，
+                // 随后到达的权威快照会被 shouldDeferSnapshot 暂存到动画结束再应用。
+                if (card.id === 'light_possession' && typeof card.computeStrikePlan === 'function' && typeof document !== 'undefined') {
+                    try {
+                        const plan = card.computeStrikePlan(this.game, cp);
+                        if (plan && plan.strikeCells && plan.strikeCells.length) {
+                            this._beginLocalCardFx(card, plan.strikeCells, 850);
+                        }
+                    } catch (_) { /* 表现层失败不影响出牌意图 */ }
+                }
                 if (!this._sendPlayCardIntent(entry, null)) this._clearCardSelectionState();
                 return;
             }

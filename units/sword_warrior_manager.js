@@ -412,8 +412,13 @@ class SwordWarriorManager extends UnitManager {
         return this.showRangeCells(cells, {
             className: 'attack-indicator sword-attack',
             baseStyle: {
+                // showRangeCells 的 spec.baseStyle 会整体覆盖默认 geometry；
+                // 剑兵范围沿用最初设定：整格 100% 蓝色半透明块 + 圆角 + 5 层。
+                left: '0', top: '0', width: '100%', height: '100%',
                 backgroundColor: 'rgba(0, 150, 255, 0.3)',
-                border: '2px solid rgba(0, 150, 255, 0.6)'
+                border: '2px solid rgba(0, 150, 255, 0.6)',
+                borderRadius: '4px',
+                zIndex: '5'
             }
         });
     }

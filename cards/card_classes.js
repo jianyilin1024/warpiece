@@ -462,26 +462,67 @@ class LightPossessionCard extends Card {
     apply(game, cardManager) {
         const currentPlayer = game.playerManager.currentPlayerId;
         const enemyPlayer = currentPlayer === 1 ? 2 : 1;
-        
-        const bestAreas = this.findBestAreas(game, currentPlayer, enemyPlayer);
-        
-        if (bestAreas.length === 0) {
+
+        // 确定性落点：服务端与施放者客户端基于同一局面可算出相同 25 格（用于提前播放动画）
+        const plan = this.computeStrikePlan(game, currentPlayer);
+        if (!plan || !plan.strikeCells || plan.strikeCells.length === 0) {
             alert('地图上没有任何单位！');
             return false;
         }
-        
-        let targetArea;
-        if (bestAreas.length === 1) {
-            targetArea = bestAreas[0];
-        } else {
-            targetArea = bestAreas[Math.floor(Math.random() * bestAreas.length)];
-        }
-        
-        this.executeMeteorStrike(game, targetArea, currentPlayer, enemyPlayer);
-        
+        this.executeMeteorStrike(game, plan.strikeCells, currentPlayer, enemyPlayer);
         return true;
     }
-    
+
+    /** 确定性 PRNG：保证服务端结算与施放端本地预测的陨石落点一致 */
+    _seedFromState(game, currentPlayer) {
+        const parts = [];
+        try {
+            const round = (game.turnManager && game.turnManager.roundNumber) || game.roundNumber || 1;
+            parts.push('r' + round, 'p' + currentPlayer, 'g' + game.gridSizeX + 'x' + game.gridSizeY);
+            const units = [];
+            for (let r = 0; r < (game.gridSizeY || 0); r++) {
+                for (let c = 0; c < (game.gridSizeX || 0); c++) {
+                    const p = game.grid && game.grid[r] && game.grid[r][c];
+                    if (p && !p.isDead && !p.isStructure) {
+                        units.push(p.player + ':' + p.type + ':' + r + ',' + c + ':' + (p.health || 0) + ':' + ((p.armor && p.armor.durability) || 0));
+                    }
+                }
+            }
+            units.sort();
+            parts.push(units.join('|'));
+        } catch (_) { /* 容错：退化为仅按回合/玩家播种 */ }
+        const str = parts.join(';');
+        let h = 2166136261;
+        for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+        return h >>> 0;
+    }
+
+    _mulberry32(seed) {
+        let a = seed >>> 0;
+        return function () {
+            a = (a + 0x6D2B79F5) >>> 0;
+            let t = a;
+            t = Math.imul(t ^ (t >>> 15), t | 1);
+            t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+    }
+
+    /** 计算本次「光武附体」的落点计划（不修改任何状态） */
+    computeStrikePlan(game, currentPlayer) {
+        const enemyPlayer = currentPlayer === 1 ? 2 : 1;
+        const bestAreas = this.findBestAreas(game, currentPlayer, enemyPlayer);
+        if (!Array.isArray(bestAreas) || bestAreas.length === 0) return null;
+        const rnd = this._mulberry32(this._seedFromState(game, currentPlayer));
+        const targetArea = bestAreas.length === 1 ? bestAreas[0] : bestAreas[Math.floor(rnd() * bestAreas.length) % bestAreas.length];
+        const cells = [...targetArea.allCells];
+        for (let i = cells.length - 1; i > 0; i--) {
+            const j = Math.floor(rnd() * (i + 1));
+            const t = cells[i]; cells[i] = cells[j]; cells[j] = t;
+        }
+        return { targetArea, strikeCells: cells.slice(0, Math.min(25, cells.length)).map(c => ({ row: c.row, col: c.col })) };
+    }
+
     findBestAreas(game, currentPlayer, enemyPlayer) {
         const areas = [];
         
@@ -508,7 +549,7 @@ class LightPossessionCard extends Card {
         
         return maxEnemyAreas;
     }
-    
+
     analyzeArea(game, startRow, startCol, currentPlayer, enemyPlayer) {
         let totalUnits = 0;
         let enemyUnits = 0;
@@ -516,9 +557,7 @@ class LightPossessionCard extends Card {
         const allCells = [];
         const affectedBases = [];
         const affectedTrainingCamps = [];
-        
-        // 权威沙箱/布阵路径可能没有维护 aliveUnits（仅部分初始化路径创建）；
-        // 直接以网格里的 !isDead 单位为准，避免 undefined.has 让整张卡结算失败。
+
         const aliveUnits = (game.aliveUnits instanceof Set) ? game.aliveUnits : null;
         
         for (let r = startRow; r < startRow + 7; r++) {
@@ -570,10 +609,12 @@ class LightPossessionCard extends Card {
         };
     }
     
-    executeMeteorStrike(game, area, currentPlayer, enemyPlayer) {
-        const strikeCells = this.pickRandomCells(area.allCells, 25);
-        
-        if (!game.isServerMode) this.showMeteorEffect(game, strikeCells);
+    executeMeteorStrike(game, strikeCells, currentPlayer, enemyPlayer) {
+        // 兼容旧调用：第二参传 area 对象时按旧逻辑随机取 25 格（仅用于兜底）
+        if (strikeCells && !Array.isArray(strikeCells) && Array.isArray(strikeCells.allCells)) {
+            strikeCells = this.pickRandomCells(strikeCells.allCells, 25);
+        }
+        strikeCells = Array.isArray(strikeCells) ? strikeCells : [];
         
         const aliveUnits = (game.aliveUnits instanceof Set) ? game.aliveUnits : null;
         const damagedUnits = new Set();
@@ -635,9 +676,26 @@ class LightPossessionCard extends Card {
             game.updateGameInfo();
             game.checkGameEnd();
         };
-        // 权威模式必须同步落定（服务端不会等 800ms 动画，否则边界快照会漏掉伤害）
-        if (game.isServerMode || (game.isOnlineMode && game.authorityMode)) applyStrikeDamage();
-        else setTimeout(applyStrikeDamage, 800);
+        // 服务端权威：必须同步落定（快照/校验依赖最终状态）；同时把实际落点广播给客户端播放陨石动画。
+        if (game.isServerMode) {
+            applyStrikeDamage();
+            try {
+                if (game.onlineSync && typeof game.onlineSync.broadcast === 'function') {
+                    for (const cell of strikeCells) {
+                        game.onlineSync.broadcast('card_fx', {
+                            kind: 'light_possession', cardId: 'light_possession', player: currentPlayer,
+                            row: cell.row, col: cell.col, duration: 850
+                        });
+                    }
+                }
+            } catch (_) { /* 表现层广播失败不影响规则 */ }
+            return;
+        }
+        // 在线权威客户端不自行结算伤害（服务端权威快照会带回最终血量/死亡）；动画由 CardManager 播放并延迟应用快照。
+        if (game.isOnlineMode && game.authorityMode) return;
+        // 本地/热座/非权威在线：先播动画，800ms 后再结算伤害
+        this.showMeteorEffect(game, strikeCells);
+        setTimeout(applyStrikeDamage, 800);
     }
     
     pickRandomCells(cells, count) {
@@ -650,7 +708,21 @@ class LightPossessionCard extends Card {
     }
     
     showMeteorEffect(game, strikeCells) {
+        if (typeof document === 'undefined' || !document.getElementById) return;
         const mapContainer = document.getElementById('map-container');
+        if (!mapContainer) return;
+        // 滚动联通：落点用地图世界坐标，需平移到当前视口可见的投影副本
+        let copyOffsetX = 0;
+        try {
+            if (game.scrollingMap && game.projectionManager && game.projectionManager.projections) {
+                const cont = document.querySelector('.game-container');
+                const cr = cont ? cont.getBoundingClientRect() : null;
+                for (const [idx, p] of game.projectionManager.projections) {
+                    const r = p && p.root ? p.root.getBoundingClientRect() : null;
+                    if (r && cr && r.right > cr.left && r.left < cr.right) { copyOffsetX = Number(idx) * game.projectionManager.gridW; break; }
+                }
+            }
+        } catch (_) { /* ignore */ }
         const cellSize = 30;
         const gap = 2;
         
@@ -665,7 +737,7 @@ class LightPossessionCard extends Card {
             const startOffsetY = -200 - Math.random() * 150;
             
             meteor.style.position = 'absolute';
-            meteor.style.left = `${(cell.col * (cellSize + gap) + startOffsetX)}px`;
+            meteor.style.left = `${(cell.col * (cellSize + gap) + startOffsetX + copyOffsetX)}px`;
             meteor.style.top = `${(cell.row * (cellSize + gap) + startOffsetY)}px`;
             meteor.style.width = `${cellSize * 2}px`;
             meteor.style.height = `${cellSize * 2}px`;
@@ -684,7 +756,7 @@ class LightPossessionCard extends Card {
             setTimeout(() => {
                 meteor.style.transition = 'opacity 0.1s ease-in, left 0.3s ease-in, top 0.3s ease-in';
                 meteor.style.opacity = '1';
-                meteor.style.left = `${(cell.col * (cellSize + gap))}px`;
+                meteor.style.left = `${(cell.col * (cellSize + gap) + copyOffsetX)}px`;
                 meteor.style.top = `${(cell.row * (cellSize + gap))}px`;
                 
                 setTimeout(() => {

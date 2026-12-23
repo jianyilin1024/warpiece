@@ -51,6 +51,18 @@ class FogOfWarManager {
         return Number(player) === 2 ? 2 : 1;
     }
 
+    /**
+     * 滚动联通（左右边界环形相连）：视野列号必须环向归一。
+     * 非滚动模式原样返回（越界由调用方按 r/c 范围过滤）。
+     * 例：50 列地图上，(5,49) 的视野 dc=+4 应点亮 (5,3) 而不是被丢弃。
+     */
+    _wrapVisionCol(col, cols) {
+        if (!this.game || !this.game.scrollingMap) return col;
+        const w = cols || this._gridCols;
+        if (!w) return col;
+        return ((col % w) + w) % w;
+    }
+
     /** 当前应当按哪位玩家的视角渲染迷雾（与旧 updateFog 的视角选择一致） */
     _currentViewPlayer() {
         const g = this.game;
@@ -398,7 +410,7 @@ class FogOfWarManager {
             for (let oi = 0, olen = offsets.length; oi < olen; oi++) {
                 const { dr, dc } = offsets[oi];
                 const tr = unitRow + dr;
-                const tc = unitCol + dc;
+                const tc = this._wrapVisionCol(unitCol + dc, cols);
                 if (tr >= 0 && tr < rows && tc >= 0 && tc < cols) {
                     fog[this._toIndex(tr, tc)] = 1;
                 }
@@ -435,7 +447,7 @@ class FogOfWarManager {
         for (let oi = 0, olen = offsets.length; oi < olen; oi++) {
             const { dr, dc } = offsets[oi];
             const r = centerRow + dr;
-            const c = centerCol + dc;
+            const c = this._wrapVisionCol(centerCol + dc, cols);
             if (r >= 0 && r < rows && c >= 0 && c < cols) {
                 fog[this._toIndex(r, c)] = 1;
             }
@@ -463,7 +475,7 @@ class FogOfWarManager {
             for (let oi = 0, olen = offsets.length; oi < olen; oi++) {
                 const { dr, dc } = offsets[oi];
                 const r = centerRow + dr;
-                const c = centerCol + dc;
+                const c = this._wrapVisionCol(centerCol + dc, cols);
                 if (r >= 0 && r < rows && c >= 0 && c < cols) {
                     fog[this._toIndex(r, c)] = 1;
                 }
@@ -487,7 +499,7 @@ class FogOfWarManager {
             for (let oi = 0, olen = offsets.length; oi < olen; oi++) {
                 const { dr, dc } = offsets[oi];
                 const r = campfire.row + dr;
-                const c = campfire.col + dc;
+                const c = this._wrapVisionCol(campfire.col + dc, cols);
                 if (r >= 0 && r < rows && c >= 0 && c < cols) {
                     fog[this._toIndex(r, c)] = 1;
                 }

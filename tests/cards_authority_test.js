@@ -6,6 +6,7 @@
  * 0 费卡、临时卡（六芒星）、弃牌、抽卡门禁、GlobalView 按玩家裁剪不泄密、阳光/永夜边界、休养生息门禁。
  */
 'use strict';
+const { skipPrep, readyPrep } = require('./_prep_helpers');
 const { AuthoritativeMatch } = require('../server/engine/match');
 
 let passed = 0, failed = 0;
@@ -33,8 +34,8 @@ async function setup(opts = {}) {
         await place(1, 11, 6, 'sword_warrior');
         await place(2, 10, 30, 'sword_warrior');
         await place(2, 10, 32, 'axe_warrior');
-        await m.applyIntent(1, { type: 'prepSkip' });
-        await m.applyIntent(2, { type: 'prepSkip' });
+        await skipPrep(m, 1);
+        await skipPrep(m, 2);
     }
     if (opts.fogOff !== false) g.fogOfWarManager.fogEnabled = false;
     g.playerManager.players[1].actionPoints = opts.ap != null ? opts.ap : 20;

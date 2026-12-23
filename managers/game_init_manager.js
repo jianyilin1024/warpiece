@@ -389,12 +389,30 @@ class GameInitManager {
 
     sendOnlinePrepReady() {
         if (!this.game.isOnlineMode || !this.game.isPreparationPhase) return;
+        const myId = Number(this.game.onlinePlayerId) === 2 ? 2 : 1;
+        if (!this.hasPreparedBanner(myId)) return;
         if (this.game.onlinePrepReadySent) return;
         this.game.onlinePrepReadySent = true;
         if (this.game.onlineBattle && typeof this.game.onlineBattle.sendIntent === 'function') {
             this.game.onlineBattle.sendIntent({ type: 'prepReady' });
         }
         this.updateOnlinePreparationReadyUI();
+    }
+
+    /** 结束准备的前置：排兵布阵模式下必须已在己方半场放置存活军旗 */
+    hasPreparedBanner(player) {
+        if (this.game.gameMode !== 'deployment') return true;
+        const fm = this.game.fortificationManager;
+        const banner = fm && typeof fm.getBanner === 'function' ? fm.getBanner(player) : null;
+        const alive = banner && !banner.isDead && !banner.isDestroyed && !banner.destroyed &&
+            !(typeof banner.health === 'number' && banner.health <= 0);
+        if (!alive) {
+            if (this.game.displayManager && typeof this.game.displayManager.showMessage === 'function') {
+                this.game.displayManager.showMessage('请先放置军旗，才能结束准备状态');
+            }
+            return false;
+        }
+        return true;
     }
 
     updateSliderBallForPreparation(player) {
@@ -452,8 +470,12 @@ class GameInitManager {
         const currentPlayer = this.game.preparationPhasePlayer;
 
         if (this.game.isOnlineMode && currentPlayer !== this.game.onlinePlayerId) {
-            return;
+            return false;
         }
+
+        // 3.0 新机制（2026-12-23）：排兵布阵必须先放置己方军旗，才能结束准备状态。
+        // 本地热座、AI 布阵与在线（服务端另有同名校验）都走这里；AI 的 executeDeployment 会先放军旗。
+        if (!this.hasPreparedBanner(currentPlayer)) return false;
 
         if (this.game.isOnlineMode && this.game.onlineBattle && this.game.onlineBattle.connected) {
             const saveData = this.game.saveManager.createSaveData('online_prep_skip');
@@ -489,6 +511,7 @@ class GameInitManager {
             this.game.player2PreparationComplete = true;
             this.endPreparationPhase();
         }
+        return true;
     }
     
     _isAIDeploymentTurn() {

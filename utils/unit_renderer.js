@@ -177,16 +177,31 @@ class UnitRenderer {
     static _renderCavalry(el, unitData, p, pref) {
         el.classList.add('cavalry');
         const dir = unitData.direction || 'right';
+        // 轻骑兵只有当前模式对应的一件武器：melee=近战弯刀；archer=骑射弓。
+        // 旧实现无视 cavalryMode 永远画弯刀，且 snapshot/reload 后弓元素 display:none，
+        // 导致「远程攻击状态的轻骑兵跨回合后近战刀和远程弓全部渲染 / 模式与武器不一致」。
+        const mode = unitData && unitData.cavalryMode === 'archer' ? 'archer' : 'melee';
+        el.dataset.cavalryMode = mode;
         el.style.backgroundImage = `${this._img(`${pref}images/armor and weapon/knight_armor.png`)}, ${this._img(this._base(p, pref))}`;
         el.style.backgroundSize = 'cover, cover';
         el.style.backgroundPosition = 'center, center';
         el.style.backgroundRepeat = 'no-repeat, no-repeat';
-        const weaponOverlay = this._overlay(`${pref}images/armor and weapon/machete.png`, 'weapon-overlay', 2);
+        const weaponSrc = mode === 'archer'
+            ? `${pref}images/armor and weapon/bow_flash/bow_flash_0.png`
+            : `${pref}images/armor and weapon/machete.png`;
+        const weaponOverlay = this._overlay(weaponSrc, 'weapon-overlay', 2);
+        if (mode === 'archer') {
+            weaponOverlay.style.transform = `rotate(${this._dirRotation(dir)}deg)`;
+            weaponOverlay.style.transformOrigin = 'center center';
+        }
         el.appendChild(weaponOverlay);
+        // 弓矢命中帧动画元素：仅在骑射攻击瞬间显示，静态/重绘后一律隐藏
         const bowFlash = document.createElement('img');
         bowFlash.className = 'bow-flash';
         bowFlash.src = `${pref}images/armor and weapon/bow_flash/bow_flash_0.png`;
         bowFlash.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:2;display:none;';
+        // 显式再写 display（无头 DOM 桩不解析 cssText；真实浏览器同值幂等）
+        bowFlash.style.display = 'none';
         bowFlash.style.transform = `rotate(${this._dirRotation(dir)}deg)`;
         bowFlash.style.transformOrigin = 'center center';
         el.appendChild(bowFlash);

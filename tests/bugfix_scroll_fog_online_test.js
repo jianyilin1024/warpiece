@@ -18,6 +18,7 @@
  * 用法：node tests/bugfix_scroll_fog_online_test.js
  */
 'use strict';
+const { skipPrep, readyPrep } = require('./_prep_helpers');
 
 const { boot, globalValue } = require('./headless_smoke.js');
 const { AuthoritativeMatch } = require('../server/engine/match');
@@ -265,8 +266,8 @@ async function setupMatch(opts = {}) {
         await place(1, 11, 6, 'sword_warrior');
         await place(2, 10, 30, 'sword_warrior');
         await place(2, 10, 32, 'axe_warrior');
-        await m.applyIntent(1, { type: 'prepSkip' });
-        await m.applyIntent(2, { type: 'prepSkip' });
+        await skipPrep(m, 1);
+        await skipPrep(m, 2);
     }
     if (opts.fogOff !== false) g.fogOfWarManager.fogEnabled = false;
     g.playerManager.players[1].actionPoints = opts.ap != null ? opts.ap : 20;
@@ -310,8 +311,8 @@ async function setupMatch(opts = {}) {
         };
         await place(1, 10, 6, 'spearman');
         await place(2, 10, 49, 'cavalry');
-        await m.applyIntent(1, { type: 'prepSkip' });
-        await m.applyIntent(2, { type: 'prepSkip' });
+        await skipPrep(m, 1);
+        await skipPrep(m, 2);
         g.fogOfWarManager.fogEnabled = false;
         await m.applyIntent(1, { type: 'endTurn' });
         g.playerManager.players[2].actionPoints = 20;

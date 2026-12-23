@@ -202,6 +202,29 @@ function q(v) { return JSON.stringify(v); }
             await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space', windowsVirtualKeyCode: 32, nativeVirtualKeyCode: 32 });
             await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32, nativeVirtualKeyCode: 32 });
         }
+
+        // 2026-12-23 军旗机制：结束准备前必须先给当前布阵玩家放一面军旗（本地热座/AI 布阵用）
+        async function placeLocalBanner(pid) {
+            const ok = await evalJS(`(() => {
+                const g = game, fm = g.fortificationManager;
+                if (!fm || !g.buildingManager) return false;
+                if (fm.getBanner(${pid})) return true;
+                const s = ${pid} === 1 ? 0 : Math.floor(g.gridSizeX / 2);
+                const e = ${pid} === 1 ? Math.floor(g.gridSizeX / 2) : g.gridSizeX;
+                for (let r = 1; r < g.gridSizeY - 2; r++) {
+                    for (let c = s + 1; c < e - 3; c++) {
+                        if (g.grid[r] && g.grid[r][c]) continue;
+                        const res = fm.placeDeploymentBuilding('banner', r, c, ${pid}, 'horizontal');
+                        if (res && res.ok) return true;
+                    }
+                }
+                return false;
+            })()`);
+            if (!ok) throw new Error('P' + pid + ' 军旗放置失败');
+            await sleep(150);
+            return ok;
+        }
+
         async function shot(name) {
             const r = await cdp.send('Page.captureScreenshot', { format: 'png' });
             fs.writeFileSync(path.join(ART, name), Buffer.from(r.data, 'base64'));
@@ -676,7 +699,12 @@ function q(v) { return JSON.stringify(v); }
 
         await check('D1 床弩一回合一次上弦 + 跨回合继续', async () => {
             // 结束双方布阵
-            await evalJS(`(() => { document.getElementById('slider-ball').click(); document.getElementById('slider-ball').click(); return true; })()`);
+            await placeLocalBanner(1);
+            await evalJS(`(() => { document.getElementById('slider-ball').click(); return true; })()`);
+            await waitFor(async () => (await evalJS('game.preparationPhasePlayer === 2 && game.isPreparationPhase')), 8000, '轮到 P2 布阵');
+            await placeLocalBanner(2);
+            await sleep(200);
+            await evalJS(`(() => { document.getElementById('slider-ball').click(); return true; })()`);
             await waitGame('!game.isPreparationPhase && game.playerManager.currentPlayerId === 1', '进入战斗');
             await evalJS(`(() => { const g=game; const b=g.playerManager.players[1].units.find(u=>u.type==='ballista'&&!u.isDead); g.selectionManager.selectPiece(b.row,b.col,b.id); return true; })()`);
             await pressSpace();
@@ -1029,6 +1057,14 @@ function q(v) { return JSON.stringify(v); }
                     // 远离 AI 的第二个单位：避免 bait 被 AI 击杀后触发“全灭结束”自动回主菜单
                     const p2 = game.buildingManager.placeDeploymentUnit(20, 6, 'sword_warrior', 1);
                     if (!p2) throw new Error('AI 布阵局 P1 第二单位放置失败');
+                    const fm = game.fortificationManager;
+                    let bannerPlaced = false;
+                    for (let r = 1; r < game.gridSizeY - 2 && !bannerPlaced; r++) for (let c = 1; c < Math.floor(game.gridSizeX / 2) - 3; c++) {
+                        if (game.grid[r][c]) continue;
+                        const br = fm.placeDeploymentBuilding('banner', r, c, 1, 'horizontal');
+                        if (br && br.ok) { bannerPlaced = true; break; }
+                    }
+                    if (!bannerPlaced) throw new Error('AI 布阵局 P1 军旗放置失败');
                     document.getElementById('slider-ball').click();
                     return true;
                 })()`);
@@ -1132,6 +1168,7 @@ function q(v) { return JSON.stringify(v); }
                 await evalJS(`(() => { const b = document.getElementById('deployment-mode-btn'); if (b) b.click(); return true; })()`);
                 await waitGame('game.gameMode === "deployment" && game.isPreparationPhase', '布阵局');
             }
+            await placeLocalBanner(1);
             await evalJS(`(() => { document.getElementById('slider-ball').click(); return true; })()`);
             await waitFor(async () => (await evalJS('game.preparationPhasePlayer === 2')), 15000, '切到 P2');
             await sleep(300);
@@ -1303,7 +1340,12 @@ function q(v) { return JSON.stringify(v); }
                     return true;
                 })()`);
                 await sleep(300);
-                await evalJS(`(() => { const b = document.getElementById('slider-ball'); b.click(); b.click(); return true; })()`);
+                await placeLocalBanner(1);
+                await evalJS(`(() => { const b = document.getElementById('slider-ball'); b.click(); return true; })()`);
+                await waitFor(async () => (await evalJS('game.preparationPhasePlayer === 2 && game.isPreparationPhase')), 8000, 'H1 轮到 P2 布阵');
+                await placeLocalBanner(2);
+                await sleep(200);
+                await evalJS(`(() => { const b = document.getElementById('slider-ball'); b.click(); return true; })()`);
                 await waitFor(async () => await evalJS(`!game.isPreparationPhase && game.playerManager.currentPlayerId === 1`), 15000, '进入战斗');
                 await sleep(700);
             }

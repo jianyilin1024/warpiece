@@ -82,7 +82,13 @@
                 DAMAGE: cfg.base.damage
             },
             TRAINING: cfg.training,
-            BATTLE: cfg.battle,
+            // data/game_config.json 使用小写 shieldDamage/axeExtraDamage；旧代码直接透传后，
+            // AttackManager 读取大写 SHIELD_DAMAGE 得到 undefined → 斧兵打盾 damage 变 NaN
+            // （在线实测 b93d：盾生命值 NaN、破盾失效）。同时保留原字段以兼容其他读取方。
+            BATTLE: Object.assign({}, cfg.battle, {
+                SHIELD_DAMAGE: cfg.battle.shieldDamage != null ? cfg.battle.shieldDamage : (cfg.battle.SHIELD_DAMAGE != null ? cfg.battle.SHIELD_DAMAGE : 4),
+                AXE_EXTRA_DAMAGE: cfg.battle.axeExtraDamage != null ? cfg.battle.axeExtraDamage : (cfg.battle.AXE_EXTRA_DAMAGE != null ? cfg.battle.AXE_EXTRA_DAMAGE : 4)
+            }),
             INITIAL: cfg.initial,
             ANIMATION: cfg.animation,
             UNITS: {

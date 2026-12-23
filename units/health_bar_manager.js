@@ -58,8 +58,14 @@ class HealthBarController {
                     shieldBar.appendChild(shieldBarFill);
                     healthBar.appendChild(shieldBar);
                 }
-                const shieldHealth = piece.shield.health !== undefined ? piece.shield.health : piece.shield;
-                const shieldMaxHealth = piece.shield.maxHealth !== undefined ? piece.shield.maxHealth : 16;
+                // 盾血必须始终是有限数字：旧版 NaN 存档/事件会让血条宽度变成 NaN%、面板显示 [盾:NaN]
+                const rawShieldMax = Number(piece.shield.maxHealth);
+                const shieldMaxHealth = Number.isFinite(rawShieldMax) && rawShieldMax > 0 ? rawShieldMax : 16;
+                const rawShieldHealth = piece.shield.health !== undefined ? piece.shield.health : piece.shield;
+                const parsedShieldHealth = Number(rawShieldHealth);
+                const shieldHealth = (rawShieldHealth === null || rawShieldHealth === undefined || !Number.isFinite(parsedShieldHealth))
+                    ? shieldMaxHealth
+                    : Math.max(0, Math.min(parsedShieldHealth, shieldMaxHealth));
                 const shieldPercent = (shieldHealth / shieldMaxHealth) * 100;
                 shieldBarFill.style.width = `${Math.max(0, shieldPercent)}%`;
                 shieldBar.style.display = 'block';

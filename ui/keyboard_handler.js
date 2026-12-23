@@ -645,6 +645,16 @@ class KeyboardHandler {
     }
     
     executeRangedAttackWithCallback(piece, target, manager, type, callback) {
+        // 灵活射击（塔上）远程单位：与床弩同款瞄准射线，目标格即瞄准格。
+        // 各兵种 manager 的 executeAimedAttackWithCallback 负责自己的 AP/金币/装填/已行动/动画/在线意图，
+        // 这里不能再走旧分支（旧弩手分支会先把装填状态清零、旧骑兵分支会按朝向自动打最近）。
+        const aimedMgr = this.game.aimedAttackManager;
+        if (aimedMgr && aimedMgr.isFlexibleAimed(piece) &&
+            manager && typeof manager.executeAimedAttackWithCallback === 'function' &&
+            target && Number.isFinite(target.row) && Number.isFinite(target.col)) {
+            manager.executeAimedAttackWithCallback(piece, { cell: { row: target.row, col: target.col } }, callback || null);
+            return;
+        }
         if (type === 'archer') {
             const isFlexibleShot = this.game.statusManager && this.game.statusManager.hasFlexibleShot(piece);
             manager.executeAttackWithCallback(piece, target, isFlexibleShot, callback);

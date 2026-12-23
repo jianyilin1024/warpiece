@@ -171,6 +171,7 @@ const MANAGER_CONFIG = {
         { name: 'gameInitManager', class: GameInitManager },
         { name: 'battleManager', class: BattleManager },
         { name: 'attackManager', class: AttackManager },
+        { name: 'aimedAttackManager', class: AimedAttackManager },
         { name: 'turnManager', class: TurnManager },
         { name: 'selectionManager', class: SelectionManager },
         { name: 'overlayManager', class: OverlayManager },

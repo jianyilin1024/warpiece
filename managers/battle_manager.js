@@ -163,7 +163,8 @@ class BattleManager {
             if (piece.health !== undefined && piece.health <= 0) continue;
             if (piece.type === 'shield_bearer' && piece.shieldMode === 'erected' && piece.shield) {
                 const shieldHealth = piece.shield.health !== undefined ? piece.shield.health : piece.shield;
-                if (shieldHealth <= 0) continue;
+                // 非有限值（旧版 NaN 存档/事件）不能当作有效盾体：盾已不可信，按无盾处理
+                if (!Number.isFinite(Number(shieldHealth)) || Number(shieldHealth) <= 0) continue;
                 
                 const protectionRange = this.game.shieldBearerManager.getProtectionRange(piece);
                 const isProtected = protectionRange.some(pos => pos.row === row && pos.col === col);
@@ -191,6 +192,43 @@ class BattleManager {
     }
 
     /**
+     * 斧兵破盾加成：兼容 data_loader 覆盖后的 GAME_CONFIG.BATTLE（{shieldDamage}）与
+     * manager_config 兜底键（{SHIELD_DAMAGE}）；两者都缺失时回落 4，绝不返回 undefined
+     * （否则 `damage + undefined = NaN` 会把盾的生命值写成 NaN）。
+     */
+    getShieldDamageBonus() {
+        try {
+            const cfg = (typeof GAME_CONFIG !== 'undefined' && GAME_CONFIG && GAME_CONFIG.BATTLE) || {};
+            const candidates = [cfg.SHIELD_DAMAGE, cfg.shieldDamage, cfg.axeExtraDamage];
+            for (const v of candidates) {
+                const n = Number(v);
+                if (Number.isFinite(n)) return n;
+            }
+        } catch (_) { /* ignore */ }
+        return 4;
+    }
+
+    /**
+     * 规整盾体状态：旧存档/旧事件可能带 NaN/null/超界盾血或缺失护甲值。
+     * 非有限生命按满盾恢复（16 或 maxHealth），始终 clamp 到 [0, maxHealth]。
+     */
+    normalizeShieldState(shieldBearer) {
+        if (!shieldBearer || shieldBearer.type !== 'shield_bearer' || !shieldBearer.shield) return;
+        const sh = shieldBearer.shield;
+        if (typeof sh !== 'object') return;
+        const rawMax = Number(sh.maxHealth);
+        const maxHealth = Number.isFinite(rawMax) && rawMax > 0 ? rawMax : 16;
+        const rawHealth = Number(sh.health);
+        const health = (sh.health === null || sh.health === undefined || !Number.isFinite(rawHealth))
+            ? maxHealth
+            : Math.max(0, Math.min(rawHealth, maxHealth));
+        sh.health = health;
+        sh.maxHealth = maxHealth;
+        const rawArmor = Number(sh.armor);
+        sh.armor = Number.isFinite(rawArmor) ? rawArmor : 6;
+    }
+
+    /**
      * 从 attacker 所在格攻击 (row,col) 时，是否会打在该格上的敌方盾牌上。
      * 盾牌保护范围即便没有单位也应是合法攻击目标；无保护 / 友方盾 / 来向不挡时返回 null。
      */
@@ -207,13 +245,16 @@ class BattleManager {
         if (!shieldBearer || !shieldBearer.shield) {
             return { shieldDamage: 0, shieldDestroyed: false };
         }
+        this.normalizeShieldState(shieldBearer);
+        if (!Number.isFinite(Number(shieldBearer.shield.health))) shieldBearer.shield.health = 16;
         
-        let shieldDamage = damage;
+        const baseDamage = Number(damage);
+        let shieldDamage = Number.isFinite(baseDamage) && baseDamage > 0 ? baseDamage : 0;
         if (attacker && attacker.type === 'axe_warrior') {
-            shieldDamage += GAME_CONFIG.BATTLE.SHIELD_DAMAGE;
+            shieldDamage += this.getShieldDamageBonus();
         }
         
-        const shieldArmor = shieldBearer.shield.armor || 6;
+        const shieldArmor = Number(shieldBearer.shield.armor) || 6;
         const damageAfterArmor = Math.max(0, shieldDamage - shieldArmor);
         
         if (damageAfterArmor <= 0) {
@@ -221,11 +262,12 @@ class BattleManager {
             return { shieldDamage: 0, shieldDestroyed: false };
         }
         
-        const shieldHealth = shieldBearer.shield.health !== undefined ? shieldBearer.shield.health : shieldBearer.shield;
-        const shieldAbsorb = Math.min(damageAfterArmor, shieldHealth);
+        const shieldHealth = Number(shieldBearer.shield.health);
+        if (!Number.isFinite(shieldHealth)) return { shieldDamage: 0, shieldDestroyed: false };
+        const shieldAbsorb = Math.min(damageAfterArmor, Math.max(0, shieldHealth));
         
         if (shieldBearer.shield && typeof shieldBearer.shield === 'object') {
-            shieldBearer.shield.health = (shieldBearer.shield.health || 0) - shieldAbsorb;
+            shieldBearer.shield.health = Math.max(0, shieldHealth - shieldAbsorb);
         }
         
         this.updateShieldHealthBar(shieldBearer);
@@ -234,7 +276,9 @@ class BattleManager {
             this.game.mouseHandler.showDamageNumber(row, col, shieldAbsorb, false, '#4169E1');
         }
         
-        const currentShieldHealth = shieldBearer.shield ? (shieldBearer.shield.health !== undefined ? shieldBearer.shield.health : shieldBearer.shield) : 0;
+        const currentShieldHealth = shieldBearer.shield
+            ? (Number.isFinite(Number(shieldBearer.shield.health)) ? Number(shieldBearer.shield.health) : 0)
+            : 0;
         let shieldDestroyed = false;
         
         if (currentShieldHealth <= 0) {

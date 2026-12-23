@@ -7,6 +7,7 @@
  * 用法：node tests/engine_match_test.js
  */
 'use strict';
+const { skipPrep, readyPrep } = require('./_prep_helpers');
 
 const { AuthoritativeMatch } = require('../server/engine/match');
 
@@ -167,8 +168,8 @@ async function main() {
             const a = await m.applyIntent(1, { type: 'prepPlace', row: 5, col: 5, unitType: 'civilian' });
             const b = await m.applyIntent(1, { type: 'prepPlace', row: 6, col: 6, unitType: 'civilian' });
             assert(a.ok && b.ok, `放子失败：${a.code || b.code}`);
-            await m.applyIntent(1, { type: 'prepSkip' });
-            await m.applyIntent(2, { type: 'prepSkip' });
+            await skipPrep(m, 1);
+            await skipPrep(m, 2);
             const unitA = m.unitById(a.accepted.pieceId);
             const unitB = m.unitById(b.accepted.pieceId);
             assert(unitA && unitB, '找不到布阵单位');
@@ -255,10 +256,10 @@ async function main() {
         const g = dep.game;
         const placeArcher = await dep.applyIntent(1, { type: 'prepPlace', row: 14, col: 6, unitType: 'archer' });
         if (!placeArcher.ok) throw new Error(`弓箭手放置失败: ${placeArcher.code} ${placeArcher.error}`);
-        await dep.applyIntent(1, { type: 'prepSkip' });
+        await skipPrep(dep, 1);
         const placeVictim = await dep.applyIntent(2, { type: 'prepPlace', row: 14, col: 30, unitType: 'civilian' });
         if (!placeVictim.ok) throw new Error(`目标单位放置失败: ${placeVictim.code} ${placeVictim.error}`);
-        await dep.applyIntent(2, { type: 'prepSkip' });
+        await skipPrep(dep, 2);
         const archer = dep.unitById(placeArcher.accepted.pieceId);
         const victim = dep.unitById(placeVictim.accepted.pieceId);
         if (!archer || !victim) throw new Error('放子后找不到单位');
@@ -405,10 +406,10 @@ async function main() {
         const g = dep.game;
         const archer = await dep.applyIntent(1, { type: 'prepPlace', row: 14, col: 6, unitType: 'archer' });
         const apprentice = await dep.applyIntent(1, { type: 'prepPlace', row: 14, col: 8, unitType: 'knight_apprentice' });
-        await dep.applyIntent(1, { type: 'prepSkip' });
+        await skipPrep(dep, 1);
         // 玩家2 也放一个单位，否则布阵模式的「一方无单位即败」会立刻结束对局
         await dep.applyIntent(2, { type: 'prepPlace', row: 14, col: 40, unitType: 'civilian' });
-        await dep.applyIntent(2, { type: 'prepSkip' });
+        await skipPrep(dep, 2);
         assert(!dep.finished, '布阵结束后对局不应立刻结束');
         return { dep, g, archer, apprentice };
     }
@@ -552,9 +553,9 @@ async function main() {
         const p1 = await dep.applyIntent(1, { type: 'prepPlace', row: 14, col: 6, unitType: 'sword_warrior' });
         const p2 = await dep.applyIntent(2, { type: 'prepPlace', row: 14, col: 30, unitType: 'sword_warrior' });
         assert(p1.ok && p2.ok, `双方同时放子应都成功：${p1.code || p2.code}`);
-        const ready2 = await dep.applyIntent(2, { type: 'prepSkip' });
+        const ready2 = await skipPrep(dep, 2);
         assert(ready2.ok && dep.isPreparationPhase, '只准备一方时不应开战');
-        const ready1 = await dep.applyIntent(1, { type: 'prepSkip' });
+        const ready1 = await skipPrep(dep, 1);
         assert(ready1.ok && !dep.isPreparationPhase, '双方都准备后应进入战斗');
         assert(dep.currentPlayerId === 1, `开战后应由 P1 先手，实际 ${dep.currentPlayerId}`);
         dep.dispose();
@@ -590,12 +591,12 @@ async function main() {
 
     await check('布阵模式：一方准备后仍可继续布阵，双方准备后开战', async () => {
         const dep = new AuthoritativeMatch({ mapName: '经典山地1.json', mode: 'deployment' });
-        const res = await dep.applyIntent(1, { type: 'prepSkip' });
+        const res = await skipPrep(dep, 1);
         assert(res.ok, `准备被拒：${res.code} ${res.error}`);
         assert(dep.isPreparationPhase, '只准备 P1 时不应结束布阵');
         const lateP2 = await dep.applyIntent(2, { type: 'prepPlace', row: 14, col: 30, unitType: 'civilian' });
         assert(lateP2.ok, 'P2 准备前仍可放子：' + (lateP2.code || ''));
-        const res2 = await dep.applyIntent(2, { type: 'prepSkip' });
+        const res2 = await skipPrep(dep, 2);
         assert(res2.ok, `玩家2准备被拒：${res2.code}`);
         assert(!dep.isPreparationPhase, '双方准备后应结束布阵');
         assert(dep.currentPlayerId === 1, '开战后应由 P1 先手');
@@ -610,8 +611,8 @@ async function main() {
         assert(placed.ok, '床弩放置失败：' + (placed.code || ''));
         const placed2 = await dep.applyIntent(2, { type: 'prepPlace', row: 14, col: 40, unitType: 'civilian' });
         assert(placed2.ok, 'P2 放置失败：' + (placed2.code || ''));
-        await dep.applyIntent(1, { type: 'prepSkip' });
-        await dep.applyIntent(2, { type: 'prepSkip' });
+        await skipPrep(dep, 1);
+        await skipPrep(dep, 2);
         const from = { row: 14, col: 6 };
         const w1 = await dep.applyIntent(1, { type: 'ballistaWind', from });
         assert(w1.ok && w1.accepted.state === 1, '第一次上弦失败：' + (w1.code || '') + ' ' + (w1.error || ''));
@@ -683,8 +684,8 @@ async function main() {
             await place(1, 15, 6, 'sword_warrior');
             await place(2, 14, 26, 'sword_warrior');
             await place(2, 15, 26, 'sword_warrior');
-            await m.applyIntent(1, { type: 'prepSkip' });
-            await m.applyIntent(2, { type: 'prepSkip' });
+            await skipPrep(m, 1);
+            await skipPrep(m, 2);
             assert(!m.isPreparationPhase && m.currentPlayerId === 1, '未进入战斗/P1 先手');
             let r = await m.applyIntent(1, { type: 'toggleShield', from: { row: 14, col: 6 }, mode: 'erected' });
             assert(r.ok && r.accepted && r.accepted.shieldMode === 'erected' && r.accepted.shieldHealth === 16, 'toggleShield 未接受：' + JSON.stringify(r).slice(0, 300));
@@ -717,8 +718,8 @@ async function main() {
             const sword = await place(1, 15, 6, 'sword_warrior');
             const target = await place(2, 14, 25, 'sword_warrior');
             await place(2, 15, 25, 'axe_warrior');
-            await m.applyIntent(1, { type: 'prepSkip' });
-            await m.applyIntent(2, { type: 'prepSkip' });
+            await skipPrep(m, 1);
+            await skipPrep(m, 2);
             m.game.fogOfWarManager.fogEnabled = false;
             const hp0 = target.health;
             const pre = await m.applyIntent(1, { type: 'attack', from: { row: 14, col: 20 }, target: { row: 14, col: 25 } });
@@ -754,8 +755,8 @@ async function main() {
             };
             const a = await place(10, 8), b = await place(10, 9), c = await place(10, 10);
             await m.applyIntent(2, { type: 'prepPlace', row: 14, col: 32, unitType: 'sword_warrior' });
-            await m.applyIntent(1, { type: 'prepSkip' });
-            await m.applyIntent(2, { type: 'prepSkip' });
+            await skipPrep(m, 1);
+            await skipPrep(m, 2);
             const g = m.game, mm = g.movementManager;
             const moves = [
                 { from: { row: 10, col: 8 }, to: { row: 10, col: 9 } },
@@ -785,8 +786,8 @@ async function main() {
             const p1 = await m.applyIntent(1, { type: 'prepPlace', row: 14, col: 6, unitType: 'sword_warrior' });
             const p2 = await m.applyIntent(2, { type: 'prepPlace', row: 14, col: 32, unitType: 'sword_warrior' });
             assert(p1.ok && p2.ok, '前置放置失败');
-            await m.applyIntent(1, { type: 'prepSkip' });
-            await m.applyIntent(2, { type: 'prepSkip' });
+            await skipPrep(m, 1);
+            await skipPrep(m, 2);
             const count = m.publicUnits().length, gold1 = m.game.playerManager.getGold(1), gold2 = m.game.playerManager.getGold(2);
             const attempts = [
                 [1, { type: 'prepPlace', row: 10, col: 10, unitType: 'sword_warrior' }],

@@ -17,6 +17,7 @@
  * 用法：node tests/bugfix_online_death_test.js
  */
 'use strict';
+const { skipPrep, readyPrep } = require('./_prep_helpers');
 
 const H = require('./headless_smoke');
 const { AuthoritativeMatch } = require('../server/engine/match');
@@ -54,8 +55,8 @@ async function setupDeployment(placements) {
         const r = await m.applyIntent(pid, { type: 'prepPlace', row, col, unitType, direction: direction || null });
         if (!r.ok) throw new Error(`prepPlace ${unitType} P${pid} (${row},${col}) 失败: ${r.code} ${r.error || ''}`);
     }
-    const s1 = await m.applyIntent(1, { type: 'prepSkip' });
-    const s2 = await m.applyIntent(2, { type: 'prepSkip' });
+    const s1 = await skipPrep(m, 1);
+    const s2 = await skipPrep(m, 2);
     assert(s1.ok && s2.ok, `prepSkip 失败: ${q({ s1, s2 }).slice(0, 300)}`);
     assert(!m.isPreparationPhase, '未进入战斗阶段');
     if (m.game.fogOfWarManager) m.game.fogOfWarManager.fogEnabled = false;

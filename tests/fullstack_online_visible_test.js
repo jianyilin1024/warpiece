@@ -19,6 +19,7 @@ const os = require('os');
 const path = require('path');
 const net = require('net');
 const WebSocket = require('ws');
+const { placeOnlineBanner } = require('./_e2e_prep_helpers');
 
 const ROOT = path.resolve(__dirname, '..');
 const ART = path.join(ROOT, '.out', 'qa', 'visible-2026-12-10');
@@ -263,6 +264,11 @@ class Client {
             })()`);
             assert(hp && gp && gp.id, '双方布阵失败：' + hp + '/' + q(gp));
             await sleep(500);
+            // 2026-12-23 军旗机制：结束准备前必须先放置己方军旗
+            await placeOnlineBanner(host, 1);
+            await placeOnlineBanner(guest, 2);
+            await waitFor(async () => (await host.eval('!!game.fortificationManager.getBanner(1) && !!game.fortificationManager.getBanner(2)')), 12000, 'host 看到双方军旗');
+            await waitFor(async () => (await guest.eval('!!game.fortificationManager.getBanner(1) && !!game.fortificationManager.getBanner(2)')), 12000, 'guest 看到双方军旗');
             await host.eval('document.getElementById("online-prep-ready-btn").click(); true');
             await guest.eval('document.getElementById("online-prep-ready-btn").click(); true');
             await waitFor(async () => (await host.eval('!game.isPreparationPhase && game.playerManager.currentPlayerId === 1')), 20000, 'host 进入战斗');

@@ -199,6 +199,9 @@ class MouseHandler {
             x: e.clientX - containerRect.left, 
             y: e.clientY - containerRect.top 
         };
+        // 拖动阈值必须用同一坐标系（clientX/Y）比较；旧实现拿 clientX 减容器相对坐标，
+        // 只要容器不在视口最左（left>5），真实点击的轻微抖动也会被误判成框选。
+        this.selectionStartClient = { x: e.clientX, y: e.clientY };
         this.selectionEnd = { 
             x: e.clientX - containerRect.left, 
             y: e.clientY - containerRect.top 
@@ -217,8 +220,12 @@ class MouseHandler {
         if (this.isSelecting) {
             // 标记为真实拖动（移动超过 5px 才算拖选）
             if (!this.isDragging) {
-                const dx = e.clientX - this.selectionStart.x;
-                const dy = e.clientY - this.selectionStart.y;
+                const startClient = this.selectionStartClient || {
+                    x: this.selectionStart.x + (document.querySelector('.game-container')?.getBoundingClientRect().left || 0),
+                    y: this.selectionStart.y + (document.querySelector('.game-container')?.getBoundingClientRect().top || 0)
+                };
+                const dx = e.clientX - startClient.x;
+                const dy = e.clientY - startClient.y;
                 if (Math.abs(dx) > 5 || Math.abs(dy) > 5) {
                     this.isDragging = true;
                 }
@@ -360,32 +367,39 @@ class MouseHandler {
                         continue;
                     }
                     
-                    // 正确获取棋子元素 - 在所有 pieces-layer 中查询任意可见的
-                    const pieceElement = document.querySelector(`.pieces-layer .piece[data-row="${row}"][data-col="${col}"]`);
-
-                    if (pieceElement) {
-                        // 获取单位在地图容器中的位置（考虑地图变换）
+                    // 滑动地图下同一棋子会同时存在于主投影与多个环绕副本的 .pieces-layer 中。
+                    // 只取 querySelector 的第一个命中在相机平移后可能是离屏副本（主投影/另一副本在视口内），
+                    // 导致 getBoundingClientRect 与框选区域不相交而永远选不中；这里对每个候选元素做相交检测，
+                    // 主投影元素优先，任一副本与框选区域相交即视为选中该单位。
+                    const hasValidSelection = (endX - startX) > 5 && (endY - startY) > 5;
+                    if (!hasValidSelection) continue;
+                    const gameContainer = document.querySelector('.game-container');
+                    const containerRect = gameContainer.getBoundingClientRect();
+                    const candidates = [];
+                    const primaryEl = (typeof this.game.getPieceElement === 'function')
+                        ? this.game.getPieceElement(row, col) : null;
+                    if (primaryEl) candidates.push(primaryEl);
+                    const allEls = document.querySelectorAll(`.pieces-layer .piece[data-row="${row}"][data-col="${col}"]:not(.ghost-piece)`);
+                    for (let i = 0; i < allEls.length; i++) {
+                        if (!candidates.includes(allEls[i])) candidates.push(allEls[i]);
+                    }
+                    let isOverlapping = false;
+                    for (const pieceElement of candidates) {
                         const pieceRect = pieceElement.getBoundingClientRect();
-                        const gameContainer = document.querySelector('.game-container');
-                        const containerRect = gameContainer.getBoundingClientRect();
-
-                        // 计算单位相对于游戏容器的边界坐标
+                        if (pieceRect.width === 0 || pieceRect.height === 0) continue;
                         const pieceLeft = pieceRect.left - containerRect.left;
                         const pieceTop = pieceRect.top - containerRect.top;
                         const pieceRight = pieceRect.right - containerRect.left;
                         const pieceBottom = pieceRect.bottom - containerRect.top;
-
-                        // 检查单位是否与框选区域接触（矩形碰撞检测）
-                        // 确保选框有足够的大小（最小5px）
-                        const hasValidSelection = (endX - startX) > 5 && (endY - startY) > 5;
-                        const isOverlapping = hasValidSelection && 
-                            !(pieceRight < startX || pieceLeft > endX || 
-                              pieceBottom < startY || pieceTop > endY);
-
-                        if (isOverlapping) {
-                            newSelectedPieces.push(piece);
-                            addedPieceIds.add(piece.id);
+                        if (!(pieceRight < startX || pieceLeft > endX ||
+                              pieceBottom < startY || pieceTop > endY)) {
+                            isOverlapping = true;
+                            break;
                         }
+                    }
+                    if (isOverlapping) {
+                        newSelectedPieces.push(piece);
+                        addedPieceIds.add(piece.id);
                     }
                 }
             }

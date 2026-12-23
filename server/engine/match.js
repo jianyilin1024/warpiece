@@ -18,6 +18,7 @@
 const fs = require('fs');
 const path = require('path');
 const { ROOT, createSandbox, globalValue } = require('./sandbox');
+const { loadNameList } = require('./name_list');
 
 const MAPS_DIR = path.join(ROOT, 'data', 'maps');
 
@@ -106,6 +107,14 @@ class AuthoritativeMatch {
         const game = new WarPieceGame();
         game.managerLoader = new ManagerLoader(game);
         game.managerLoader.loadAllManagers();
+        // 名字表：在线权威端也使用 data/names.txt 生成真实姓名（此前未注入 → 全是 Unit-<时间戳>）
+        try {
+            if (game.nameManager && typeof game.nameManager.setNameList === 'function') {
+                game.nameManager.setNameList(loadNameList(ROOT));
+            }
+        } catch (err) {
+            if (process.env.AUTH_DEBUG) console.error('[authority] 加载名字表失败:', err.message);
+        }
 
         // ★ 服务端快速模式：不做 DOM 渲染、不逐单位刷新迷雾/阵型；
         //   初始化完成后统一补一次（房间创建从 ~2s 降到 ~0.2s 的关键）。
@@ -760,15 +769,21 @@ class AuthoritativeMatch {
         if (target.row < 0 || target.row >= this.game.gridSizeY || target.col < 0 || target.col >= this.game.gridSizeX) {
             return { code: 'bad_target', error: '目标格越界' };
         }
-        // 雾战防作弊：不能攻击自己看不见的格子（否则客户端可以靠猜测/脚本打雾内单位）
-        if (!this.isCellVisibleTo(pid, target.row, target.col)) {
+        // 瞄准射击（塔上灵活射击的弓/弩/骑射 + 床弩）：目标格 = 玩家瞄准的格子，允许空放；
+        // 服务端按 intent.aimAngle 重放同一条射线，并在重放时按攻击者视野过滤命中目标（防雾内透视）。
+        const aimMgr = this.game.aimedAttackManager;
+        const aimedFlexible = !!(aimMgr && typeof aimMgr.isFlexibleAimed === 'function' && aimMgr.isFlexibleAimed(piece));
+        const aimedBallista = piece.type === 'ballista' && intent.aimed === true;
+        const aimed = aimedFlexible || aimedBallista;
+        // 雾战防作弊：非瞄准攻击不能攻击自己看不见的格子（否则客户端可以靠猜测/脚本打雾内单位）
+        if (!aimed && !this.isCellVisibleTo(pid, target.row, target.col)) {
             return { code: 'not_visible', error: '目标不在视野内' };
         }
         const targetPiece = this.game.grid[target.row] && this.game.grid[target.row][target.col];
         if (!targetPiece || targetPiece.isDead) {
             const structure = this.game.structureManager.getLocationBase(target.row, target.col)
                 || this.game.structureManager.getTrainingCampAt(target.row, target.col);
-            if (!structure) {
+            if (!structure && !aimed) {
                 // 盾牌保护范围即便没有单位也是合法攻击目标：由同一套盾保护判定确认该格
                 // 确实会被来自攻击者位置的敌方盾牌挡下（普通空地仍拒绝）。
                 const shieldBearer = this.game.battleManager && typeof this.game.battleManager.getEnemyShieldBlockingAttack === 'function'
@@ -777,12 +792,13 @@ class AuthoritativeMatch {
                 if (!shieldBearer) return { code: 'no_target', error: '目标格没有可攻击对象' };
             }
         }
-        const handled = this._dispatchAttack(piece, target, targetPiece);
+        const handled = this._dispatchAttack(piece, target, targetPiece, intent);
         return {
             pieceId: piece.id,
             targetRow: target.row,
             targetCol: target.col,
             targetId: targetPiece ? targetPiece.id : null,
+            aimed,
             handled: handled !== false
         };
     }
@@ -792,13 +808,29 @@ class AuthoritativeMatch {
      * 原则：能让兵种管理器判定的就交给它（阵型/冷却/装填/状态都算），
      * 判不了才退到「射程内单点近似」，绝不让客户端自算生效。
      */
-    _dispatchAttack(piece, target, targetPiece) {
+    _dispatchAttack(piece, target, targetPiece, intent = null) {
         const typeMap = globalValue(this.sandbox, 'UNIT_TYPE_TO_MANAGER') || {};
         const managerName = typeMap[piece.type];
         const mgr = managerName ? this.game[managerName] : null;
         const targetInfo = targetPiece
             ? { row: targetPiece.row, col: targetPiece.col, type: targetPiece.type, piece: targetPiece }
             : { row: target.row, col: target.col, type: 'base' };
+
+        // 塔上灵活射击的弓/弩/骑射：统一交给 AimedAttackManager 重放瞄准射线
+        // （与客户端同一角度 → 同一批格子 → 同一批目标；盾保护格/高地/基地/训练营/首个阻挡物判定共用）。
+        // 权威重放时注入视野过滤：雾内单位/盾牌/建筑不参与命中（与客户端拿到的过滤快照一致）。
+        const aimMgr = this.game.aimedAttackManager;
+        if (aimMgr && typeof aimMgr.isFlexibleAimed === 'function' && aimMgr.isFlexibleAimed(piece)) {
+            const prevFilter = this.game._aimedVisibilityFilter;
+            this.game._aimedVisibilityFilter = (row, col) => this.isCellVisibleTo(piece.player, row, col);
+            try {
+                return typeof aimMgr.dispatchFromIntent === 'function'
+                    ? aimMgr.dispatchFromIntent(piece, target, intent) !== false
+                    : false;
+            } finally {
+                this.game._aimedVisibilityFilter = prevFilter;
+            }
+        }
 
         switch (piece.type) {
             // 远程：键盘处理器里已有统一分发（含 AP/装填状态）
@@ -863,9 +895,23 @@ class AuthoritativeMatch {
                 if (this.game.statusManager && this.game.statusManager.isStunned(piece)) return false;
                 if (typeof this.game.playerManager.getGold === 'function' &&
                     this.game.playerManager.getGold(piece.player) < 8) return false;
-                // 权威端按攻击意图的目标格重新瞄准（客户端点击方向/目标单位），再走 _collectLineTargets 真实射线结算
-                if (typeof mgr._aimAtCell === 'function') mgr._aimAtCell(piece, target.row, target.col);
-                return mgr.executeBallistaAttack(piece) !== false;
+                // 权威端按射击意图重放：优先使用显式 aimAngle（与客户端同一角度 → 同一射线，空放/多目标都一致）；
+                // 旧客户端/旧路径没有 aimAngle 时退回按目标格定向，再走共享射线结算。
+                const hasAimAngle = !!(intent && intent.aimAngle !== undefined && intent.aimAngle !== null &&
+                    Number.isFinite(Number(intent.aimAngle)));
+                if (hasAimAngle && typeof mgr._aimAtAngle === 'function') {
+                    mgr._aimAtAngle(piece, Number(intent.aimAngle));
+                } else if (typeof mgr._aimAtCell === 'function') {
+                    mgr._aimAtCell(piece, target.row, target.col);
+                }
+                // 与灵活射击同一套视野过滤：雾内单位/盾牌不参与床弩贯穿命中
+                const prevFilter = this.game._aimedVisibilityFilter;
+                this.game._aimedVisibilityFilter = (row, col) => this.isCellVisibleTo(piece.player, row, col);
+                try {
+                    return mgr.executeBallistaAttack(piece) !== false;
+                } finally {
+                    this.game._aimedVisibilityFilter = prevFilter;
+                }
             }
 
             // 治疗师：只对友方、且要能治；否则不算合法攻击
@@ -1449,8 +1495,23 @@ class AuthoritativeMatch {
         }
         return this._buildings[id] || null;
     }
+    /** 排兵布阵：必须先在己方半场放置军旗，才能结束准备状态（_doPrepSkip / _doPrepReady 共用） */
+    _prepBannerGate(pid) {
+        if (this.mode !== 'deployment' || !this.game.isPreparationPhase) return null;
+        const fm = this.game.fortificationManager;
+        const banner = fm && typeof fm.getBanner === 'function' ? fm.getBanner(pid) : null;
+        const alive = banner && !banner.isDead && !banner.isDestroyed && !banner.destroyed &&
+            !(typeof banner.health === 'number' && banner.health <= 0);
+        if (!alive) {
+            return { code: 'banner_required', error: '请先放置军旗，才能结束准备状态' };
+        }
+        return null;
+    }
+
     _doPrepSkip(pid) {
         if (this.game.simultaneousPreparation) return this._doPrepReady(pid);
+        const gate = this._prepBannerGate(pid);
+        if (gate) return gate;
         const before = this.preparationPhasePlayer;
         this.game.gameInitManager.skipPreparationPhase();
         return { fromPlayer: before };
@@ -1486,6 +1547,14 @@ class AuthoritativeMatch {
 
     /** 在线同时布阵：记录单方准备；双方都准备后进入战斗，P1 先手 */
     _doPrepReady(pid) {
+        if (!this.game.simultaneousPreparation) {
+            const gate = this._prepBannerGate(pid);
+            if (gate) return gate;
+        }
+        if (this.game.simultaneousPreparation && this.mode === 'deployment') {
+            const gate = this._prepBannerGate(pid);
+            if (gate) return gate;
+        }
         const field = pid === 2 ? 'player2PreparationComplete' : 'player1PreparationComplete';
         if (this.game[field]) {
             return { player: pid, alreadyReady: true, bothReady: !!(this.game.player1PreparationComplete && this.game.player2PreparationComplete) };
@@ -1563,13 +1632,17 @@ class AuthoritativeMatch {
 
     _captureSnapshot(pid, intent) {
         const snap = { ap: this.actionPoints(), units: new Map(), currentPlayerId: this.currentPlayerId, round: this.round };
-        if (intent && (intent.type === 'playCard' || intent.type === 'drawCard' || intent.type === 'discardCard')) {
+        if (intent && (intent.type === 'attack' || intent.type === 'playCard' || intent.type === 'drawCard' || intent.type === 'discardCard')) {
             const cm = this.game.cardManager || {};
-            snap.hand = Array.isArray(cm.playerCards && cm.playerCards[pid]) ? [...cm.playerCards[pid]] : [];
-            snap.temp = Array.isArray(cm.temporaryCards && cm.temporaryCards[pid]) ? [...cm.temporaryCards[pid]] : [];
+            if (intent.type !== 'attack') {
+                snap.hand = Array.isArray(cm.playerCards && cm.playerCards[pid]) ? [...cm.playerCards[pid]] : [];
+                snap.temp = Array.isArray(cm.temporaryCards && cm.temporaryCards[pid]) ? [...cm.temporaryCards[pid]] : [];
+            }
             snap.gold = this.game.playerManager.getGold(pid);
-            snap.hasDrawnCard = !!this.game.hasDrawnCard;
-            snap.poolLen = Array.isArray(cm.cardPool) ? cm.cardPool.length : 0;
+            if (intent.type !== 'attack') {
+                snap.hasDrawnCard = !!this.game.hasDrawnCard;
+                snap.poolLen = Array.isArray(cm.cardPool) ? cm.cardPool.length : 0;
+            }
         }
         for (const u of this.game.unitRegistry.getAll()) {
             const shieldHealth = u.shield ? (u.shield.health !== undefined ? u.shield.health : u.shield) : 0;
@@ -1664,6 +1737,9 @@ class AuthoritativeMatch {
                 const targetBefore = outcome && outcome.targetId ? before.units.get(outcome.targetId) : null;
                 const damaged = targetUnit && targetBefore ? targetUnit.health < targetBefore.health : false;
                 const apSpent = before.ap[1] !== after.ap[1] || before.ap[2] !== after.ap[2];
+                // 空射（瞄准射击打空/只被盾甲完全格挡）没有单位掉血也必须有“资源已消耗”的证据：
+                // 弓/弩/骑射扣 AP，弩/床弩扣金币（床弩不扣 AP）。_captureSnapshot 为 attack 记录了 gold。
+                const goldSpent = before.gold != null && after.gold != null && after.gold < before.gold;
                 // 盾牌保护范围里的空格/盾兵本体被攻击时，单位血量可能完全不变（伤害全进盾），
                 // 但盾牌耐久下降/破盾同样是一次生效的攻击。
                 const shieldDamaged = (() => {
@@ -1687,7 +1763,7 @@ class AuthoritativeMatch {
                 })();
                 const hitWithEffect = produced && !!targetUnit;
                 const structureDamaged = produced && !targetUnit && !shieldDamaged;
-                if (!damaged && !apSpent && !structureDamaged && !shieldDamaged && !armorDamaged && !hitWithEffect) {
+                if (!damaged && !apSpent && !goldSpent && !structureDamaged && !shieldDamaged && !armorDamaged && !hitWithEffect) {
                     return { ok: false, code: 'illegal_attack', error: '规则不允许这次攻击（射程/行动点/状态限制）' };
                 }
                 return {
