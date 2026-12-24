@@ -66,7 +66,6 @@
         { id: 'global_view', name: '纵观全局', icon: '👁️', cost: 4, cardType: 'instant', desc: '本回合移除全部战争迷雾' },
         { id: 'eternal_night', name: '永夜诅咒', icon: '🌙', cost: 5, cardType: 'instant', desc: '当日剩余白天转为黑夜' },
         { id: 'sunshine', name: '阳光普照', icon: '☀️', cost: 5, cardType: 'instant', desc: '当日剩余黑夜转为白天' },
-        { id: 'rest_and_recover', name: '休养生息', icon: '🛌', cost: 0, cardType: 'instant', desc: '5 回合金币 ×3，但禁止购兵与用卡' },
         { id: 'armor_piercing_edge', name: '破甲兵锋', icon: '🔨', cost: 5, cardType: 'map', desc: '3×3 内敌军护甲耐久 -9' },
         { id: 'voodoo_doll', name: '扎小人', icon: '🪆', cost: 6, cardType: 'map', desc: '3×3 内单位诅咒 2，可能转为负面状态' },
         { id: 'fire_attack', name: '火攻', icon: '🔥', cost: 6, cardType: 'map', desc: '3×3 内我方远程单位升级为火焰远程' },

@@ -16,7 +16,6 @@ class CardManager {
             'global_view': new GlobalViewCard(),
             'eternal_night': new EternalNightCard(),
             'sunshine': new SunshineCard(),
-            'rest_and_recover': new RestAndRecoverCard(),
             'armor_piercing_edge': new ArmorPiercingEdgeCard(),
             'voodoo_doll': new VoodooDollCard(),
             'fire_attack': new FireAttackCard(),
@@ -44,22 +43,23 @@ class CardManager {
             2: []
         };
         
+        // v3.1.0：休养生息已删除；旧有锦囊牌库存 ceil(原库存/2)。
+        // 公共牌（滚动联通/纵观全局/永夜诅咒/光武附体/阳光普照）库存保持原值。
         this.baseCardPoolConfig = {
-            'quick_action': 3,
-            'battle_armor': 8,
-            'battle_medic': 4,
+            'quick_action': 2,
+            'battle_armor': 4,
+            'battle_medic': 2,
             'rolling_connection': 3,
-            'charge_forward': 6,
-            'japanese_apology': 2,
+            'charge_forward': 3,
+            'japanese_apology': 1,
             'light_possession': 2,
             'global_view': 3,
             'eternal_night': 3,
             'sunshine': 4,
-            'rest_and_recover': 3,
-            'armor_piercing_edge': 3,
-            'voodoo_doll': 4,
-            'fire_attack': 5,
-            'transcendent_awakening': 2
+            'armor_piercing_edge': 2,
+            'voodoo_doll': 2,
+            'fire_attack': 3,
+            'transcendent_awakening': 1
         };
         
         // ── 选卡系统（2026-12-22）：玩家各自的抽卡池 ─────────────────────────
@@ -1136,6 +1136,12 @@ class CardManager {
         this.usingCard = null;
     }
     
+    /** v3.1.0 已删除卡（如 rest_and_recover）从旧存档/旧手牌/旧池中移除：不退费、不报错。 */
+    _filterKnownCardIds(list) {
+        if (!Array.isArray(list)) return [];
+        return list.filter(id => typeof id === 'string' && Object.prototype.hasOwnProperty.call(this.cardTypes, id));
+    }
+
     debugCardStatus(context = '') {
         console.group(`🔍 卡牌状态检测 - ${context}`);
         console.log('玩家1手牌:', this.playerCards[1]);
@@ -1153,11 +1159,11 @@ class CardManager {
         console.log('setCardsData: cardPoolData =', cardPoolData);
         
         this.playerCards = {
-            1: Array.isArray(cardsData[1]) ? cardsData[1] : [],
-            2: Array.isArray(cardsData[2]) ? cardsData[2] : []
+            1: this._filterKnownCardIds(cardsData[1]),
+            2: this._filterKnownCardIds(cardsData[2])
         };
         
-        this.cardPool = Array.isArray(cardPoolData) ? cardPoolData : this.createCardPool();
+        this.cardPool = Array.isArray(cardPoolData) ? this._filterKnownCardIds(cardPoolData) : this.createCardPool();
         // 读档/权威快照：按快照里的 loadout 重建各玩家剩余抽卡池（不重抽已恢复的手牌）
         try { this._rebuildLoadoutPoolsAfterRestore(); } catch (e) { console.warn('[Cards] 重建选卡池失败:', e && e.message); }
         try { this._scheduleLoadoutPoolResync(); } catch (_) { /* ignore */ }

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * cards_authority_test.js — 在线权威模式全部 15 张卡牌实装验证（2026-12-19）
+ * cards_authority_test.js — 在线权威模式全部 14 张卡牌实装验证（2026-12-19）
  *
- * 覆盖：15 张卡的服务端结算/扣点/移牌/效果/消息、空目标与非法目标整份回滚（含同名牌两张）、
+ * 覆盖：14 张卡的服务端结算/扣点/移牌/效果/消息、空目标与非法目标整份回滚（含同名牌两张）、
  * 0 费卡、临时卡（六芒星）、弃牌、抽卡门禁、GlobalView 按玩家裁剪不泄密、阳光/永夜边界、休养生息门禁。
  */
 'use strict';
@@ -55,7 +55,7 @@ function visCount(s) {
 }
 
 (async () => {
-    console.log('\n在线权威卡牌全量实装测试（15 张）\n' + '='.repeat(52));
+    console.log('\n在线权威卡牌全量实装测试（14 张）\n' + '='.repeat(52));
 
     await check('01 护甲修复：3×3 己方护甲 +4/值+1；空目标整份回滚', async () => {
         const { m, g } = await setup({ hand: ['battle_armor'], targetArmor: { value: 4, durability: 5 } });
@@ -228,21 +228,18 @@ function visCount(s) {
         m.dispose(); return 'sunshine/night 均覆盖 round24；round25 解除；快照含 forced 字段';
     });
 
-    await check('10 休养生息：0 费、5 回合；期间服务端拒绝出牌/招募/升级/建造', async () => {
-        const { m, g } = await setup({ hand: ['rest_and_recover', 'sunshine'], ap: 10 });
-        let r = await play(m, 'rest_and_recover');
-        assert(r.ok && g.playerManager.players[1].restAndRecoverTurns === 5, '休养生息未生效');
-        assert(m.actionPoints()[1] === 10, '休养生息应 0 费，实际 AP ' + m.actionPoints()[1]);
-        assert(typeof r.accepted.message === 'string' && /休养生息/.test(r.accepted.message), '缺 message');
-        r = await play(m, 'sunshine');
-        assert(!r.ok && r.code === 'resting' && g.cardManager.playerCards[1].length === 1, '休养期间出牌应 resting 并还牌：' + q({ ok: r.ok, code: r.code, hand: g.cardManager.playerCards[1] }));
-        const apBefore = m.actionPoints()[1];
-        const rec = await m.applyIntent(1, { type: 'recruit', row: 14, col: 6 });
-        assert(!rec.ok && rec.code === 'resting', '休养期间招募应 resting：' + q({ ok: rec.ok, code: rec.code }));
-        const up = await m.applyIntent(1, { type: 'upgradeBase' });
-        assert(!up.ok && up.code === 'resting', '休养期间升级大营应 resting：' + q({ ok: up.ok, code: up.code }));
-        assert(m.actionPoints()[1] === apBefore, '被拒操作不应扣点');
-        m.dispose(); return '0 费/5 回合；出牌、招募、升级均返回 resting 且不扣点/不丢牌';
+    await check('10 休养生息已删除：目录/注册表/基础池无此卡；旧手牌与旧池恢复时直接过滤', async () => {
+        const m = new AuthoritativeMatch({ mapName: '完全平原.json', mode: 'deployment' });
+        const g = m.game;
+        const cm = g.cardManager;
+        assert(!cm.cardTypes['rest_and_recover'], 'cardTypes 仍注册休养生息');
+        assert(!Object.prototype.hasOwnProperty.call(cm.baseCardPoolConfig, 'rest_and_recover'), 'baseCardPoolConfig 仍含休养生息');
+        const dl = (typeof window !== 'undefined' && window.DeploymentLoadout) || (typeof DeploymentLoadout !== 'undefined' ? DeploymentLoadout : null);
+        if (dl) assert(!dl.getEntry('card', 'rest_and_recover'), '选卡目录仍含休养生息');
+        cm.setCardsData({ 1: ['rest_and_recover', 'sunshine'], 2: ['rest_and_recover'] }, ['rest_and_recover', 'sunshine']);
+        assert(q(cm.playerCards[1]) === q(['sunshine']) && q(cm.playerCards[2]) === q([]), '旧手牌未过滤已删卡：' + q(cm.playerCards));
+        assert(q(cm.cardPool) === q(['sunshine']), '旧卡池未过滤已删卡：' + q(cm.cardPool));
+        m.dispose(); return '目录/注册表/基础池均无休养生息；旧手牌和旧池只留已知卡，不退费不报错';
     });
 
     await check('11 破甲兵锋：3×3 敌方护甲耐久 -9（归 0 清护甲值）；空目标拒绝并回滚', async () => {

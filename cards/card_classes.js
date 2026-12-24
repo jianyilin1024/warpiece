@@ -913,33 +913,6 @@ class SunshineCard extends Card {
     
 }
 
-// 休养生息卡牌
-class RestAndRecoverCard extends Card {
-    constructor() {
-        super('rest_and_recover', '休养生息', 'instant', 0, 
-              '接下来5回合每回合金币增量翻三倍，但不得购买任何单位、使用指令卡');
-    }
-    
-    apply(game, cardManager) {
-        const currentPlayer = game.playerManager.currentPlayerId;
-        const player = game.playerManager.players[currentPlayer];
-        
-        if (!player) {
-            return false;
-        }
-        
-        if (!player.restAndRecoverTurns) {
-            player.restAndRecoverTurns = 0;
-        }
-        player.restAndRecoverTurns = 5;
-        
-        game.updateGameInfo();
-        game.displayManager.showMessage(`休养生息！5回合内每回合金币增量翻三倍，但无法购买单位或使用指令卡`);
-        
-        return true;
-    }
-    
-}
 
 // 破甲兵锋卡牌
 class ArmorPiercingEdgeCard extends Card {
@@ -1156,7 +1129,6 @@ window.LightPossessionCard = LightPossessionCard;
 window.GlobalViewCard = GlobalViewCard;
 window.EternalNightCard = EternalNightCard;
 window.SunshineCard = SunshineCard;
-window.RestAndRecoverCard = RestAndRecoverCard;
 window.ArmorPiercingEdgeCard = ArmorPiercingEdgeCard;
 window.VoodooDollCard = VoodooDollCard;
 window.FireAttackCard = FireAttackCard;
