@@ -66,7 +66,7 @@ function q(v) { try { return JSON.stringify(v); } catch (_) { return String(v); 
 
         console.log('\n设置面板 / 随机地图 / 高度数字 / 刷新自动续玩（真实 Edge）\n' + '='.repeat(76));
 
-        await check('S0 模式命名与默认：排兵布阵模式为默认（首位+默认标记），原标准模式更名经营模式；在线房间默认排兵布阵', async () => {
+        await check('S0 战前选卡入口：标题战前选卡、按钮进入选卡、无模式描述/徽标；在线房间仍只显示排兵布阵', async () => {
             const onlineDefault = await evalJS(`(() => { const r = document.querySelector('input[name="room-mode"]:checked'); const labels = [...document.querySelectorAll('.mode-radio-label')].filter(x => { const lab = x.closest('.mode-radio'); return getComputedStyle(x).display !== 'none' && (!lab || getComputedStyle(lab).display !== 'none'); }).map(x => x.textContent.trim()); return { value: r && r.value, labels }; })()`);
             assert(onlineDefault.value === 'deployment', '在线创建房间默认模式应为排兵布阵（deployment）：' + q(onlineDefault));
             // 3.0 大更新：经营（大营）模式入口隐藏，只保留排兵布阵
@@ -76,15 +76,16 @@ function q(v) { try { return JSON.stringify(v); } catch (_) { return String(v); 
             await waitFor(async () => (await evalJS('location.pathname')) === '/index.html', 30000, '模式页入口');
             await waitFor(async () => await evalJS(`typeof game !== 'undefined' && !!document.getElementById('mode-selection-screen') && getComputedStyle(document.getElementById('mode-selection-screen')).display !== 'none'`), 25000, '模式选择页');
             await sleep(350);
-            const modes = await evalJS(`(() => { const all = [...document.querySelectorAll('#mode-selection-screen .mode-button')]; const btns = all.filter(b => getComputedStyle(b).display !== 'none' && b.offsetParent !== null); return { order: btns.map(b => b.id), allCount: all.length, names: btns.map(b => (b.querySelector('.mode-name') || {}).textContent || ''), descs: btns.map(b => (b.querySelector('.mode-desc') || {}).textContent || ''), badge: (document.querySelector('.mode-button.default-mode .mode-badge') || {}).textContent || '', firstIsDefault: !!(btns[0] && btns[0].classList.contains('default-mode')), standardHidden: !!(document.getElementById('standard-mode-btn') && getComputedStyle(document.getElementById('standard-mode-btn')).display === 'none') }; })()`);
+            const modes = await evalJS(`(() => { const all = [...document.querySelectorAll('#mode-selection-screen .mode-button')]; const btns = all.filter(b => getComputedStyle(b).display !== 'none' && b.offsetParent !== null); return { order: btns.map(b => b.id), allCount: all.length, names: btns.map(b => (b.querySelector('.mode-name') || {}).textContent || ''), descs: btns.map(b => (b.querySelector('.mode-desc') || {}).textContent || ''), badge: (document.querySelector('.mode-button.default-mode .mode-badge') || {}).textContent || '', extraCopy: !!document.querySelector('.mode-choice-title, .mode-subtitle, .mode-desc, .mode-badge'), title: (document.querySelector('#mode-selection-screen .mode-title') || {}).textContent || '', firstIsDefault: !!(btns[0] && btns[0].classList.contains('default-mode')), standardHidden: !!(document.getElementById('standard-mode-btn') && getComputedStyle(document.getElementById('standard-mode-btn')).display === 'none') }; })()`);
             assert(q(modes.order) === q(['deployment-mode-btn']), '3.0 模式选择只应显示排兵布阵：' + q(modes.order));
             assert(modes.standardHidden && modes.allCount === 2, '经营模式按钮应在 DOM 保留但隐藏：' + q(modes));
-            assert(modes.names[0] === '排兵布阵模式', '可见模式应为排兵布阵模式：' + q(modes.names));
+            assert(modes.title === '战前选卡' && modes.names[0] === '进入选卡', 'v3.1 模式页应为「战前选卡」+「进入选卡」：' + q(modes));
             // 3.0：经营入口隐藏后，排兵布阵是唯一可见模式（徽标从“默认”改为“唯一模式”，仍保留 default-mode）
-            assert(modes.firstIsDefault && (modes.badge.trim() === '默认' || modes.badge.trim() === '唯一模式'), '排兵布阵模式缺少默认/唯一模式标记：' + q(modes));
+            assert(!modes.extraCopy && modes.descs.every(d => !d) && !modes.badge.trim(), 'v3.1 不再显示模式描述/徽标：' + q(modes));
+            assert(modes.firstIsDefault, '进入选卡按钮应保留默认主按钮样式：' + q(modes));
             await shot('00-mode-selection-default.png');
             await goto(base + '/start.html');
-            return `可见模式=${modes.names.join(' / ')}（经营按钮隐藏）；首位默认标记=「${modes.badge.trim()}」；在线房间默认=${onlineDefault.value}；可见标签=${onlineDefault.labels.join(' / ')}`;
+            return `标题=${modes.title}；按钮=${modes.names.join(' / ')}；无模式描述/徽标；在线房间默认=${onlineDefault.value}；可见标签=${onlineDefault.labels.join(' / ')}`;
         });
 
         await check('S1 设置按钮取代旧主题药丸：面板含迷雾/主题/高度数字/附加显示项；主题可切；Esc 可关', async () => {

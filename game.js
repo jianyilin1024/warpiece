@@ -351,7 +351,7 @@ class WarPieceGame {
         const standardBtn = document.getElementById('standard-mode-btn');
         const deploymentBtn = document.getElementById('deployment-mode-btn');
         
-        // 大更新（2026-12-22）：经营模式入口隐藏 —— 只保留排兵布阵可选。
+        // 经营模式入口隐藏（仅保留内部旧路径）；v3.1 起模式页不再让玩家选模式，只保留「进入选卡」。
         // 注意是「隐藏」不是删除：旧存档/旧测试仍可通过内部路径进入标准模式；
         // 界面上按钮不可见、不可聚焦、不参与 Tab 顺序。
         if (standardBtn) {
@@ -363,25 +363,12 @@ class WarPieceGame {
                 this.startGame();
             };
         }
-        // 文案更新：选卡 → 布阵 → 开战
-        try {
-            const subtitle = modeScreen && modeScreen.querySelector('.mode-subtitle');
-            if (subtitle) subtitle.textContent = '选择随机地图，挑选 12 张出征卡牌';
-            const modeTitle = modeScreen && modeScreen.querySelector('.mode-choice-title');
-            if (modeTitle) modeTitle.textContent = '选择游戏模式';
-            if (deploymentBtn) {
-                const desc = deploymentBtn.querySelector('.mode-desc');
-                if (desc) desc.textContent = '从 14 单位 / 15 卡牌 / 3 建筑中自由挑选 12 项，秘密搭配、布阵开战';
-                const badge = deploymentBtn.querySelector('.mode-badge');
-                if (badge) badge.textContent = '唯一模式';
-            }
-        } catch (_) { /* 文案更新失败不影响流程 */ }
 
         if (deploymentBtn) {
             deploymentBtn.onclick = () => {
                 if (this._loadoutFlowBusy) return;
                 this.gameMode = 'deployment';
-                // 不再直接 startGame：先进入 PvZ 风格选卡界面（选满 12 项确认后再开局）
+                // 不再直接 startGame：先进入「战前选卡」界面（选满 6+4 确认后再开局）
                 this.beginLoadoutSelectionAndStart();
             };
         }

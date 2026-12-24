@@ -275,6 +275,22 @@
         return { valid: errors.length === 0, errors: errors, total: total, counts: counts, loadout: normalizeLoadout(raw) };
     }
 
+    /**
+     * 选卡确认前的非阻断警告：孤立骑士学徒（选了学徒但没有骑士，也没有选中超凡觉醒）。
+     * 公共光武附体不算协同；玩家可在原生确认框选择取消回改或确认继续。
+     * @returns {Array<{code:string,confirm:boolean,message:string}>}
+     */
+    function getLoadoutWarnings(raw) {
+        var out = [];
+        if (!isV2Loadout(raw)) return out;
+        var units = _toArray(raw.units);
+        var tactics = _toArray(raw.tactics);
+        if (units.indexOf('knight_apprentice') !== -1 && units.indexOf('knight') === -1 && tactics.indexOf('transcendent_awakening') === -1) {
+            out.push({ code: 'orphan_knight_apprentice', confirm: true, message: '骑士学徒搭配骑士/超凡觉醒才有用，你确定要这样选卡吗？' });
+        }
+        return out;
+    }
+
     /** legacy（无 loadout）：旧玩法全量目录（隐藏的经营/预置单位地图/老测试兼容）。 */
     function legacyLoadout() {
         return { version: 0, units: UNIT_IDS.slice(), cards: CARD_IDS.slice(), tactics: TACTIC_IDS.slice(), buildings: BUILDING_IDS.slice(), legacy: true, valid: false, total: UNIT_IDS.length + CARD_IDS.length + BUILDING_IDS.length, source: 'legacy' };
@@ -467,6 +483,7 @@
         isUnitAllowed: isUnitAllowed,
         isCardAllowed: isCardAllowed,
         isBuildingAllowed: isBuildingAllowed,
+        getLoadoutWarnings: getLoadoutWarnings,
         generateDefaultLoadout: generateDefaultLoadout,
         generateRandomLoadout: generateRandomLoadout,
         chooseAILoadout: chooseAILoadout,

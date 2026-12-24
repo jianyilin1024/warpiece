@@ -50,22 +50,17 @@
     
     <div class="mode-selection-screen" id="mode-selection-screen" style="display: none;">
         <div class="mode-selection-content">
-            <h1 class="mode-title">列王征阵</h1>
-            <h2 class="mode-subtitle">选择随机地图与游戏模式</h2>
+            <h1 class="mode-title">战前选卡</h1>
             <!-- 未读取存档/地图的新对局：随机地图选项（ui/random_map_options.js 生成控件） -->
             <div id="random-map-panel" class="random-map-panel" aria-label="随机地图设置"></div>
-            <h3 class="mode-choice-title">选择游戏模式</h3>
             <div class="mode-buttons">
                 <button class="mode-button deployment-mode default-mode" id="deployment-mode-btn">
-                    <span class="mode-badge">默认</span>
                     <span class="mode-icon" aria-hidden="true">♞</span>
-                    <span class="mode-name">排兵布阵模式</span>
-                    <span class="mode-desc">快速对战：自由选兵布阵，直接开打</span>
+                    <span class="mode-name">进入选卡</span>
                 </button>
-                <button class="mode-button standard-mode" id="standard-mode-btn">
+                <button class="mode-button standard-mode" id="standard-mode-btn" style="display:none" aria-hidden="true" tabindex="-1">
                     <span class="mode-icon" aria-hidden="true">♜</span>
                     <span class="mode-name">经营模式</span>
-                    <span class="mode-desc">经营成军：大营、训练营、经济与卡牌系统的完整长局</span>
                 </button>
             </div>
         </div>

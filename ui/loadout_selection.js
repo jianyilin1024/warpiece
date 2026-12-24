@@ -159,8 +159,7 @@
                 '    <div class="loadout-brand">',
                 '      <div class="loadout-emblem" aria-hidden="true"><span>♞</span></div>',
                 '      <div class="loadout-brand-text">',
-                '        <h1 class="loadout-title" id="loadout-title">列王征阵</h1>',
-                '        <p class="loadout-subtitle">战前选卡 · 排兵布阵</p>',
+                '        <h1 class="loadout-title" id="loadout-title">战前选卡</h1>',
                 '      </div>',
                 '    </div>',
                 '    <div class="loadout-head-right">',
@@ -174,8 +173,7 @@
                 '        <span class="loadout-tray-icon" aria-hidden="true">🎴</span>',
                 '        <h2 class="loadout-tray-title">出征卡槽</h2>',
                 '        <span class="loadout-counter" id="loadout-counter">已选 <b>0</b> / 6 单位·建筑 + <b>0</b> / 4 锦囊</span>',
-                '        <span class="loadout-remain" id="loadout-remain">单位/建筑 0/6 · 锦囊 0/4</span>',
-                '      </div>',
+                                '      </div>',
                 '      <div class="loadout-tray-actions">',
                 '        <button type="button" class="loadout-mini loadout-mini--gold" id="loadout-recommend" title="填入一套攻守均衡的推荐配置">✨ 推荐配置</button>',
                 '        <button type="button" class="loadout-mini" id="loadout-random" title="随机搭配 6+4 项">🎲 随机搭配</button>',
@@ -183,29 +181,15 @@
                 '      </div>',
                 '    </div>',
                 '    <div class="loadout-slots" id="loadout-slots"></div>',
-                '    <div class="loadout-tray-foot">',
-                '      <span class="loadout-secret"><span class="loadout-lock" aria-hidden="true">🔒</span> 对手看不到你的选择 —— 只有实际出兵、出牌才会暴露</span>',
-                '      <span class="loadout-banner-free"><span aria-hidden="true">🚩</span> 军旗免费固定携带 · 不占卡槽</span>',
-                '    </div>',
-                '  </section>',
+                                '  </section>',
                 '  <section class="loadout-main">',
                 '    <aside class="loadout-side">',
                 '      <nav class="loadout-tabs" id="loadout-tabs" role="tablist" aria-label="卡库分类"></nav>',
-                '      <div class="loadout-note">',
-                '        <div class="loadout-note-title"><span aria-hidden="true">🧭</span> 出征须知</div>',
-                '        <ul class="loadout-note-list">',
-                '          <li><b>6</b> 个单位/建筑槽 + <b>4</b> 个锦囊槽，两类都要选满。</li>',
-                '          <li>布阵只放选中的单位/建筑；锦囊只抽自己选的4张，公共牌双方都可抽到。</li>',
-                '          <li>🚩 军旗每方免费固定 1 面，不占卡槽。</li>',
-                '          <li>选卡是秘密的：对手只能从你实际使用的兵种与卡牌来推算。</li>',
-                '        </ul>',
-                '      </div>',
-                '    </aside>',
+                                '    </aside>',
                 '    <div class="loadout-library">',
                 '      <div class="loadout-library-head">',
                 '        <div class="loadout-library-titles">',
                 '          <h2 class="loadout-library-title" id="loadout-library-title">单位卡库</h2>',
-                '          <p class="loadout-library-sub" id="loadout-library-sub">布阵时只能放置你选中的单位</p>',
                 '        </div>',
                 '        <span class="loadout-library-count" id="loadout-library-count">已选 0 / 14</span>',
                 '      </div>',
@@ -213,10 +197,7 @@
                 '    </div>',
                 '  </section>',
                 '  <footer class="loadout-footer">',
-                '    <div class="loadout-footer-info">',
-                '      <span class="loadout-footer-flag" aria-hidden="true">⚑</span>',
-                '      <span id="loadout-footer-text">单位/建筑 0/6 · 锦囊 0/4 —— 两类都选满才能出征</span>',
-                '    </div>',
+                '    <div class="loadout-footer-info" aria-hidden="true"></div>',
                 '    <div class="loadout-footer-actions">',
                 '      <button type="button" class="loadout-btn-ghost" id="loadout-cancel">返回</button>',
                 '      <button type="button" class="loadout-cta" id="loadout-confirm" disabled><span class="loadout-cta-icon" aria-hidden="true">⚔</span><span class="loadout-cta-text" id="loadout-cta-text">开始战斗</span><span class="loadout-cta-glow" aria-hidden="true"></span></button>',
@@ -669,6 +650,20 @@
             toast(v.errors && v.errors[0] ? v.errors[0] : '请选满6个单位/建筑和4个锦囊');
             shakeTray();
             return false;
+        }
+        // v3.1：孤立骑士学徒只是效率警告，不阻断；取消留在当前选卡，确认后才继续出征。
+        var warnings = typeof D.getLoadoutWarnings === 'function' ? D.getLoadoutWarnings(sel) : [];
+        if (warnings.length) {
+            var confirmed = true;
+            for (var wi = 0; wi < warnings.length; wi++) {
+                if (warnings[wi].confirm === false) continue;
+                var ask = (typeof window !== 'undefined' && typeof window.confirm === 'function') ? window.confirm(warnings[wi].message) : false;
+                if (!ask) { confirmed = false; break; }
+            }
+            if (!confirmed) {
+                toast('已取消出征，请调整选卡');
+                return false;
+            }
         }
         if (state.mode === 'online') {
             var myId = state.playerId === 2 ? 2 : 1;

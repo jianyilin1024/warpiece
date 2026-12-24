@@ -225,6 +225,23 @@ async function testValidation() {
         }
         return '7张规划元数据齐全，未实装不暴露';
     });
+    await check('V9 孤立骑士学徒警告：无骑士且无超凡觉醒才提示指定文案；骑士/超凡觉醒/光武附体边界', () => {
+        const d = DL.generateDefaultLoadout();
+        assert(DL.getLoadoutWarnings(d).length === 0, '默认推荐含骑士+学徒应无警告');
+        const orphan = clone(d); orphan.units = orphan.units.map(id => id === 'knight' ? 'crossbowman' : id); orphan.tactics = orphan.tactics.map(id => id === 'transcendent_awakening' ? 'voodoo_doll' : id);
+        assert(DL.validateLoadout(orphan).valid, '夹具应是合法6+4: ' + q(DL.validateLoadout(orphan).errors));
+        const w = DL.getLoadoutWarnings(orphan);
+        assert(w.length === 1 && w[0].code === 'orphan_knight_apprentice' && w[0].confirm === true && w[0].message === '骑士学徒搭配骑士/超凡觉醒才有用，你确定要这样选卡吗？', '孤立学徒警告不对: ' + q(w));
+        const noApp = clone(orphan); noApp.units = noApp.units.map(id => id === 'knight_apprentice' ? 'archer' : id);
+        assert(DL.getLoadoutWarnings(noApp).length === 0, '没选学徒不应警告');
+        const byKnight = clone(d); byKnight.tactics = byKnight.tactics.map(id => id === 'transcendent_awakening' ? 'voodoo_doll' : id);
+        assert(DL.getLoadoutWarnings(byKnight).length === 0, '有骑士不应警告');
+        const orphanWithAwake = clone(orphan); orphanWithAwake.tactics = orphanWithAwake.tactics.map(id => id === 'voodoo_doll' ? 'transcendent_awakening' : id);
+        assert(DL.getLoadoutWarnings(orphanWithAwake).length === 0, '选了超凡觉醒不应警告');
+        const publicOnly = clone(orphan); publicOnly.tactics = publicOnly.tactics.map(id => id === 'voodoo_doll' ? 'light_possession' : id);
+        assert(!DL.validateLoadout(publicOnly).valid, '公共光武附体不能占锦囊');
+        return '仅无骑士且无超凡觉醒的学徒触发，精确文案/confirm:true；公开光武附体不算';
+    });
 }
 
 /* ───────────────────────── 3. 随机 / AI ───────────────────────── */

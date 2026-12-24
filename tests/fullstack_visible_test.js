@@ -300,7 +300,7 @@ function q(v) { return JSON.stringify(v); }
             })()`);
             assert(modeSelectStyle && modeSelectStyle.radius, '模式选择页按钮样式未生效：' + q(modeSelectStyle));
             await shot('02-mode-selection.png');
-            await clickText('排兵布阵');
+            await clickText('进入选卡');
             await passLoadoutHotseat(true);
             try {
                 await waitGame('game.gameMode === "deployment" && game.isPreparationPhase', '布阵局');
@@ -1039,7 +1039,7 @@ function q(v) { return JSON.stringify(v); }
             const aiRandom = await evalJS(`({ panel: !!document.getElementById('random-map-panel'), width: (document.getElementById('random-map-width') || {}).value, height: (document.getElementById('random-map-height') || {}).value })`);
             assert(aiRandom.panel && aiRandom.width === '50' && aiRandom.height === '30', 'AI 新局未显示随机地图设置/默认尺寸不对：' + q(aiRandom));
             // 沿用原有 AI 布阵流程（随机地图设置已在上面验证；AI 布阵分支随后会验证 AI 自动布阵/攻击）
-            await clickText('排兵布阵');
+            await clickText('进入选卡');
             await passLoadoutHotseat(false);
             await waitGame('typeof game !== "undefined" && !!game.aiPlayerId && game._gameInitialized && game.gameMode === "deployment" && !!game.buildingManager', 'AI 对局初始化');
             const aiMode = await evalJS('game.gameMode');
@@ -1136,6 +1136,43 @@ function q(v) { return JSON.stringify(v); }
             return 'AI 玩家 ' + data.aiPlayerId + ' / 攻击动作 ' + data.attacks.length + ' / 象兵践踏 / 无重复 / bait=' + q(bait);
         });
 
+        await check('A8 孤立骑士学徒选卡确认：协同推荐不弹；孤立时先取消留在界面、确认才交接（真实 Edge）', async () => {
+            await goto(base + '/start.html');
+            await clickText('热座对战');
+            await clickText('开始新游戏');
+            await waitFor(async () => (await evalJS('location.pathname')) === '/index.html', 25000, 'A8 index');
+            await waitFor(async () => await evalJS(`typeof game !== 'undefined' && !!document.getElementById('mode-selection-screen') && getComputedStyle(document.getElementById('mode-selection-screen')).display !== 'none'`), 25000, 'A8 mode');
+            await sleep(300);
+            await evalJS(`document.getElementById('deployment-mode-btn').click(); true`);
+            await waitFor(async () => await evalJS(`!!(window.LoadoutSelection && LoadoutSelection.isOpen())`), 15000, 'A8 loadout open');
+            await sleep(250);
+            const copy = await evalJS(`(() => ({ title: (document.querySelector('#mode-selection-screen .mode-title') || {}).textContent || '', entry: (document.querySelector('#deployment-mode-btn .mode-name') || {}).textContent || '', modeChoice: !!document.querySelector('.mode-choice-title, .mode-subtitle, .mode-desc, .mode-badge'), h1: (document.getElementById('loadout-title') || {}).textContent || '', subtitle: !!document.querySelector('.loadout-subtitle'), secret: !!document.querySelector('.loadout-secret'), note: !!document.querySelector('.loadout-note'), libSub: !!document.querySelector('#loadout-library-sub'), trayFoot: !!document.querySelector('.loadout-tray-foot'), footerText: !!document.getElementById('loadout-footer-text'), remain: !!document.getElementById('loadout-remain') }))()`);
+            assert(copy.title === '战前选卡' && copy.entry === '进入选卡' && !copy.modeChoice, '模式页应只保留战前选卡+进入选卡且无模式选择文案: ' + q(copy));
+            assert(copy.h1 === '战前选卡' && !copy.subtitle && !copy.secret && !copy.note && !copy.libSub && !copy.trayFoot && !copy.footerText && !copy.remain, '选卡页标题/冗余描述清理不完整: ' + q(copy));
+            await evalJS(`(() => { window.__origConfirm = window.confirm; window.__confirmMsgs = []; window.confirm = m => { window.__confirmMsgs.push(String(m)); return false; }; LoadoutSelection.applyRecommend(); return true; })()`);
+            const good = await evalJS(`(() => { const ok = LoadoutSelection.confirmCurrent(); return { ok, calls: window.__confirmMsgs.slice(), handoff: !document.getElementById('loadout-handoff').hidden, open: LoadoutSelection.isOpen() }; })()`);
+            assert(good.ok === true && good.calls.length === 0 && good.handoff === true && good.open === true, '含骑士+超凡觉醒的推荐不应弹确认: ' + q(good));
+            await evalJS(`document.getElementById('loadout-handoff-back').click(); true`);
+            await sleep(250);
+            const setup = await evalJS(`(() => {
+                LoadoutSelection.removeItem('unit', 'knight');
+                LoadoutSelection.toggle('unit', 'crossbowman');
+                LoadoutSelection.removeItem('card', 'transcendent_awakening');
+                LoadoutSelection.toggle('card', 'voodoo_doll');
+                const sel = LoadoutSelection.getLoadout ? LoadoutSelection.getLoadout() : null;
+                return { sel, counter: document.getElementById('loadout-counter').textContent, btn: document.getElementById('loadout-confirm').disabled };
+            })()`);
+            assert(setup.btn === false, '孤立学徒配置应已合法可点确认（警告不是阻断）: ' + q(setup));
+            const denied = await evalJS(`(() => { window.__confirmMsgs = []; window.confirm = m => { window.__confirmMsgs.push(String(m)); return false; }; const ok = LoadoutSelection.confirmCurrent(); return { ok, calls: window.__confirmMsgs.slice(), handoff: !document.getElementById('loadout-handoff').hidden, open: LoadoutSelection.isOpen() }; })()`);
+            assert(denied.ok === false && denied.open === true && denied.handoff === false, '取消确认应留在选卡界面: ' + q(denied));
+            assert(denied.calls.length === 1 && denied.calls[0] === '骑士学徒搭配骑士/超凡觉醒才有用，你确定要这样选卡吗？', '确认文案不对: ' + q(denied.calls));
+            const accepted = await evalJS(`(() => { window.__confirmMsgs = []; window.confirm = m => { window.__confirmMsgs.push(String(m)); return true; }; const ok = LoadoutSelection.confirmCurrent(); return { ok, calls: window.__confirmMsgs.slice(), handoff: !document.getElementById('loadout-handoff').hidden, open: LoadoutSelection.isOpen() }; })()`);
+            assert(accepted.ok === true && accepted.calls.length === 1 && accepted.handoff === true, '确认后应进入交接: ' + q(accepted));
+            await evalJS(`(() => { window.confirm = window.__origConfirm; LoadoutSelection.close(); return true; })()`);
+            await sleep(300);
+            return '推荐无弹窗；孤立学徒取消留在界面且文案精确；确认后交接；按钮可用非阻断';
+        });
+
         await check('E1 公共 BUG 板：卡片展开 + 「该 BUG 未修复」按钮', async () => {            const created = await fetch(base + '/api/bugs', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ text: '可见浏览器 QA 临时 BUG', page: '/index.html' })
@@ -1162,7 +1199,7 @@ function q(v) { return JSON.stringify(v); }
             await clickText('开始新游戏');
             await waitFor(async () => (await evalJS('location.pathname')) === '/index.html', 25000, 'index.html');
             await waitGame('typeof game !== "undefined"', 'game 初始化');
-            await clickText('排兵布阵');
+            await clickText('进入选卡');
             await passLoadoutHotseat();
             try {
                 await waitFor(async () => await evalJS(`typeof game !== 'undefined' && game.gameMode === 'deployment' && game.isPreparationPhase`), 10000, '布阵局');
@@ -1284,7 +1321,7 @@ function q(v) { return JSON.stringify(v); }
             await clickText('开始新游戏');
             await waitFor(async () => (await evalJS('location.pathname')) === '/index.html', 25000, 'index.html');
             await waitGame('typeof game !== "undefined"', 'game 初始化');
-            await clickText('排兵布阵');
+            await clickText('进入选卡');
             await passLoadoutHotseat();
             try {
                 await waitFor(async () => await evalJS(`typeof game !== 'undefined' && game.gameMode === 'deployment' && game.isPreparationPhase`), 10000, '布阵局');
@@ -1560,7 +1597,7 @@ function q(v) { return JSON.stringify(v); }
             await clickText('开始新游戏');
             await waitFor(async () => (await evalJS('location.pathname')) === '/index.html', 25000, 'index.html');
             await waitGame('typeof game !== "undefined"', 'game 初始化');
-            await clickText('排兵布阵');
+            await clickText('进入选卡');
             await passLoadoutHotseat();
             try {
                 await waitFor(async () => await evalJS(`typeof game !== 'undefined' && game.gameMode === 'deployment' && game.isPreparationPhase`), 10000, '布阵局');
