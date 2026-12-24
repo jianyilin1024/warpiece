@@ -167,7 +167,13 @@ class UnitRenderer {
         el.style.backgroundPosition = 'center';
         const flash = document.createElement('img');
         flash.className = 'crossbow-flash';
-        flash.src = `${pref}images/armor and weapon/crossbow_flash/crossbow_1.png`;
+        // 动画帧 1=松弦、6=拉满上弦（startReload 1→6，ATTACK_FRAMES 6→1）。
+        // 4xvi：权威快照重绘（下一回合/读档/断线重连）曾无条件画回帧 1，
+        // 即使持久化的 crossbowmanState=1 仍在，玩家也会看到弩手“被重置为未上弦”。
+        // 与床弩 OverlayManager 按 ballistaState 选持久化帧同理，静态重绘必须跟随装填状态。
+        const loaded = !!(unitData && Number(unitData.crossbowmanState) === 1);
+        const frame = loaded ? 'crossbow_6.png' : 'crossbow_1.png';
+        flash.src = `${pref}images/armor and weapon/crossbow_flash/${frame}`;
         flash.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:2;';
         flash.style.transform = `rotate(${this._dirRotation(unitData.direction || 'right')}deg)`;
         flash.style.transformOrigin = 'center center';

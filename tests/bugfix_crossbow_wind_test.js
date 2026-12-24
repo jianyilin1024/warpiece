@@ -4,9 +4,14 @@
  * 「弩手上弦后，下一回合会自动重置为未上弦状态。」
  * 根因：上弦只在客户端本地 setCrossbowmanState(1)，没有给权威端发意图；下一回合权威快照 state=0 把本地状态冲掉。
  * 修复：客户端上弦发送 crossbowWind 意图；服务端 _doCrossbowWind 持久化 state=1 + 本回合已上弦锁；跨回合保留 state。
+ * 残余（2026-12-24 玩家确认仍存在）：逻辑 state 已保留，但权威快照触发 reloadAllPieces 重绘时，
+ * UnitRenderer._renderCrossbowman 无条件把动画帧重设为 crossbow_1（松弦），玩家仍看到「回到未上弦」。
+ * 补齐：静态重绘必须按 crossbowmanState 选帧——1 画 crossbow_6（满弦），0/缺省画 crossbow_1。
  * 用法：node tests/bugfix_crossbow_wind_test.js
  */
 'use strict';
+const fs = require('fs');
+const path = require('path');
 const H = require('./headless_smoke');
 const { AuthoritativeMatch } = require('../server/engine/match');
 
@@ -112,6 +117,62 @@ async function startBattle(m, p2Row = 14, p2Col = 40, includeKnight = false) {
         assert(xbow.crossbowmanState === 0, '发射后 state 回0');
         assert(target.health < 8, '目标应受伤（发射生效）：hp=' + target.health);
         return `P2上弦→P1回合快照 state=1→P2回合仍 state=1→发射 accepted, 目标 HP 8→${target.health}`;
+    });
+
+    const makeFlashReader = () => {
+        const { sandbox } = H.boot();
+        const UR = H.globalValue(sandbox, 'UnitRenderer');
+        const doc = H.globalValue(sandbox, 'document');
+        return (unitData, player = 2) => {
+            const el = doc.createElement('div');
+            UR.render(el, unitData, player);
+            return (el.children || []).find(c => c && c.className === 'crossbow-flash') || null;
+        };
+    };
+    const isFrame = (flash, n) => {
+        const src = flash && (flash.src || (flash.getAttribute && flash.getAttribute('src')) || '');
+        return new RegExp(`crossbow_${n}\\.png$`).test(String(src));
+    };
+
+    await check('C4 跨回合快照反序列化后重绘：state=1 画满弦帧 crossbow_6，0/缺省画松弦帧 crossbow_1，朝向保持', async () => {
+        const m = makeWorkingCrossbowMatch();
+        try {
+            const { g, xbow } = await startBattle(m);
+            const w = await m.applyIntent(2, { type: 'crossbowWind', from: { row: 14, col: 40 } });
+            assert(w.ok === true, '上弦失败：' + q(w));
+            assert((await m.applyIntent(2, { type: 'endTurn' })).ok, 'P2 结束回合失败');
+            assert((await m.applyIntent(1, { type: 'endTurn' })).ok, 'P1 结束回合失败');
+            const save = m.snapshotFor(2).save;
+            const pd = (save.pieces || []).find(p => p.id === xbow.id);
+            assert(pd && pd.crossbowmanState === 1, '权威快照 state 应为 1：' + q(pd && { s: pd.crossbowmanState, p: pd.crossbowmanSpacePressedThisTurn }));
+            const restored = g.saveManager.deserializePiece(pd);
+            assert(restored.crossbowmanState === 1, '客户端反序列化后 state 应为 1：' + restored.crossbowmanState);
+            const readFlash = makeFlashReader();
+            const loaded = readFlash(restored, 2);
+            assert(isFrame(loaded, 6), '上弦快照重绘应显示满弦帧 crossbow_6，实际 ' + q(loaded && loaded.src));
+            const expectedRot = { right: 'rotate(0deg)', down: 'rotate(90deg)', left: 'rotate(180deg)', up: 'rotate(270deg)' }[restored.direction || 'right'];
+            assert(loaded.style.transform === expectedRot, '满弦重绘不应丢失朝向：期望 ' + expectedRot + '，实际 ' + loaded.style.transform);
+            const unloaded = readFlash(Object.assign({}, restored, { crossbowmanState: 0, direction: 'left' }), 2);
+            assert(isFrame(unloaded, 1), 'state=0 重绘应为松弦帧 crossbow_1，实际 ' + q(unloaded && unloaded.src));
+            const legacy = readFlash({ type: 'crossbowman', player: 2, direction: 'up' }, 2);
+            assert(isFrame(legacy, 1) && legacy.style.transform === 'rotate(270deg)', '缺省 state/up 方向重绘错误：' + q(legacy && { src: legacy.src, t: legacy.style.transform }));
+            return '权威快照 state=1 → 反序列化 state=1 → crossbow_6.png；state=0/旧档 → crossbow_1.png';
+        } finally { m.dispose(); }
+    });
+
+    await check('C5 实盘 4xvi 快照复核：上弦弩手（客户端 state=1）重绘为满弦，不再被画成松弦', async () => {
+        const snapFile = path.join(__dirname, '..', '.out', 'qa', 'bugs-turn107', 'bug-4xvi.json');
+        if (!fs.existsSync(snapFile)) return '（无本机实盘快照，跳过；核心断言见 C4）';
+        const j = JSON.parse(fs.readFileSync(snapFile, 'utf8'));
+        assert(j.bug && j.bug.id === 'bug-20261223-131120-4xvi', '快照不是 4xvi');
+        const pieces = (j.bug.snapshot.save && j.bug.snapshot.save.pieces) || [];
+        const loadedPd = pieces.find(p => p.type === 'crossbowman' && p.crossbowmanState === 1);
+        assert(loadedPd, '实盘快照缺少 state=1 的弩手');
+        const readFlash = makeFlashReader();
+        assert(isFrame(readFlash(loadedPd, loadedPd.player), 6), '实盘 state=1 弩手重绘仍显示松弦帧');
+        const unloadedPd = pieces.find(p => p.type === 'crossbowman' && p.crossbowmanState === 0);
+        if (unloadedPd) assert(isFrame(readFlash(unloadedPd, unloadedPd.player), 1), '实盘 state=0 弩手重绘应为松弦帧');
+        return `实盘 ${loadedPd.id} state=1 → crossbow_6.png；同局另一弩手 state=0 → crossbow_1.png`;
     });
 
     console.log('\n' + '-'.repeat(60));

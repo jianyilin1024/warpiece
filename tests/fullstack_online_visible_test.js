@@ -6,6 +6,7 @@
  *  - 两个独立账号（loopback 注册，不占真实公网 IP 配额）
  *  - 在线大厅：建房 / 列表 / 加入房间
  *  - 双方同时布阵 + 双方准备 → P1 先手
+ *  - P1 弩手真实空格上弦（crossbowWind 权威持久化），跨回合快照重绘仍为满弦 crossbow_6.png（4xvi 视觉补修）
  *  - 双方各自结束回合 → 当前玩家同步
  *  - 全程无未捕获异常 / console.error
  *
@@ -240,7 +241,7 @@ class Client {
             const hostId = await host.eval('game.onlinePlayerId');
             const guestId = await guest.eval('game.onlinePlayerId');
             assert(hostId === 1 && guestId === 2, '玩家号不对：' + hostId + '/' + guestId);
-            const hp = await host.eval(`(() => { const p = game.buildingManager.placeDeploymentUnit(14, 6, 'sword_warrior', 1); return p && p.id; })()`);
+            const hp = await host.eval(`(() => { const p = game.buildingManager.placeDeploymentUnit(14, 6, 'crossbowman', 1); return p && p.id; })()`);
             const gp = await guest.eval(`(() => {
                 const g = game;
                 // 不写死格子：找右侧半场一个可放、空格的位置
@@ -248,7 +249,7 @@ class Client {
                     for (let c = Math.floor(g.gridSizeX / 2); c < g.gridSizeX - 2; c++) {
                         if (g.grid[r][c]) continue;
                         if (g.isValidPosition && !g.isValidPosition(r, c)) continue;
-                        const p = g.buildingManager.placeDeploymentUnit(r, c, 'sword_warrior', 2);
+                        const p = g.buildingManager.placeDeploymentUnit(r, c, 'crossbowman', 2);
                         if (p) return { id: p.id, row: r, col: c };
                     }
                 }
@@ -296,7 +297,45 @@ class Client {
             return 'P1 先手 / host单位 ' + q(hostState) + ' / guest单位 ' + q(guestState);
         });
 
-        await check('O4 双方结束回合，当前玩家同步', async () => {
+        const readHostCrossbow = async (id) => host.eval(`(() => {
+            const p = game.grid.flat().find(u => u && u.id === ${q(id)});
+            if (!p) return { missing: true };
+            const el = document.querySelector('.piece[data-piece-id="' + p.id + '"]');
+            const flash = el && el.querySelector('.crossbow-flash');
+            const auth = game.lastAuthoritySnapshot && game.lastAuthoritySnapshot.save && (game.lastAuthoritySnapshot.save.pieces || []).find(u => u.id === p.id);
+            return {
+                id: p.id, state: game.crossbowmanManager.getCrossbowmanState(p), pressed: !!p.crossbowmanSpacePressedThisTurn,
+                src: flash && flash.getAttribute('src'), current: game.playerManager.currentPlayerId,
+                pending: (game.onlineBattle._pendingIntents || []).map(x => x.type),
+                recent: (game.onlineBattle.recentIntents || []).map(x => x.type),
+                failures: (game.onlineBattle.recentFailures || []).map(x => ({ code: x.code, intent: x.intent && x.intent.type })),
+                authState: auth ? auth.crossbowmanState : null, authPressed: auth ? !!auth.crossbowmanSpacePressedThisTurn : null
+            };
+        })()`);
+
+        await check('O4a P1 弩手真实空格上弦：crossbowWind 被接收，本回合动画到满弦 crossbow_6.png', async () => {
+            const aimed = await host.eval(`(() => {
+                const p = game.playerManager.players[1].units.find(u => u && u.type === 'crossbowman' && !u.isDead);
+                if (!p) return { error: 'P1 没有弩手' };
+                game.selectionManager.selectPiece(p.row, p.col, p.id);
+                const sel = game.selectionManager.getSelectedUnits().map(u => u.id);
+                const beforeState = game.crossbowmanManager.getCrossbowmanState(p);
+                document.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }));
+                return { id: p.id, selected: sel, beforeState };
+            })()`);
+            assert(aimed && aimed.id && aimed.beforeState === 0, '上弦前状态不对：' + q(aimed));
+            assert(aimed.selected.includes(aimed.id), '弩手未被选中：' + q(aimed));
+            await waitFor(async () => {
+                const st = await readHostCrossbow(aimed.id);
+                return st && st.state === 1 && st.pressed === true && /crossbow_6\.png$/.test(String(st.src || '')) && st.pending.length === 0;
+            }, 8000, 'P1 上弦动画结束且权威 ack 清空在途');
+            const st = await readHostCrossbow(aimed.id);
+            assert(st.recent.includes('crossbowWind'), '没有发出 crossbowWind：' + q(st.recent));
+            assert(!st.failures.some(f => f.intent === 'crossbowWind'), 'crossbowWind 被拒：' + q(st.failures));
+            return 'state=' + st.state + ' pressed=' + st.pressed + ' src=' + st.src + ' recent=' + q(st.recent);
+        });
+
+        await check('O4b 双方结束回合，当前玩家同步', async () => {
             const pageInfo = async (c) => {
                 try { return await c.eval(`(() => ({
                     path: location.pathname, hasGame: typeof game !== 'undefined',
@@ -314,7 +353,18 @@ class Client {
             return 'P1→P2→P1';
         });
 
-        await check('O5 两个独立窗口全程 console 无异常', async () => {
+        await check('O5 下一回合权威快照重绘：P1 弩手逻辑 state=1 且画面仍是满弦 crossbow_6.png（4xvi）', async () => {
+            const id = await host.eval(`(() => { const p = game.playerManager.players[1].units.find(u => u && u.type === 'crossbowman' && !u.isDead); return p && p.id; })()`);
+            assert(id, '找不到 P1 弩手');
+            const st = await readHostCrossbow(id);
+            assert(st.current === 1, '当前不是 P1：' + q(st));
+            assert(st.state === 1 && st.pressed === false, '跨回合后逻辑应为已上弦且本回合锁已清：' + q(st));
+            assert(st.authState === 1 && st.authPressed === false, '权威快照未保留满弦状态：' + q(st));
+            assert(/crossbow_6\.png$/.test(String(st.src || '')), '下一回合重绘把上弦弩手画回了松弦帧：' + q(st.src));
+            return 'P1 回合 state=1 / pressed=false / 权威快照 state=1 / src=' + st.src;
+        });
+
+        await check('O6 两个独立窗口全程 console 无异常', async () => {
             const all = host.errors.concat(guest.errors);
             assert(all.length === 0, '发现 ' + all.length + ' 条：' + all.slice(0, 3).join(' | '));
             return '0 条';
