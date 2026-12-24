@@ -1046,11 +1046,13 @@ function q(v) { return JSON.stringify(v); }
             if (aiMode === 'deployment') {
                 // AI 排兵布阵：P1 先放一个单位，再跳过准备；P2 由 AI 自动布阵
                 await evalJS(`(() => {
-                    // 3.0 选卡：本夹具要验证 AI 象兵近战，给 AI 固定一个含象兵的 12 单位选卡（仍只从已选单位布阵）
+                    // v3.1：本夹具验证 AI 象兵近战，给 AI 固定合法 v2 6+4（仍只从已选单位布阵）
                     if (window.DeploymentLoadout && game.deploymentConfig) {
                         game.deploymentConfig.loadouts[2] = {
-                            units: ['elephant_warrior', 'sword_warrior', 'spearman', 'shield_bearer', 'archer', 'crossbowman', 'axe_warrior', 'armor_destroyer', 'cavalry', 'knight', 'knight_apprentice', 'strongman'],
-                            cards: [], buildings: []
+                            version: 2,
+                            units: ['elephant_warrior', 'sword_warrior', 'spearman', 'shield_bearer'],
+                            buildings: ['campfire', 'wall'],
+                            tactics: ['battle_medic', 'quick_action', 'battle_armor', 'fire_attack']
                         };
                     }
                     const p = game.buildingManager.placeDeploymentUnit(14, 6, 'sword_warrior', 1);

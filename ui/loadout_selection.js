@@ -1,12 +1,12 @@
 /**
- * ui/loadout_selection.js — PvZ 风格「12 卡槽选卡」全屏界面（2026-12-22 大更新）
+ * ui/loadout_selection.js — PvZ 风格「6+4 选卡」全屏界面（v3.1 v2 数据层；完整UI改版在M2）
  *
  * 入口：window.LoadoutSelection.open({ game, mode, playerId? })
  *   mode = 'hotseat' | 'ai' | 'ai_vs_ai' | 'online'
- *   - hotseat：玩家 1 选满 12 → 隐私交接遮罩（不显示 P1 选择）→ 玩家 2 选满 12 → 返回双方 loadouts；
- *   - ai：人类选满 12 → AI 用 DeploymentLoadout.chooseAILoadout 秘密选卡（不展示）→ 返回双方 loadouts；
+ *   - hotseat：玩家 1 选满 6单位/建筑+4锦囊 → 隐私交接遮罩 → 玩家 2 选满 → 返回双方 loadouts；
+ *   - ai：人类选满 → AI 用 DeploymentLoadout.chooseAILoadout 秘密选卡（不展示）→ 返回双方 loadouts；
  *   - ai_vs_ai：双方自动秘密选卡（不打开界面，直接返回）；
- *   - online：本地玩家选满 12 → game.submitOnlineLoadout(loadout, myId)（写 deploymentConfig + 发 setLoadout intent）→ 返回。
+ *   - online：本地玩家选满6+4 → game.submitOnlineLoadout(loadout, myId)（写 deploymentConfig + 发 setLoadout intent）→ 返回。
  *
  * 本地模式确认后写入 sessionStorage（wp_deployment_loadouts，键 1/2），
  * game.startGame → initializeGame 时由 DeploymentLoadout 读取并写入 game.deploymentConfig.loadouts。
@@ -18,7 +18,9 @@
 (function () {
     'use strict';
 
-    var SLOT_COUNT = 12;
+    var UB_SLOT_COUNT = 6;
+    var TACTIC_SLOT_COUNT = 4;
+    var SLOT_COUNT = UB_SLOT_COUNT + TACTIC_SLOT_COUNT;
     var TAB_ORDER = ['unit', 'card', 'building'];
     var KIND_META = {
         unit: {
@@ -27,9 +29,9 @@
             empty: '没有选中任何单位'
         },
         card: {
-            label: '卡牌', icon: '✨', title: '卡牌卡库',
-            hint: '抽卡时只会抽到你选中的卡牌 —— 每张按原卡池数量配置，抽完不补',
-            empty: '没有选中任何卡牌'
+            label: '锦囊', icon: '✨', title: '锦囊卡库',
+            hint: '选择4张锦囊：只有你能抽到；公共牌无需选择、双方都可抽到',
+            empty: '没有选中任何锦囊'
         },
         building: {
             label: '建筑', icon: '🏰', title: '建筑卡库',
@@ -85,7 +87,7 @@
         var D = dl();
         if (!D) return [];
         if (kind === 'unit') return D.units || [];
-        if (kind === 'card') return D.cards || [];
+        if (kind === 'card') return (D.cards || []).filter(function (c) { return c && c.pool === 'tactic' && c.implemented !== false; });
         return D.buildings || [];
     }
 
@@ -102,12 +104,12 @@
         return state.order.filter(function (it) { return it.kind === kind; }).length;
     }
 
-    /** 当前卡槽 → {units, cards, buildings}（严格 12 项校验交给 DeploymentLoadout） */
+    /** 当前卡槽 → v2 {version:2, units, buildings, tactics}（6+4严格校验交给 DeploymentLoadout） */
     function buildLoadout() {
-        var out = { units: [], cards: [], buildings: [] };
+        var out = { version: 2, units: [], buildings: [], tactics: [] };
         state.order.forEach(function (it) {
             if (it.kind === 'unit') out.units.push(it.id);
-            else if (it.kind === 'card') out.cards.push(it.id);
+            else if (it.kind === 'card') out.tactics.push(it.id);
             else if (it.kind === 'building') out.buildings.push(it.id);
         });
         return out;
@@ -126,7 +128,7 @@
             });
         };
         push('unit', n.units);
-        push('card', n.cards);
+        push('card', Array.isArray(n.tactics) ? n.tactics : n.cards);
         push('building', n.buildings);
         // 若不足 12（外部传入不完整 loadout），保持原样，不自动补齐
         state.order = order;
@@ -171,12 +173,12 @@
                 '      <div class="loadout-tray-heading">',
                 '        <span class="loadout-tray-icon" aria-hidden="true">🎴</span>',
                 '        <h2 class="loadout-tray-title">出征卡槽</h2>',
-                '        <span class="loadout-counter" id="loadout-counter">已选 <b>0</b> / 12</span>',
-                '        <span class="loadout-remain" id="loadout-remain">还差 12 项</span>',
+                '        <span class="loadout-counter" id="loadout-counter">已选 <b>0</b> / 6 单位·建筑 + <b>0</b> / 4 锦囊</span>',
+                '        <span class="loadout-remain" id="loadout-remain">单位/建筑 0/6 · 锦囊 0/4</span>',
                 '      </div>',
                 '      <div class="loadout-tray-actions">',
                 '        <button type="button" class="loadout-mini loadout-mini--gold" id="loadout-recommend" title="填入一套攻守均衡的推荐配置">✨ 推荐配置</button>',
-                '        <button type="button" class="loadout-mini" id="loadout-random" title="随机搭配 12 项">🎲 随机搭配</button>',
+                '        <button type="button" class="loadout-mini" id="loadout-random" title="随机搭配 6+4 项">🎲 随机搭配</button>',
                 '        <button type="button" class="loadout-mini" id="loadout-clear" title="清空卡槽">🧹 清空</button>',
                 '      </div>',
                 '    </div>',
@@ -192,8 +194,8 @@
                 '      <div class="loadout-note">',
                 '        <div class="loadout-note-title"><span aria-hidden="true">🧭</span> 出征须知</div>',
                 '        <ul class="loadout-note-list">',
-                '          <li><b>12</b> 个卡槽自由混搭：全带兵、全带卡，或兵 / 卡 / 建筑混编。</li>',
-                '          <li>布阵只可放置选中的 <b>单位</b> 与 <b>建筑</b>；抽卡只会抽到选中的 <b>卡牌</b>。</li>',
+                '          <li><b>6</b> 个单位/建筑槽 + <b>4</b> 个锦囊槽，两类都要选满。</li>',
+                '          <li>布阵只放选中的单位/建筑；锦囊只抽自己选的4张，公共牌双方都可抽到。</li>',
                 '          <li>🚩 军旗每方免费固定 1 面，不占卡槽。</li>',
                 '          <li>选卡是秘密的：对手只能从你实际使用的兵种与卡牌来推算。</li>',
                 '        </ul>',
@@ -213,7 +215,7 @@
                 '  <footer class="loadout-footer">',
                 '    <div class="loadout-footer-info">',
                 '      <span class="loadout-footer-flag" aria-hidden="true">⚑</span>',
-                '      <span id="loadout-footer-text">选满 12 项即可确认出征</span>',
+                '      <span id="loadout-footer-text">单位/建筑 0/6 · 锦囊 0/4 —— 两类都选满才能出征</span>',
                 '    </div>',
                 '    <div class="loadout-footer-actions">',
                 '      <button type="button" class="loadout-btn-ghost" id="loadout-cancel">返回</button>',
@@ -429,25 +431,25 @@
 
     function renderStatus() {
         var n = total();
-        var remain = Math.max(0, SLOT_COUNT - n);
-        if (els.counter) els.counter.innerHTML = '已选 <b>' + n + '</b> / ' + SLOT_COUNT;
+        var ub = countOf('unit') + countOf('building');
+        var tac = countOf('card');
+        var complete = n === SLOT_COUNT && ub === UB_SLOT_COUNT && tac === TACTIC_SLOT_COUNT;
+        if (els.counter) els.counter.innerHTML = '已选 <b>' + ub + '</b> / ' + UB_SLOT_COUNT + ' 单位·建筑 + <b>' + tac + '</b> / ' + TACTIC_SLOT_COUNT + ' 锦囊';
         if (els.remain) {
-            els.remain.textContent = remain > 0 ? ('还差 ' + remain + ' 项') : '卡槽已满 · 可以出征';
-            els.remain.classList.toggle('is-full', remain === 0);
+            els.remain.textContent = complete ? '6+4 已满 · 可以出征' : ('单位/建筑 ' + ub + '/' + UB_SLOT_COUNT + ' · 锦囊 ' + tac + '/' + TACTIC_SLOT_COUNT);
+            els.remain.classList.toggle('is-full', complete);
         }
-        if (els.confirm) els.confirm.disabled = n !== SLOT_COUNT;
-        if (els.root) els.root.classList.toggle('loadout-is-full', n === SLOT_COUNT);
+        if (els.confirm) els.confirm.disabled = !complete;
+        if (els.root) els.root.classList.toggle('loadout-is-full', complete);
         if (els.footerText) {
-            if (n === SLOT_COUNT) {
+            if (complete) {
                 els.footerText.textContent = state.mode === 'online'
-                    ? '已选满 12 项 —— 确认后即可开始布阵（对手看不到你的搭配）'
+                    ? '已选满6+4 —— 确认后即可开始布阵'
                     : (state.mode === 'hotseat' && state.playerId === 1
-                        ? '已选满 12 项 —— 确认后请把设备交给玩家 2 秘密选卡'
-                        : '已选满 12 项 —— 确认出征，进入布阵阶段');
+                        ? '已选满6+4 —— 确认后请把设备交给玩家 2 秘密选卡'
+                        : '已选满6+4 —— 确认出征，进入布阵阶段');
             } else {
-                els.footerText.textContent = n === 0
-                    ? '从下方卡库自由挑选 12 项（单位 / 卡牌 / 建筑任意混搭）'
-                    : '还差 ' + remain + ' 项 —— 选满 12 项即可确认出征';
+                els.footerText.textContent = '单位/建筑 ' + ub + '/' + UB_SLOT_COUNT + ' · 锦囊 ' + tac + '/' + TACTIC_SLOT_COUNT + ' —— 两类都选满才能出征';
             }
         }
         if (els.ctaText) {
@@ -484,11 +486,16 @@
 
     function toggle(kind, id) {
         if (!state.open || state.handoff) return false;
-        if (!entryFor(kind, id)) return false;
+        var entry = entryFor(kind, id);
+        if (!entry) return false;
+        if (kind === 'card' && (entry.pool !== 'tactic' || entry.implemented === false)) return false;
         state.focusKey = { kind: kind, id: id };
         if (isSelected(kind, id)) { removeItem(kind, id); return true; }
-        if (total() >= SLOT_COUNT) {
-            toast('卡槽已满（12 / 12）—— 先点卡槽或已选卡牌移出一项');
+        var isTactic = kind === 'card';
+        var cap = isTactic ? TACTIC_SLOT_COUNT : UB_SLOT_COUNT;
+        var used = isTactic ? countOf('card') : (countOf('unit') + countOf('building'));
+        if (used >= cap) {
+            toast(isTactic ? '锦囊槽已满（4 / 4）—— 先移出一张锦囊' : '单位/建筑槽已满（6 / 6）—— 先移出一个单位或建筑');
             shakeTray();
             return false;
         }
@@ -520,7 +527,7 @@
         setOrderFromLoadout(D.generateDefaultLoadout());
         state.focusKey = null;
         renderAll();
-        toast('已填入推荐配置：8 单位 · 2 建筑 · 2 卡牌');
+        toast('已填入推荐配置：5 单位 · 1 建筑 · 4 锦囊（骑士+学徒协同）');
     }
 
     function applyRandom() {
@@ -530,7 +537,7 @@
         setOrderFromLoadout(D.generateRandomLoadout());
         state.focusKey = null;
         renderAll();
-        toast('已随机搭配 12 项 —— 不喜欢可以再摇一次');
+        toast('已随机搭配 6+4 项 —— 不喜欢可以再摇一次');
     }
 
     function shakeTray() {
@@ -659,7 +666,7 @@
         var sel = buildLoadout();
         var v = D.validateLoadout(sel);
         if (!v.valid) {
-            toast(v.errors && v.errors[0] ? v.errors[0] : '请先选满 12 项');
+            toast(v.errors && v.errors[0] ? v.errors[0] : '请选满6个单位/建筑和4个锦囊');
             shakeTray();
             return false;
         }
@@ -742,7 +749,7 @@
     function cancelFlow() {
         if (!state.open) return;
         if (state.mode === 'online' && !state.forceClose) {
-            toast('在线对局需要先选好 12 项出征卡牌');
+            toast('在线对局需要先选好6个单位/建筑和4个锦囊');
             return;
         }
         var prev = state.prevModeDisplay;

@@ -5,23 +5,22 @@
  * （server/engine/sandbox.js 的 vm）与 node 测试中直接加载。
  *
  * 对外（window.DeploymentLoadout / module.exports）：
- *   SLOT_COUNT          必须带入选卡的总数（12）
- *   units/cards/buildings  三类可选目录（14 单位 / 15 卡牌 / 3 建筑）
+ *   SLOT_COUNT=10（UB_SLOT_COUNT=6 单位/建筑 + TACTIC_SLOT_COUNT=4 锦囊）
+ *   units/cards/buildings  可选目录（14 单位 / 14 牌 / 3 建筑；cards 带 pool:'public'|'tactic'）
  *   BANNER              军旗（免费、固定每方 1 面、不占卡槽；由 fortificationManager 放置）
- *   normalizeLoadout(raw, {fill})   去重 / 过滤未知 / 截断到 12；fill=true 时补足到 12
- *   validateLoadout(raw)            {valid, errors, total, counts, loadout}
- *   getLoadout(game, playerId)      {units, cards, buildings, legacy, valid, ...}
- *                                   game.deploymentConfig.loadouts 缺失 → legacy 全量
+ *   normalizeLoadout(raw, {fill})   v2 去重/过滤/上限 6+4；fill 补满；旧 v1 无 version 只读兼容
+ *   validateLoadout(raw)            v2 严格校验：6 UB +4 锦囊、至少1单位、无重复/未知/错池
+ *   getLoadout(game, playerId)      v2 {version:2,units,buildings,tactics,...}；旧 v1 readOnly；缺失 legacy
  *   getSelectedUnitIds / getSelectedCardIds / getSelectedBuildingIds
  *   isUnitAllowed / isCardAllowed / isBuildingAllowed
- *   generateDefaultLoadout()        推荐配置（恰好 12）
- *   generateRandomLoadout(rng)      随机 12 项（UI「随机搭配」）
- *   chooseAILoadout(playerId, rng)  AI 秘密选卡（恰好 12；6~10 单位 + 1~2 建筑 + 0~2 卡）
+ *   generateDefaultLoadout()        推荐 v2（含骑士+学徒协同，不孤立学徒）
+ *   generateRandomLoadout(rng)      随机合法 v2
+ *   chooseAILoadout(playerId, rng)  AI 秘密 v2 选卡（4~6单位+0~2建筑，恰4锦囊）
  *   readStoredLoadouts / writeStoredLoadouts / clearStoredLoadouts   sessionStorage 存根
- *   getEntry(kind, id)、getCatalogEntry(id)、STORAGE_KEY
+ *   getEntry(kind, id)、getCatalogEntry(id)、STORAGE_KEY、PUBLIC_CARD_IDS、TACTIC_CARD_IDS、PLANNED_V31_CARDS
  *
- * 选卡对象形状固定为 `{ units:[unitId], cards:[cardId], buildings:[buildingId] }`，
- * 三类合计恰好 12 个、互不重复、全部来自目录 —— 见 validateLoadout。
+ * v2 形状固定为 `{ version:2, units:[unitId], buildings:[buildingId], tactics:[tacticCardId] }`：
+ * units+buildings 合计6且至少1单位，tactics恰4且只能来自锦囊池（公共五张永远可抽，不占槽/不可选入）。
  */
 (function (root, factory) {
     'use strict';
@@ -32,8 +31,12 @@
 })(typeof globalThis !== 'undefined' ? globalThis : (typeof self !== 'undefined' ? self : this), function () {
     'use strict';
 
-    /** 必须带入选卡的总数（单位 + 卡牌 + 建筑三类合计） */
-    var SLOT_COUNT = 12;
+    /** v2 选卡：6 个单位/建筑槽 + 4 个锦囊槽 = 10 项；旧 v1 的 12 混合槽仅只读兼容。 */
+    var LOADOUT_VERSION = 2;
+    var UB_SLOT_COUNT = 6;
+    var TACTIC_SLOT_COUNT = 4;
+    var SLOT_COUNT = UB_SLOT_COUNT + TACTIC_SLOT_COUNT;
+    var LEGACY_SLOT_COUNT = 12;
     var STORAGE_KEY = 'wp_deployment_loadouts';
 
     /* ───────────────────────── 单位目录（14，与 data/buildings.json / BuildingManager 对齐） ───────────────────────── */
@@ -72,6 +75,17 @@
         { id: 'transcendent_awakening', name: '超凡觉醒', icon: '✨', cost: 0, cardType: 'unit', desc: '消耗 42 金币，将骑士学徒变为魔法师' }
     ];
 
+    /* v3.1.0 新卡规划元数据（implemented:false = 效果尚未实装，不进入可选目录/卡池；M4–M6 逐张启用）。 */
+    var PLANNED_V31_CARDS = [
+        { id: 'day_night_reversal', name: '日月倒悬', icon: '🌗', cost: 4, stock: 2, pool: 'public', cardType: 'instant', implemented: false, desc: '将今天剩下的日间回合与夜间回合对调' },
+        { id: 'reinforcements', name: '整军待援', icon: '🚩', cost: 8, stock: 3, pool: 'public', cardType: 'instant', implemented: false, desc: '双方+150金币；双方3大轮内可在己方军旗3格内买兵' },
+        { id: 'pray_for_rain', name: '求雨', icon: '🌧️', cost: 4, stock: 3, pool: 'public', cardType: 'instant', implemented: false, desc: '雨天3大轮：全单位视野-1、移动速度-1' },
+        { id: 'strong_wind', name: '烈风', icon: '🌬️', cost: 4, stock: 3, pool: 'public', cardType: 'map', implemented: false, desc: '指定8向风3大轮：移动过的可吹单位回合末逆风移1格，箭矢落点随风偏移' },
+        { id: 'scorching_sun', name: '烈日高悬', icon: '🌞', cost: 3, stock: 3, pool: 'public', cardType: 'instant', implemented: false, desc: '3大轮全单位视野+1，重甲（甲>3）护甲值降至3，轻甲不受影响' },
+        { id: 'duel_of_generals', name: '斗将', icon: '⚔️', cost: 4, stock: 4, pool: 'public', cardType: 'map', implemented: false, desc: '双方价值最高的非床弩单位绑定决斗；5大轮未决胜则传至红线两侧' },
+        { id: 'war_spoils', name: '以战养战', icon: '💰', cost: 8, stock: 2, pool: 'tactic', cardType: 'instant', implemented: false, desc: '3大轮内任何单位死亡且其3格内有己方单位，己方获得其基础价一半金币（向下取整）' }
+    ];
+
     /* ───────────────────────── 建筑目录（3，军旗不占卡槽） ───────────────────────── */
     var buildings = [
         { id: 'campfire', name: '篝火', icon: '🔥', price: 6, width: 1, height: 1, health: 12, desc: '开局布设，点亮周围 7 格视野' },
@@ -85,10 +99,15 @@
         desc: '1×3 军旗，免费且必定携带；被击倒或我方单位全灭即失败'
     });
 
-    // 给每条目录补上统一的 kind / cost 字段，UI 与校验共用（不改变原始字段）。
-    units.forEach(function (u) { u.kind = 'unit'; u.cost = u.basePrice; });
-    cards.forEach(function (c) { c.kind = 'card'; c.cost = c.cost; });
-    buildings.forEach(function (b) { b.kind = 'building'; b.cost = b.price; });
+    // 卡池分类：公共五张（人人可抽、不占锦囊槽）+ 旧有锦囊九张。
+    var PUBLIC_CARD_IDS = ['rolling_connection', 'global_view', 'eternal_night', 'sunshine', 'light_possession'];
+    var TACTIC_CARD_IDS = ['battle_armor', 'battle_medic', 'quick_action', 'charge_forward', 'japanese_apology', 'armor_piercing_edge', 'voodoo_doll', 'fire_attack', 'transcendent_awakening'];
+    var TACTIC_IDS = TACTIC_CARD_IDS.slice();
+
+    // 给每条目录补上统一的 kind / cost / pool / implemented 字段，UI 与校验共用。
+    units.forEach(function (u) { u.kind = 'unit'; u.cost = u.basePrice; u.implemented = true; });
+    cards.forEach(function (c) { c.kind = 'card'; c.cost = c.cost; c.implemented = true; c.pool = PUBLIC_CARD_IDS.indexOf(c.id) !== -1 ? 'public' : 'tactic'; });
+    buildings.forEach(function (b) { b.kind = 'building'; b.cost = b.price; b.implemented = true; });
 
     var KIND_KEYS = { unit: 'units', card: 'cards', building: 'buildings' };
     var KEY_KINDS = { units: 'unit', cards: 'card', buildings: 'building' };
@@ -134,16 +153,14 @@
         return null;
     }
 
-    function _emptyLoadout() { return { units: [], cards: [], buildings: [] }; }
+    function _emptyLoadout() { return { version: LOADOUT_VERSION, units: [], buildings: [], tactics: [] }; }
+    function _emptyV1Loadout() { return { units: [], cards: [], buildings: [] }; }
+    function isV2Loadout(raw) { return !!(raw && typeof raw === 'object' && !Array.isArray(raw) && (Number(raw.version) === LOADOUT_VERSION || Array.isArray(raw.tactics))); }
 
-    /**
-     * 规范化选卡：过滤未知 id、跨类别去重、限制总数不超过 12、保持原有顺序。
-     * 默认只清洗不补足（未满 12 时 validateLoadout 会报错）；
-     * 传 { fill: true } 时按默认推荐顺序把剩余槽补满到恰好 12 项。
-     */
-    function normalizeLoadout(raw, options) {
+    /** 旧 v1 十二槽选卡的只读归一化（仅旧存档/旧会话兼容，新局禁止提交）。 */
+    function normalizeV1Loadout(raw, options) {
         var src = (raw && typeof raw === 'object') ? raw : {};
-        var out = _emptyLoadout();
+        var out = _emptyV1Loadout();
         var seen = new Set();
         var total = 0;
         var keys = ['units', 'cards', 'buildings'];
@@ -152,25 +169,10 @@
             var list = _toArray(src[key]);
             for (var i = 0; i < list.length; i++) {
                 var id = _idOf(list[i]);
-                if (!id || seen.has(id) || total >= SLOT_COUNT) continue;
+                if (!id || seen.has(id) || total >= LEGACY_SLOT_COUNT) continue;
                 if (!getEntry(key, id)) continue;
                 seen.add(id);
                 out[key].push(id);
-                total++;
-            }
-        }
-        if (options && options.fill) {
-            var order = DEFAULT_FILL_ORDER.concat(UNIT_IDS, CARD_IDS, BUILDING_IDS);
-            for (var oi = 0; oi < order.length && total < SLOT_COUNT; oi++) {
-                var fid = order[oi];
-                if (seen.has(fid)) continue;
-                var entry = getCatalogEntry(fid);
-                if (!entry || fid === BANNER.id) continue;
-                var targetKey = KIND_KEYS[entry.kind];
-                if (!targetKey) continue;
-                // 已选满 12 时不再添加；按顺序补足剩余槽位
-                seen.add(fid);
-                out[targetKey].push(fid);
                 total++;
             }
         }
@@ -178,63 +180,107 @@
     }
 
     /**
-     * 严格校验选卡：三类合计必须恰好 12 个、互不重复、全部来自目录。
-     * @returns {{valid:boolean, errors:string[], total:number, counts:{units:number,cards:number,buildings:number}, loadout:object}}
+     * 规范化选卡（v2）：{ version:2, units, buildings, tactics }。
+     * 单位/建筑共享6槽；锦囊4槽且只能从锦囊池选。默认只清洗，fill:true 时补满。
+     * 旧 v1（无version且无tactics）仍按旧12混合槽只读清洗，供旧存档兼容。
      */
-    function validateLoadout(raw) {
-        var errors = [];
-        var counts = { units: 0, cards: 0, buildings: 0 };
-        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-            return { valid: false, errors: ['选卡数据必须是 { units, cards, buildings } 对象'], total: 0, counts: counts, loadout: _emptyLoadout() };
-        }
+    function normalizeLoadout(raw, options) {
+        if (!isV2Loadout(raw)) return normalizeV1Loadout(raw, options);
+        var src = raw;
+        var out = _emptyLoadout();
         var seen = new Set();
-        var total = 0;
-        var keys = ['units', 'cards', 'buildings'];
+        var ubCount = 0;
+        var keys = ['units', 'buildings'];
         for (var ki = 0; ki < keys.length; ki++) {
             var key = keys[ki];
-            if (raw[key] == null) continue;
-            if (!Array.isArray(raw[key])) { errors.push(key + ' 必须是 id 数组'); continue; }
+            var list = _toArray(src[key]);
+            var kind = KEY_KINDS[key];
+            for (var i = 0; i < list.length; i++) {
+                var id = _idOf(list[i]);
+                var entry = id ? getEntry(kind, id) : null;
+                if (!entry || entry.implemented === false || seen.has(id) || ubCount >= UB_SLOT_COUNT) continue;
+                seen.add(id);
+                out[key].push(id);
+                ubCount++;
+            }
+        }
+        var tlist = _toArray(src.tactics);
+        for (var ti = 0; ti < tlist.length && out.tactics.length < TACTIC_SLOT_COUNT; ti++) {
+            var tid = _idOf(tlist[ti]);
+            var tEntry = tid ? getEntry('card', tid) : null;
+            if (!tEntry || tEntry.implemented === false || tEntry.pool !== 'tactic' || seen.has(tid)) continue;
+            seen.add(tid);
+            out.tactics.push(tid);
+        }
+        if (options && options.fill) {
+            var order = DEFAULT_UNIT_PICKS.concat(DEFAULT_BUILDING_PICKS, UNIT_IDS, BUILDING_IDS);
+            for (var oi = 0; oi < order.length && ubCount < UB_SLOT_COUNT; oi++) {
+                var fid = order[oi];
+                if (seen.has(fid)) continue;
+                var fEntry = getCatalogEntry(fid);
+                if (!fEntry || fEntry.implemented === false || fid === BANNER.id) continue;
+                var fKey = KIND_KEYS[fEntry.kind];
+                if (fKey !== 'units' && fKey !== 'buildings') continue;
+                seen.add(fid);
+                out[fKey].push(fid);
+                ubCount++;
+            }
+            var tOrder = DEFAULT_TACTIC_PICKS.concat(TACTIC_IDS);
+            for (var toi = 0; toi < tOrder.length && out.tactics.length < TACTIC_SLOT_COUNT; toi++) {
+                var tfid = tOrder[toi];
+                if (seen.has(tfid)) continue;
+                var tfEntry = getEntry('card', tfid);
+                if (!tfEntry || tfEntry.implemented === false || tfEntry.pool !== 'tactic') continue;
+                seen.add(tfid);
+                out.tactics.push(tfid);
+            }
+        }
+        return out;
+    }
+
+    /** 严格校验 v2：6 个单位/建筑（合计满6、至少1单位）+4 个锦囊，全部有效不重复且分类正确。 */
+    function validateLoadout(raw) {
+        var counts = { units: 0, buildings: 0, tactics: 0, cards: 0 };
+        if (!isV2Loadout(raw)) {
+            return { valid: false, errors: ['旧版12槽选卡只读兼容；新局必须使用 6+4 选卡（version:2）'], total: 0, counts: counts, loadout: _emptyLoadout() };
+        }
+        var errors = [];
+        var seen = new Set();
+        var total = 0;
+        var scan = function (key, kind, max) {
+            if (!Array.isArray(raw[key])) { errors.push(key + ' 必须是 id 数组'); return 0; }
             var list = raw[key];
+            var n = 0;
             for (var i = 0; i < list.length; i++) {
                 var id = _idOf(list[i]);
                 if (!id || typeof id !== 'string') { errors.push(key + ' 中存在无效条目'); continue; }
-                if (!getEntry(key, id)) { errors.push('未知的' + key + '条目: ' + id); continue; }
+                var e = getEntry(kind, id);
+                if (!e || e.implemented === false) { errors.push('未知的' + key + '条目: ' + id); continue; }
+                if (kind === 'card' && e.pool !== 'tactic') { errors.push('公共卡不能放入锦囊槽: ' + id); continue; }
                 if (seen.has(id)) { errors.push('重复选择: ' + id); continue; }
                 seen.add(id);
-                counts[key]++;
+                n++;
                 total++;
             }
-        }
-        if (total !== SLOT_COUNT) errors.push('需要恰好选择 ' + SLOT_COUNT + ' 项（当前 ' + total + ' 项）');
-        if (total > SLOT_COUNT) errors.push('超出卡槽上限 ' + SLOT_COUNT + ' 项');
-        return {
-            valid: errors.length === 0,
-            errors: errors,
-            total: total,
-            counts: counts,
-            loadout: normalizeLoadout(raw)
+            if (n > max) errors.push(key + ' 超出上限 ' + max + '（当前 ' + n + '）');
+            return n;
         };
+        counts.units = scan('units', 'unit', UB_SLOT_COUNT);
+        counts.buildings = scan('buildings', 'building', UB_SLOT_COUNT);
+        counts.cards = counts.tactics = scan('tactics', 'card', TACTIC_SLOT_COUNT);
+        var ub = counts.units + counts.buildings;
+        if (ub !== UB_SLOT_COUNT) errors.push('单位/建筑必须恰好选择 ' + UB_SLOT_COUNT + ' 项（当前 ' + ub + ' 项）');
+        if (counts.tactics !== TACTIC_SLOT_COUNT) errors.push('锦囊必须恰好选择 ' + TACTIC_SLOT_COUNT + ' 项（当前 ' + counts.tactics + ' 项）');
+        if (counts.units === 0) errors.push('你没有选择单位');
+        return { valid: errors.length === 0, errors: errors, total: total, counts: counts, loadout: normalizeLoadout(raw) };
     }
 
-    /** 旧规则（无 loadout 的存档/地图/测试）：全部单位 + 全部卡牌 + 全部建筑。 */
+    /** legacy（无 loadout）：旧玩法全量目录（隐藏的经营/预置单位地图/老测试兼容）。 */
     function legacyLoadout() {
-        return {
-            units: UNIT_IDS.slice(),
-            cards: CARD_IDS.slice(),
-            buildings: BUILDING_IDS.slice(),
-            legacy: true,
-            valid: false,
-            total: UNIT_IDS.length + CARD_IDS.length + BUILDING_IDS.length,
-            source: 'legacy'
-        };
+        return { version: 0, units: UNIT_IDS.slice(), cards: CARD_IDS.slice(), tactics: TACTIC_IDS.slice(), buildings: BUILDING_IDS.slice(), legacy: true, valid: false, total: UNIT_IDS.length + CARD_IDS.length + BUILDING_IDS.length, source: 'legacy' };
     }
 
-    /**
-     * 读取某玩家本局生效的选卡。
-     * - game.deploymentConfig.loadouts[playerId] 存在 → 该配置（即使未选满也按它限制）；
-     * - 缺失（旧存档 / 旧地图 / 现有测试未设置）→ legacy 全量，legacy=true。
-     * 不修改 game，不抛异常。
-     */
+    /** 读取某玩家本局选卡：缺失→legacy；version2→新6+4；旧12混合→只读 v1。不修改 game，不抛异常。 */
     function getLoadout(game, playerId) {
         var pid = Number(playerId) === 2 ? 2 : 1;
         var cfg = game && game.deploymentConfig;
@@ -243,50 +289,34 @@
         if (Array.isArray(loads)) raw = loads[pid - 1];
         else if (loads && typeof loads === 'object') raw = loads[pid] != null ? loads[pid] : loads[String(pid)];
         if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return legacyLoadout();
-        var norm = normalizeLoadout(raw);
-        var v = validateLoadout(raw);
-        var out = {
-            units: norm.units.slice(),
-            cards: norm.cards.slice(),
-            buildings: norm.buildings.slice(),
-            legacy: false,
-            valid: v.valid,
-            total: v.total,
-            errors: v.errors,
-            source: 'config'
-        };
-        return out;
+        if (isV2Loadout(raw)) {
+            var norm = normalizeLoadout(raw);
+            var v = validateLoadout(raw);
+            return { version: 2, units: norm.units.slice(), buildings: norm.buildings.slice(), tactics: norm.tactics.slice(), cards: norm.tactics.slice(), legacy: false, valid: v.valid, total: v.total, errors: v.errors, source: 'config' };
+        }
+        var norm1 = normalizeV1Loadout(raw);
+        return { version: 1, units: norm1.units.slice(), buildings: norm1.buildings.slice(), cards: norm1.cards.slice(), tactics: [], legacy: false, readOnly: true, valid: false, total: norm1.units.length + norm1.cards.length + norm1.buildings.length, errors: ['旧版12槽选卡只读兼容'], source: 'config-v1' };
     }
 
     function getSelectedUnitIds(game, playerId) { return getLoadout(game, playerId).units.slice(); }
-    function getSelectedCardIds(game, playerId) { return getLoadout(game, playerId).cards.slice(); }
+    function getSelectedCardIds(game, playerId) { var l = getLoadout(game, playerId); return (l.version === 2 ? l.tactics : l.cards || []).slice(); }
     function getSelectedBuildingIds(game, playerId) { return getLoadout(game, playerId).buildings.slice(); }
 
-    function isUnitAllowed(game, playerId, unitId) {
-        if (!getEntry('unit', unitId)) return false;
-        return getLoadout(game, playerId).units.indexOf(unitId) !== -1;
-    }
+    function isUnitAllowed(game, playerId, unitId) { if (!getEntry('unit', unitId)) return false; return getLoadout(game, playerId).units.indexOf(unitId) !== -1; }
     function isCardAllowed(game, playerId, cardId) {
-        if (!getEntry('card', cardId)) return false;
-        return getLoadout(game, playerId).cards.indexOf(cardId) !== -1;
+        var e = getEntry('card', cardId); if (!e || e.implemented === false) return false;
+        var l = getLoadout(game, playerId);
+        if (l.version === 2) return e.pool === 'public' ? true : l.tactics.indexOf(cardId) !== -1;
+        return l.cards.indexOf(cardId) !== -1;
     }
-    function isBuildingAllowed(game, playerId, buildingId) {
-        if (buildingId === BANNER.id) return true; // 军旗免费固定，不占卡槽、不受 loadout 限制
-        if (!getEntry('building', buildingId)) return false;
-        return getLoadout(game, playerId).buildings.indexOf(buildingId) !== -1;
-    }
+    function isBuildingAllowed(game, playerId, buildingId) { if (buildingId === BANNER.id) return true; if (!getEntry('building', buildingId)) return false; return getLoadout(game, playerId).buildings.indexOf(buildingId) !== -1; }
 
-    /** 推荐配置（恰好 12）：8 单位 + 2 建筑 + 2 卡，攻守均衡、上手友好。 */
-    var DEFAULT_FILL_ORDER = [
-        'spearman', 'shield_bearer', 'sword_warrior', 'archer', 'crossbowman', 'axe_warrior', 'knight_apprentice', 'cavalry',
-        'campfire', 'wall', 'battle_medic', 'quick_action'
-    ];
+    /* 推荐/随机/AI 的 v2 池（不放孤立骑士学徒） */
+    var DEFAULT_UNIT_PICKS = ['spearman', 'shield_bearer', 'sword_warrior', 'knight', 'knight_apprentice'];
+    var DEFAULT_BUILDING_PICKS = ['campfire'];
+    var DEFAULT_TACTIC_PICKS = ['battle_medic', 'quick_action', 'battle_armor', 'transcendent_awakening'];
     function generateDefaultLoadout() {
-        return normalizeLoadout({
-            units: ['spearman', 'shield_bearer', 'sword_warrior', 'archer', 'crossbowman', 'axe_warrior', 'knight_apprentice', 'cavalry'],
-            cards: ['battle_medic', 'quick_action'],
-            buildings: ['campfire', 'wall']
-        }, { fill: true });
+        return normalizeLoadout({ version: 2, units: DEFAULT_UNIT_PICKS.slice(), buildings: DEFAULT_BUILDING_PICKS.slice(), tactics: DEFAULT_TACTIC_PICKS.slice() }, { fill: true });
     }
 
     function _makeRng(rng) {
@@ -299,72 +329,51 @@
             return v;
         };
     }
-    function _shuffle(arr, rand) {
-        var a = arr.slice();
-        for (var i = a.length - 1; i > 0; i--) {
-            var j = Math.floor(rand() * (i + 1));
-            var t = a[i]; a[i] = a[j]; a[j] = t;
-        }
-        return a;
-    }
+    function _shuffle(arr, rand) { var a = arr.slice(); for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(rand() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
     function _pick(arr, n, rand) { return _shuffle(arr, rand).slice(0, Math.max(0, Math.min(n, arr.length))); }
+    /** 骑士学徒是协同单位：随机/AI 若选了它而没有骑士或超凡觉醒，则替换成其他单位，绝不推荐孤立学徒。 */
+    function _fixOrphanApprentice(units, tactics) {
+        if (units.indexOf('knight_apprentice') < 0) return units;
+        if (units.indexOf('knight') >= 0 || tactics.indexOf('transcendent_awakening') >= 0) return units;
+        for (var i = 0; i < UNIT_IDS.length; i++) {
+            var id = UNIT_IDS[i];
+            if (id === 'knight_apprentice' || units.indexOf(id) >= 0) continue;
+            units[units.indexOf('knight_apprentice')] = id;
+            break;
+        }
+        return units;
+    }
 
-    /**
-     * UI「随机搭配」：随机 12 项（至少 5 个单位），用于快速体验不同组合。
-     */
+    /** UI「随机搭配」：6单位/建筑（至少1单位）+4锦囊；不产生孤立骑士学徒。 */
     function generateRandomLoadout(rng) {
         var rand = _makeRng(rng);
-        var bCount = Math.floor(rand() * 4);        // 0..3 建筑
-        var cCount = Math.floor(rand() * 6);        // 0..5 卡牌
-        var uCount = SLOT_COUNT - bCount - cCount;
-        if (uCount < 5) { cCount = Math.max(0, cCount - (5 - uCount)); uCount = SLOT_COUNT - bCount - cCount; }
-        if (uCount > UNIT_IDS.length) { cCount += uCount - UNIT_IDS.length; uCount = UNIT_IDS.length; }
-        var out = normalizeLoadout({
-            units: _pick(UNIT_IDS, uCount, rand),
-            cards: _pick(CARD_IDS, cCount, rand),
-            buildings: _pick(BUILDING_IDS, bCount, rand)
-        });
-        return normalizeLoadout(out, { fill: true });
+        var bCount = Math.floor(rand() * 3);
+        var uCount = UB_SLOT_COUNT - bCount;
+        var unitsSel = _pick(UNIT_IDS, uCount, rand);
+        var buildingsSel = _pick(BUILDING_IDS, bCount, rand);
+        var tacticsSel = _pick(TACTIC_IDS, TACTIC_SLOT_COUNT, rand);
+        _fixOrphanApprentice(unitsSel, tacticsSel);
+        return normalizeLoadout({ version: 2, units: unitsSel, buildings: buildingsSel, tactics: tacticsSel }, { fill: true });
     }
 
-    /**
-     * AI 秘密选卡：恰好 12 项，保证至少 5 个核心阵型兵（可组长矛楔形/盾墙/弓弩蛇阵），
-     * 单位 8~10、建筑 1~2、卡牌 0~2；不使用全量，不展示给对手。
-     * @param {number} playerId 1 或 2（保留用于未来差异化偏好）
-     * @param {function} rng 0~1 随机函数（测试可注入确定性 rng）
-     */
+    /** AI 秘密选卡：6单位/建筑（4~6单位+0~2建筑）+4锦囊；保证核心阵型兵，不孤立学徒。 */
     function chooseAILoadout(playerId, rng) {
         var rand = _makeRng(rng);
-        var buildingCount = rand() < 0.65 ? 2 : 1;
-        var cardCount = rand() < 0.5 ? 1 : (rand() < 0.5 ? 0 : 2);
-        var unitCount = SLOT_COUNT - buildingCount - cardCount; // 8..10
-        // 最多 10 个单位（例如 1 建筑 + 0 卡时 11 个单位 → 补 1 张卡，保持 10 单位 / 1 建筑 / 1 卡）
-        if (unitCount > 10) {
-            cardCount += unitCount - 10;
-            unitCount = 10;
-        }
-
-        // 核心阵型兵（7）：spearman/shield/sword/archer/crossbow/axe/strongman
+        var buildingCount = rand() < 0.55 ? 1 : 0;
+        var unitCount = UB_SLOT_COUNT - buildingCount;
         var cores = ['spearman', 'shield_bearer', 'sword_warrior', 'archer', 'crossbowman', 'axe_warrior', 'strongman'];
-        // 至少 5 个核心兵，至少 2 个弹性位（保证 AI 有阵可组、也有变化）
-        var corePickCount = Math.max(5, Math.min(cores.length, unitCount - 2));
+        var corePickCount = Math.max(3, Math.min(cores.length, unitCount - 1));
         var chosen = _pick(cores, corePickCount, rand);
-        var flex = ['knight', 'knight_apprentice', 'cavalry', 'healer', 'ballista', 'elephant_warrior', 'armor_destroyer'];
-        var flexPool = _shuffle(flex, rand).filter(function (id) { return chosen.indexOf(id) === -1; });
-        while (chosen.length < unitCount && flexPool.length) chosen.push(flexPool.shift());
+        var flex = _shuffle(['knight', 'knight_apprentice', 'cavalry', 'healer', 'ballista', 'elephant_warrior', 'armor_destroyer'], rand).filter(function (id) { return chosen.indexOf(id) === -1; });
+        while (chosen.length < unitCount && flex.length) chosen.push(flex.shift());
         if (chosen.length < unitCount) {
             var rest = _shuffle(UNIT_IDS, rand);
-            for (var i = 0; i < rest.length && chosen.length < unitCount; i++) {
-                if (chosen.indexOf(rest[i]) === -1) chosen.push(rest[i]);
-            }
+            for (var ri = 0; ri < rest.length && chosen.length < unitCount; ri++) if (chosen.indexOf(rest[ri]) === -1) chosen.push(rest[ri]);
         }
-
         var pickedBuildings = _pick(BUILDING_IDS, buildingCount, rand);
-        var pickedCards = _pick(CARD_IDS, cardCount, rand);
-
-        var out = normalizeLoadout({ units: chosen, cards: pickedCards, buildings: pickedBuildings });
-        // 兜底：极端 rng（常量等）导致去重后不足 12 时补齐
-        return normalizeLoadout(out, { fill: true });
+        var pickedTactics = _pick(TACTIC_IDS, TACTIC_SLOT_COUNT, rand);
+        _fixOrphanApprentice(chosen, pickedTactics);
+        return normalizeLoadout({ version: 2, units: chosen, buildings: pickedBuildings, tactics: pickedTactics }, { fill: true });
     }
 
     /* ───────────────────────── sessionStorage（选卡界面 → 游戏页） ───────────────────────── */
@@ -426,8 +435,17 @@
     }
 
     var api = {
+        LOADOUT_VERSION: LOADOUT_VERSION,
+        UB_SLOT_COUNT: UB_SLOT_COUNT,
+        TACTIC_SLOT_COUNT: TACTIC_SLOT_COUNT,
+        LEGACY_SLOT_COUNT: LEGACY_SLOT_COUNT,
         SLOT_COUNT: SLOT_COUNT,
         STORAGE_KEY: STORAGE_KEY,
+        PLANNED_V31_CARDS: PLANNED_V31_CARDS,
+        PUBLIC_CARD_IDS: PUBLIC_CARD_IDS,
+        TACTIC_CARD_IDS: TACTIC_CARD_IDS,
+        TACTIC_IDS: TACTIC_IDS,
+        isV2Loadout: isV2Loadout,
         units: units,
         cards: cards,
         buildings: buildings,

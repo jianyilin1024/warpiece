@@ -51,13 +51,16 @@ function assert(cond, msg) { if (!cond) throw new Error(msg || '断言失败'); 
 function q(v) { return JSON.stringify(v); }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const sameSet = (a, b) => q((a || []).slice().sort()) === q((b || []).slice().sort());
-const TOTAL = l => (l.units || []).length + (l.cards || []).length + (l.buildings || []).length;
+const TOTAL = l => (l.units || []).length + ((l.tactics || l.cards || []).length) + (l.buildings || []).length;
 const clone = v => JSON.parse(JSON.stringify(v));
 
 /** 用真实目录造一套合法 12 项 loadout（可覆盖某些字段） */
 function loadoutWith(over) {
     const base = DL.generateDefaultLoadout();
-    return Object.assign({}, base, over || {});
+    const o = Object.assign({}, over || {});
+    if (o.cards && !o.tactics) o.tactics = o.cards;
+    delete o.cards;
+    return Object.assign({}, base, o);
 }
 
 const ALL_UNITS = DL.units.map(u => u.id);
@@ -65,11 +68,11 @@ const ALL_UNITS = DL.units.map(u => u.id);
 /* ───────────────────────── 1. 目录 ───────────────────────── */
 async function testCatalog() {
     console.log('\n── 1. 选卡目录（14 单位 / 14 卡牌 / 3 建筑） ──');
-    await check('K1 目录数量与 SLOT_COUNT', () => {
-        assert(DL.SLOT_COUNT === 12, 'SLOT_COUNT 应为 12，实际 ' + DL.SLOT_COUNT);
+    await check('K1 目录数量与 v2 槽位（6 单位/建筑 + 4 锦囊）', () => {
+        assert(DL.SLOT_COUNT === 10 && DL.UB_SLOT_COUNT === 6 && DL.TACTIC_SLOT_COUNT === 4, 'v2 槽位常量不对: ' + [DL.SLOT_COUNT, DL.UB_SLOT_COUNT, DL.TACTIC_SLOT_COUNT]);
         assert(DL.units.length === 14 && DL.cards.length === 14 && DL.buildings.length === 3,
             `目录数量不对: ${DL.units.length}/${DL.cards.length}/${DL.buildings.length}`);
-        return '14 单位 / 14 卡牌 / 3 建筑 / 12 槽（v3.1 休养生息已删除）';
+        return '14 单位 / 14 卡牌 / 3 建筑 / v2 = 6 UB +4 锦囊';
     });
     await check('K2 单位目录与 data/buildings.json 的 id/名称/价格一致', () => {
         const json = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'buildings.json'), 'utf8'));
@@ -126,120 +129,136 @@ async function testCatalog() {
 
 /* ───────────────────────── 2. 校验 ───────────────────────── */
 async function testValidation() {
-    console.log('\n── 2. 12 槽校验 / normalize / legacy ──');
-    await check('V1 generateDefaultLoadout：恰好 12（8 单位 + 2 建筑 + 2 卡）且校验通过', () => {
+    console.log('\n── 2. 6+4 v2校验 / normalize / 旧v1只读兼容 ──');
+    await check('V1 generateDefaultLoadout：合法 v2（5单位+1建筑=6；4锦囊；含骑士学徒+骑士协同）', () => {
         const def = DL.generateDefaultLoadout();
         const v = DL.validateLoadout(def);
-        assert(v.valid === true && v.total === 12, '默认配置应合法: ' + q(v.errors));
-        assert(def.units.length === 8 && def.buildings.length === 2 && def.cards.length === 2, '默认配比不对: ' + q(def));
-        return q({ u: def.units.length, c: def.cards.length, b: def.buildings.length });
+        assert(v.valid === true && v.total === 10, '默认配置应合法: ' + q(v.errors));
+        assert(def.version === 2 && def.units.length === 5 && def.buildings.length === 1 && def.tactics.length === 4, '默认配比不对: ' + q(def));
+        assert(def.units.includes('knight') && def.units.includes('knight_apprentice'), '推荐配置应成对包含骑士+学徒');
+        return q({ u: def.units.length, b: def.buildings.length, t: def.tactics.length });
     });
-    await check('V2 必须恰好 12：11 项 / 13 项均不合法', () => {
+    await check('V2 必须恰好 6 单位/建筑 + 4 锦囊：少/多任意一边均非法', () => {
         const d = DL.generateDefaultLoadout();
-        const v11 = DL.validateLoadout({ units: d.units.slice(0, 7), cards: d.cards, buildings: d.buildings });
-        assert(v11.valid === false && v11.total === 11, '11 项应非法');
-        const v13 = DL.validateLoadout({ units: d.units, cards: d.cards.concat(['fire_attack']), buildings: d.buildings });
-        assert(v13.valid === false && v13.total === 13, '13 项应非法');
-        return '11 → invalid / 13 → invalid';
+        const ub5 = clone(d); ub5.units.pop();
+        const va = DL.validateLoadout(ub5);
+        assert(va.valid === false && va.errors.some(e => /单位\/建筑必须恰好选择 6/.test(e)), '5 单位/建筑应非法: ' + q(va.errors));
+        const ub7 = clone(d); ub7.units.push('sword_warrior');
+        assert(DL.validateLoadout(ub7).valid === false, '7 单位/建筑应非法');
+        const t3 = clone(d); t3.tactics.pop();
+        const vt = DL.validateLoadout(t3);
+        assert(vt.valid === false && vt.errors.some(e => /锦囊必须恰好选择 4/.test(e)), '3 锦囊应非法: ' + q(vt.errors));
+        const t5 = clone(d); t5.tactics.push('voodoo_doll');
+        assert(DL.validateLoadout(t5).valid === false, '5 锦囊应非法');
+        return '单位/建筑 5/7 非法，锦囊 3/5 非法';
     });
-    await check('V3 重复项 / 未知 id / 非法结构均不合法', () => {
+    await check('V3 重复 / 未知 / 公共卡塞锦囊槽 / 没有单位 / 旧v1均被拒', () => {
         const d = DL.generateDefaultLoadout();
-        const dup = clone(d); dup.cards = [d.cards[0], d.cards[0]];
-        const vd = DL.validateLoadout(dup);
-        assert(vd.valid === false && vd.errors.some(e => /重复/.test(e)), '重复项应报错: ' + q(vd.errors));
+        const dup = clone(d); dup.tactics[1] = dup.tactics[0];
+        assert(DL.validateLoadout(dup).errors.some(e => /重复/.test(e)), '重复锦囊应报错');
         const unk = clone(d); unk.units[0] = 'not_a_unit';
-        const vu = DL.validateLoadout(unk);
-        assert(vu.valid === false && vu.errors.some(e => /未知/.test(e)), '未知项应报错: ' + q(vu.errors));
+        assert(DL.validateLoadout(unk).errors.some(e => /未知/.test(e)), '未知单位应报错');
+        const pub = clone(d); pub.tactics[0] = 'sunshine';
+        assert(DL.validateLoadout(pub).errors.some(e => /公共卡不能放入锦囊槽/.test(e)), '公共卡作为锦囊应报错');
+        const none = clone(d); none.units = []; none.buildings = ['campfire','wall','arrow_tower'];
+        assert(DL.validateLoadout(none).errors.includes('你没有选择单位'), '0单位应报指定提示: ' + q(DL.validateLoadout(none).errors));
         assert(DL.validateLoadout(null).valid === false, 'null 应非法');
-        assert(DL.validateLoadout({ units: 'spearman', cards: [], buildings: [] }).valid === false, '非数组应非法');
-        return '重复/未知/null/非数组 → invalid';
+        assert(DL.validateLoadout({ units: 'spearman', tactics: [], buildings: [] }).valid === false, '非数组应非法');
+        assert(DL.validateLoadout({ units: d.units, cards: d.tactics, buildings: d.buildings }).valid === false, '旧v1形状不得作为新局合法配置');
+        return '重复/未知/公共入锦囊/0单位/null/非数组/旧v1 → invalid';
     });
-    await check('V4 自由搭配：12 单位 / 12 卡牌 / 全建筑+混搭 都合法', () => {
-        const allUnits = DL.validateLoadout({ units: ALL_UNITS.slice(0, 12), cards: [], buildings: [] });
-        assert(allUnits.valid === true && allUnits.total === 12, '12 单位应合法');
-        const allCards = DL.validateLoadout({ units: [], cards: DL.cards.slice(0, 12).map(c => c.id), buildings: [] });
-        assert(allCards.valid === true && allCards.total === 12, '12 卡牌应合法');
-        const mix = DL.validateLoadout({ units: ['spearman'], cards: ['battle_medic'], buildings: ['campfire', 'wall', 'arrow_tower'] });
-        assert(mix.valid === false, '不足 12 的混搭应非法');
-        return '12 单位 / 12 卡牌可自由搭配';
+    await check('V4 合法组合：6单位+0建筑、4单位+2建筑、3单位+3建筑均可；锦囊只能战术池4张', () => {
+        const t = DL.TACTIC_CARD_IDS.slice(0, 4);
+        const a = DL.validateLoadout({ version: 2, units: DL.UNIT_IDS.slice(0, 6), buildings: [], tactics: t });
+        assert(a.valid === true && a.total === 10, '6单位应合法: ' + q(a.errors));
+        const b = DL.validateLoadout({ version: 2, units: DL.UNIT_IDS.slice(0, 4), buildings: ['campfire', 'wall'], tactics: t });
+        assert(b.valid === true, '4单位+2建筑应合法: ' + q(b.errors));
+        const c = DL.validateLoadout({ version: 2, units: DL.UNIT_IDS.slice(0, 3), buildings: DL.BUILDING_IDS.slice(), tactics: t });
+        assert(c.valid === true, '3单位+3建筑应合法: ' + q(c.errors));
+        return '6+0 / 4+2 / 3+3 合法，均恰4锦囊';
     });
-    await check('V5 normalizeLoadout：去重 / 过滤未知 / 截断到 12；fill=true 补足', () => {
-        const n = DL.normalizeLoadout({ units: ['spearman', 'spearman', 'bogus', 'archer'], cards: ['quick_action', 'nope'], buildings: ['campfire'] });
-        assert(q(n.units) === q(['spearman', 'archer']), '去重/过滤结果不对: ' + q(n));
-        assert(q(n.cards) === q(['quick_action']) && q(n.buildings) === q(['campfire']), 'cards/buildings 结果不对: ' + q(n));
-        const many = DL.normalizeLoadout({ units: ALL_UNITS, cards: DL.cards.map(c => c.id), buildings: ['campfire', 'wall', 'arrow_tower'] });
-        assert(TOTAL(many) === 12, '应截断到 12，实际 ' + TOTAL(many));
-        const filled = DL.normalizeLoadout({ units: ['spearman'], cards: [], buildings: [] }, { fill: true });
-        assert(TOTAL(filled) === 12 && DL.validateLoadout(filled).valid, 'fill 后应恰好 12 且合法: ' + q(filled));
-        return '去重/过滤/截断/补足 OK';
+    await check('V5 normalizeLoadout：去重/过滤未知/公共不混入/上限6+4；fill=true补满合法v2', () => {
+        const n = DL.normalizeLoadout({ version: 2, units: ['spearman','spearman','bogus','archer'], buildings: ['campfire'], tactics: ['quick_action','quick_action','sunshine','nope'] });
+        assert(q(n.units) === q(['spearman','archer']) && q(n.buildings) === q(['campfire']), '去重/过滤结果不对: ' + q(n));
+        assert(q(n.tactics) === q(['quick_action']), '锦囊去重/过滤公共应正确: ' + q(n));
+        const many = DL.normalizeLoadout({ version: 2, units: ALL_UNITS, buildings: ['campfire','wall','arrow_tower'], tactics: DL.TACTIC_CARD_IDS });
+        assert(many.units.length + many.buildings.length === 6 && many.tactics.length === 4, '应截断到 6+4，实际 ' + TOTAL(many));
+        const filled = DL.normalizeLoadout({ version: 2, units: ['spearman'], buildings: [], tactics: [] }, { fill: true });
+        assert(DL.validateLoadout(filled).valid && TOTAL(filled) === 10, 'fill 后应恰好 6+4 且合法: ' + q(filled));
+        return '去重/过滤/截断/补足 v2 OK';
     });
-    await check('V6 getLoadout：未配置 → legacy 全量（14/14/3），配置后 → 受限', () => {
+    await check('V6 getLoadout：缺失legacy全量；v2受限并暴露tactics；旧v1只读兼容', () => {
         const legacy = DL.getLoadout({}, 1);
-        assert(legacy.legacy === true && legacy.units.length === 14 && legacy.cards.length === 14 && legacy.buildings.length === 3, 'legacy 应全量: ' + q(legacy));
-        const chosen = loadoutWith({ units: ['spearman', 'archer', 'shield_bearer', 'sword_warrior', 'crossbowman', 'axe_warrior', 'cavalry', 'knight'], cards: ['quick_action', 'battle_medic'], buildings: ['campfire', 'wall'] });
+        assert(legacy.legacy === true && legacy.version === 0 && legacy.units.length === 14 && legacy.cards.length === 14 && legacy.buildings.length === 3, 'legacy 应全量: ' + q(legacy));
+        const chosen = DL.generateDefaultLoadout();
         const game = { deploymentConfig: { loadouts: { 1: chosen } } };
         const l1 = DL.getLoadout(game, 1);
-        assert(l1.legacy === false && l1.valid === true && sameSet(l1.units, chosen.units), '配置后应受限: ' + q(l1));
+        assert(l1.legacy === false && l1.version === 2 && l1.valid === true && sameSet(l1.units, chosen.units) && sameSet(l1.tactics, chosen.tactics), '配置后应v2受限: ' + q(l1));
         assert(DL.getLoadout(game, 2).legacy === true, '只配了 P1 时 P2 应回退 legacy');
-        assert(sameSet(DL.getSelectedUnitIds(game, 1), chosen.units), 'getSelectedUnitIds 不对');
-        assert(sameSet(DL.getSelectedCardIds(game, 1), chosen.cards), 'getSelectedCardIds 不对');
-        assert(sameSet(DL.getSelectedBuildingIds(game, 1), chosen.buildings), 'getSelectedBuildingIds 不对');
+        assert(sameSet(DL.getSelectedUnitIds(game, 1), chosen.units) && sameSet(DL.getSelectedCardIds(game, 1), chosen.tactics) && sameSet(DL.getSelectedBuildingIds(game, 1), chosen.buildings), 'selected helpers 不对');
         assert(DL.isUnitAllowed(game, 1, 'spearman') === true && DL.isUnitAllowed(game, 1, 'healer') === false, 'isUnitAllowed 不对');
-        assert(DL.isCardAllowed(game, 1, 'quick_action') === true && DL.isCardAllowed(game, 1, 'sunshine') === false, 'isCardAllowed 不对');
-        assert(DL.isBuildingAllowed(game, 1, 'wall') === true && DL.isBuildingAllowed(game, 1, 'arrow_tower') === false, 'isBuildingAllowed 不对');
-        assert(DL.isBuildingAllowed(game, 1, 'banner') === true, '军旗不应受 loadout 限制');
-        assert(DL.isUnitAllowed({}, 2, 'bogus_unit') === false, '未知单位不应 allowed');
-        return 'legacy 14/14/3 → 配置 8/2/2；banner 恒可';
+        assert(DL.isCardAllowed(game, 1, 'quick_action') === true && DL.isCardAllowed(game, 1, 'charge_forward') === false, 'isCardAllowed(锦囊) 不对');
+        assert(DL.isCardAllowed(game, 1, 'sunshine') === true, '公共牌应对所有人可用');
+        assert(DL.isBuildingAllowed(game, 1, 'campfire') === true && DL.isBuildingAllowed(game, 1, 'arrow_tower') === false && DL.isBuildingAllowed(game, 1, 'banner') === true, 'isBuildingAllowed 不对');
+        const old = { units: DL.UNIT_IDS.slice(0,8), cards: ['quick_action','battle_medic'], buildings: ['campfire','wall'] };
+        const lv1 = DL.getLoadout({ deploymentConfig: { loadouts: { 1: old } } }, 1);
+        assert(lv1.version === 1 && lv1.readOnly === true && lv1.legacy === false && lv1.cards.length === 2, '旧v1应只读兼容: ' + q(lv1));
+        return 'legacy全量 → v2 6+4；旧v1 readOnly';
     });
-    await check('V7 game.deploymentConfig.loadouts 为数组形式 / 空对象也兼容', () => {
+    await check('V7 loadouts 数组/空对象/显式空v2仍可读，别偷偷回退legacy', () => {
         const chosen = DL.generateDefaultLoadout();
-        assert(DL.getLoadout({ deploymentConfig: { loadouts: [chosen, null] } }, 1).legacy === false, '数组形式 [loadout,null] 应可读 P1');
+        assert(DL.getLoadout({ deploymentConfig: { loadouts: [chosen, null] } }, 1).version === 2, '数组形式应可读 P1');
         assert(DL.getLoadout({ deploymentConfig: { loadouts: [chosen, null] } }, 2).legacy === true, '数组 P2 缺失应 legacy');
-        const empty = DL.getLoadout({ deploymentConfig: { loadouts: { 1: { units: [], cards: [], buildings: [] } } } }, 1);
-        assert(empty.legacy === false && empty.units.length === 0, '显式空 loadout 不应回退 legacy');
-        return '数组/空配置兼容';
+        const empty = DL.getLoadout({ deploymentConfig: { loadouts: { 1: { version: 2, units: [], buildings: [], tactics: [] } } } }, 1);
+        assert(empty.legacy === false && empty.version === 2 && empty.units.length === 0 && empty.valid === false, '显式空 v2 不应回退 legacy');
+        return '数组/空v2兼容（空v2 invalid但非legacy）';
+    });
+    await check('V8 规划新卡元数据：7张 implemented:false 不进入可选目录，库存/AP按拍板记录', () => {
+        assert(DL.PLANNED_V31_CARDS.length === 7, '应有7张规划新卡');
+        const by = Object.fromEntries(DL.PLANNED_V31_CARDS.map(c => [c.id, c]));
+        assert(by.day_night_reversal.cost === 4 && by.day_night_reversal.stock === 2 && by.day_night_reversal.pool === 'public', '日月倒悬元数据不对');
+        assert(by.reinforcements.cost === 8 && by.reinforcements.stock === 3, '整军待援元数据不对');
+        assert(by.war_spoils.cost === 8 && by.war_spoils.stock === 2 && by.war_spoils.pool === 'tactic', '以战养战元数据应为8AP/库存2/锦囊');
+        for (const c of DL.PLANNED_V31_CARDS) {
+            assert(c.implemented === false, c.id + ' 未实装前应 implemented:false');
+            assert(!DL.getEntry('card', c.id), c.id + ' 未实装前不应进入可选目录');
+        }
+        return '7张规划元数据齐全，未实装不暴露';
     });
 }
 
 /* ───────────────────────── 3. 随机 / AI ───────────────────────── */
 async function testRandomAndAI() {
-    console.log('\n── 3. 随机搭配 / AI 秘密选卡 ──');
-    await check('R1 generateRandomLoadout × 200：全部恰好 12 且合法', () => {
-        let minU = 99, maxU = 0, minC = 99, maxC = 0, minB = 99, maxB = 0;
-        for (let i = 0; i < 200; i++) {
-            const l = DL.generateRandomLoadout();
-            assert(DL.validateLoadout(l).valid && TOTAL(l) === 12, '随机配置非法: ' + q(l));
-            const u = l.units.length;
-            assert(u >= 5, '随机配置至少 5 个单位，实际 ' + u);
-            minU = Math.min(minU, u); maxU = Math.max(maxU, u);
-            minC = Math.min(minC, l.cards.length); maxC = Math.max(maxC, l.cards.length);
-            minB = Math.min(minB, l.buildings.length); maxB = Math.max(maxB, l.buildings.length);
+    console.log('\n── 3. 随机搭配 / AI 秘密选卡（v2 6+4） ──');
+    await check('R1 generateRandomLoadout × 300：全部合法6+4、单位4~6、建筑0~2、不孤立学徒', () => {
+        let minU=99,maxU=0,minB=99,maxB=0;
+        for (let i=0;i<300;i++) {
+            const l=DL.generateRandomLoadout(); const v=DL.validateLoadout(l);
+            assert(v.valid && l.version===2 && TOTAL(l)===10, '随机配置非法: '+q({l,e:v.errors}));
+            assert(l.tactics.length===4 && l.buildings.length<=2 && l.units.length>=4, '配比不对: '+q(l));
+            if (l.units.includes('knight_apprentice')) assert(l.units.includes('knight') || l.tactics.includes('transcendent_awakening'), '出现孤立学徒: '+q(l));
+            minU=Math.min(minU,l.units.length); maxU=Math.max(maxU,l.units.length); minB=Math.min(minB,l.buildings.length); maxB=Math.max(maxB,l.buildings.length);
         }
-        assert(maxC - minC >= 2 && maxB - minB >= 1, '随机搭配应有足够变化');
-        return `单位 ${minU}~${maxU} / 卡牌 ${minC}~${maxC} / 建筑 ${minB}~${maxB}`;
+        assert(maxU-minU>=1 && maxB-minB>=1, '随机搭配应有变化');
+        return `单位 ${minU}~${maxU} / 建筑 ${minB}~${maxB} / 锦囊恒4`;
     });
-    await check('R2 chooseAILoadout × 300：恰好 12、8~10 单位 + 1~2 建筑 + 0~2 卡、至少 5 核心、非全量', () => {
-        const cores = ['spearman', 'shield_bearer', 'sword_warrior', 'archer', 'crossbowman', 'axe_warrior', 'strongman'];
-        for (let i = 0; i < 300; i++) {
-            const l = DL.chooseAILoadout(2);
-            assert(DL.validateLoadout(l).valid && TOTAL(l) === 12, 'AI 选卡非法: ' + q(l));
-            const u = l.units.length;
-            assert(u >= 8 && u <= 10, 'AI 单位数应 8~10，实际 ' + u);
-            assert(l.buildings.length >= 1 && l.buildings.length <= 2, 'AI 建筑应 1~2，实际 ' + l.buildings.length);
-            assert(l.cards.length >= 0 && l.cards.length <= 2, 'AI 卡牌应 0~2，实际 ' + l.cards.length);
-            assert(l.units.filter(id => cores.includes(id)).length >= 5, 'AI 应至少 5 个核心阵型兵: ' + q(l.units));
-            assert(u < DL.units.length, 'AI 不应全选');
+    await check('R2 chooseAILoadout × 300：合法6+4、4~6单位+0~2建筑、核心≥4、不孤立学徒', () => {
+        const cores=['spearman','shield_bearer','sword_warrior','archer','crossbowman','axe_warrior','strongman'];
+        for(let i=0;i<300;i++){
+            const l=DL.chooseAILoadout(2); const v=DL.validateLoadout(l);
+            assert(v.valid && l.version===2 && TOTAL(l)===10, 'AI 选卡非法: '+q({l,e:v.errors}));
+            assert(l.units.length>=4 && l.units.length<=6 && l.buildings.length<=2 && l.tactics.length===4, 'AI 配比不对: '+q(l));
+            assert(l.units.filter(id=>cores.includes(id)).length>=4, 'AI 核心阵型兵不足4: '+q(l.units));
+            if(l.units.includes('knight_apprentice')) assert(l.units.includes('knight')||l.tactics.includes('transcendent_awakening'),'AI孤立学徒: '+q(l));
+            assert(l.units.length<DL.units.length, 'AI 不应全选');
         }
-        return '300 次全部合法；单位 8~10 / 建筑 1~2 / 卡 0~2 / 核心 ≥5';
+        return '300次合法；单位4~6/建筑0~2/锦囊4/核心≥4';
     });
     await check('R3 确定性 rng 可复现；P1/P2 都可用', () => {
-        const rng = () => 0.42;
-        const a = DL.chooseAILoadout(1, rng);
-        const b = DL.chooseAILoadout(2, rng);
-        const c = DL.chooseAILoadout(1, rng);
-        assert(q(a) === q(c), '同一 rng 结果应可复现');
+        const rng=()=>0.42; const a=DL.chooseAILoadout(1,rng), b=DL.chooseAILoadout(2,rng), c=DL.chooseAILoadout(1,rng);
+        assert(q(a)===q(c), '同一 rng 结果应可复现');
         assert(DL.validateLoadout(a).valid && DL.validateLoadout(b).valid, 'P1/P2 均合法');
-        return q({ u: a.units.length, c: a.cards.length, b: a.buildings.length });
+        return q({u:a.units.length,t:a.tactics.length,b:a.buildings.length});
     });
 }
 
@@ -255,7 +274,7 @@ async function testStorage() {
         assert(!!raw, '应写入 wp_deployment_loadouts');
         const back = DL.readStoredLoadouts();
         assert(q(back[1]) === q(l1) && q(back[2]) === q(l2), '往返不一致: ' + q(back));
-        const bad = clone(l1); bad.units = bad.units.slice(0, 5);
+        const bad = clone(l1); bad.units = bad.units.slice(0, 4);
         DL.writeStoredLoadouts({ 1: bad, 2: l2 });
         const back2 = DL.readStoredLoadouts();
         assert(!back2[1] && q(back2[2]) === q(l2), '非法项应被丢弃');
@@ -273,140 +292,133 @@ function makeCardGame(loadouts) {
     };
     return game;
 }
-const CARD_HAND_P1 = loadoutWith({ cards: ['quick_action', 'battle_medic'] });
-const CARD_HAND_P2 = loadoutWith({ cards: ['sunshine'] });
+const PUBLIC_SET = new Set(DL.PUBLIC_CARD_IDS);
+const P1_TACTICS = ['quick_action', 'battle_medic', 'battle_armor', 'fire_attack'];
+const P2_TACTICS = ['quick_action', 'battle_medic', 'armor_piercing_edge', 'voodoo_doll'];
+const CARD_HAND_P1 = loadoutWith({ tactics: P1_TACTICS });
+const CARD_HAND_P2 = loadoutWith({ tactics: P2_TACTICS });
 const CARD_HAND_BOTH = { 1: CARD_HAND_P1, 2: CARD_HAND_P2 };
+const countOfId = (arr, id) => (arr || []).filter(x => x === id).length;
 
 async function testCardManager() {
-    console.log('\n── 5. CardManager 按玩家选卡过滤卡池 ──');
-    await check('C1 旧逻辑不回归（无 loadout）：共享池 = 新库存总计−6、双方各 3 张初始手牌', () => {
-        const game = makeCardGame(null);
-        const cm = new CardManager(game);
-        const totalBase = Object.values(cm.baseCardPoolConfig).reduce((a, b) => a + b, 0);
-        assert(cm.cardPool.length === totalBase - 6, `legacy 共享池应 ${totalBase - 6}，实际 ${cm.cardPool.length}`);
-        assert(cm.playerCards[1].length === 3 && cm.playerCards[2].length === 3, 'legacy 初始手牌应各 3 张');
+    console.log('\n── 5. CardManager：公共共享库存 + 个人独立锦囊池 ──');
+    await check('C1 旧逻辑不回归（无 loadout）：共享池=基础库存总计−6、双方各3张初始手牌', () => {
+        const game = makeCardGame(null); const cm = new CardManager(game);
+        const totalBase = Object.values(cm.baseCardPoolConfig).reduce((a,b)=>a+b,0);
+        assert(cm.cardPool.length === totalBase - 6, `legacy 共享池应 ${totalBase-6}，实际 ${cm.cardPool.length}`);
+        assert(cm.playerCards[1].length===3 && cm.playerCards[2].length===3, 'legacy 初始手牌应各3张');
         assert(cm.getCardPoolForPlayer(1) === cm.cardPool, 'legacy 应返回共享池引用');
-        return `共享池 ${cm.cardPool.length}，手牌 3/3`;
+        return `共享池 ${cm.cardPool.length}，手牌3/3`;
     });
-    await check('C2 构造后再应用 loadout：重抽初始牌只含所选卡（P1 quick_action+battle_medic；P2 sunshine）', () => {
-        const game = makeCardGame(null);
-        const cm = new CardManager(game);
-        game.deploymentConfig.loadouts = CARD_HAND_BOTH;
-        const changed = cm.applyAllPlayerLoadouts();
-        assert(changed === true, 'applyAllPlayerLoadouts 应返回 true');
-        assert(cm.playerCards[1].length === 3 && cm.playerCards[1].every(c => CARD_HAND_P1.cards.includes(c)), 'P1 初始牌不应含未选卡: ' + q(cm.playerCards[1]));
-        assert(cm.playerCards[2].length === 3 && cm.playerCards[2].every(c => c === 'sunshine'), 'P2 初始牌应全是 sunshine: ' + q(cm.playerCards[2]));
-        const p1Pool = cm.getCardPoolForPlayer(1);
-        assert(p1Pool.every(c => CARD_HAND_P1.cards.includes(c)), 'P1 剩余池含未选卡');
-        assert(cm.playerCards[1].length + p1Pool.length === 4, 'P1 总张数应为 quick 2 + medic 2 = 4，实际 ' + (cm.playerCards[1].length + p1Pool.length));
-        assert(cm.getCardPoolForPlayer(2).length === 1 && cm.playerCards[2].length === 3, 'P2 池应剩 1 张（sunshine 共 4）');
-        return 'P1 手牌/池 ⊆ 所选（总4张）；P2 3 手牌 + 1 池';
+    await check('C2 构造后应用v2：公共池双方共享、锦囊只含各自4张所选，初始手牌合法', () => {
+        const game=makeCardGame(null); const cm=new CardManager(game);
+        game.deploymentConfig.loadouts=CARD_HAND_BOTH;
+        assert(cm.applyAllPlayerLoadouts()===true, 'applyAll 应返回 true');
+        const pubInit = cm.createPublicCardPool().length;
+        assert(pubInit===15, '公共池初始总库存应15，实际 '+pubInit);
+        const hands=[cm.playerCards[1],cm.playerCards[2]];
+        for (const pid of [1,2]) {
+            const ownT = pid===1 ? P1_TACTICS : P2_TACTICS;
+            assert(cm.playerCards[pid].length===3, '初始手牌应3张: '+pid);
+            assert(cm.playerCards[pid].every(id => PUBLIC_SET.has(id) || ownT.includes(id)), '抽到未选锦囊/非法牌: '+q(cm.playerCards[pid]));
+        }
+        const pubInHands=hands.flat().filter(id=>PUBLIC_SET.has(id)).length;
+        assert(cm.cardPool.length===15-pubInHands, '共享公共池未正确扣除双方手牌: '+q({left:cm.cardPool.length,pubInHands}));
+        for (const pid of [1,2]) {
+            const ownT=pid===1?P1_TACTICS:P2_TACTICS;
+            const tStock=ownT.reduce((n,id)=>n+cm.baseCardPoolConfig[id],0);
+            const used=cm.playerCards[pid].filter(id=>!PUBLIC_SET.has(id)).length;
+            assert(cm.playerCardPools[pid].length===tStock-used, '个人锦囊池剩余不对 P'+pid);
+            assert(cm.playerCardPools[pid].every(id=>ownT.includes(id)), '个人池混入非所选锦囊 P'+pid);
+            assert(cm.getCardPoolForPlayer(pid).length===cm.cardPool.length+cm.playerCardPools[pid].length, '合并可抽池长度不对');
+        }
+        return `公共15−${pubInHands}=${cm.cardPool.length}；P1锦囊${cm.playerCardPools[1].length}/11，P2锦囊${cm.playerCardPools[2].length}/8`;
     });
-    await check('C3 applyPlayerLoadout 幂等：重复调用不重抽、不改手牌', () => {
-        const cm = new CardManager(Object.assign(makeCardGame(null), {}));
-        cm.game.deploymentConfig.loadouts = CARD_HAND_BOTH;
-        cm.applyAllPlayerLoadouts();
-        const hand1 = cm.playerCards[1].slice();
-        const pool1 = cm.getCardPoolForPlayer(1).slice();
-        assert(cm.applyPlayerLoadout(1) === false, '重复 applyPlayerLoadout 应返回 false');
-        assert(cm.applyAllPlayerLoadouts() === false, '重复 applyAll 应无变化');
-        assert(q(cm.playerCards[1]) === q(hand1) && q(cm.getCardPoolForPlayer(1)) === q(pool1), '幂等调用不应改变手牌/池');
+    await check('C3 applyPlayerLoadout/applyAll 幂等：不重抽不改手牌/池', () => {
+        const cm=new CardManager(makeCardGame(null)); cm.game.deploymentConfig.loadouts=CARD_HAND_BOTH; cm.applyAllPlayerLoadouts();
+        const h1=cm.playerCards[1].slice(), h2=cm.playerCards[2].slice(), pub=cm.cardPool.slice(), t1=cm.playerCardPools[1].slice(), t2=cm.playerCardPools[2].slice();
+        assert(cm.applyPlayerLoadout(1)===false && cm.applyPlayerLoadout(2)===false && cm.applyAllPlayerLoadouts()===false, '重复调用应均false');
+        assert(q(cm.playerCards[1])===q(h1)&&q(cm.playerCards[2])===q(h2)&&q(cm.cardPool)===q(pub)&&q(cm.playerCardPools[1])===q(t1)&&q(cm.playerCardPools[2])===q(t2), '幂等调用改变状态');
         return '重复调用无变化';
     });
-    await check('C4 drawCard 只从自己的池抽；抽完不补充、返回 false', () => {
-        const cm = new CardManager(makeCardGame(null));
-        cm.game.deploymentConfig.loadouts = CARD_HAND_BOTH;
-        cm.applyAllPlayerLoadouts();
-        const drawn = [];
-        let sawDrawnFlag = false;
-        for (let i = 0; i < 10; i++) {
-            cm.hasDrawnCard = false;
-            // 只保留 1 张手牌，腾出空间；不改变池
-            cm.playerCards[1] = cm.playerCards[1].slice(0, 1);
-            const ok = cm.drawCard(1);
-            if (!ok) break;
-            drawn.push(cm.playerCards[1][cm.playerCards[1].length - 1]);
-            if (cm.hasDrawnCard === true) sawDrawnFlag = true;
-        }
-        assert(drawn.length > 0, '应至少抽到 1 张');
-        assert(drawn.every(c => CARD_HAND_P1.cards.includes(c)), '抽到未选卡: ' + q(drawn));
-        assert(sawDrawnFlag === true, '抽卡成功后 hasDrawnCard 应为 true');
-        // 把池抽干
-        cm.playerCardPools[1] = [];
-        cm.hasDrawnCard = false;
-        cm.playerCards[1] = [];
-        const keepAlert = cm.drawCard(1);
-        assert(keepAlert === false, '空池应无法抽卡');
-        return `抽到 ${drawn.length} 张均为所选卡：${q([...new Set(drawn)])}；空池拒绝`;
+    await check('C4 drawCard 从合并池抽并从正确库存扣除；抽完不补充', () => {
+        const cm=new CardManager(makeCardGame(null)); cm.game.deploymentConfig.loadouts=CARD_HAND_BOTH; cm.applyAllPlayerLoadouts();
+        cm.playerCards[1]=[]; cm.hasDrawnCard=false; cm._playerTouched[1]=true;
+        const pubBefore=cm.cardPool.length, tacBefore=cm.playerCardPools[1].length;
+        assert(cm.drawCard(1)===true, '应可抽1张');
+        const got=cm.playerCards[1][0];
+        assert((PUBLIC_SET.has(got) && cm.cardPool.length===pubBefore-1 && cm.playerCardPools[1].length===tacBefore) || (!PUBLIC_SET.has(got) && cm.cardPool.length===pubBefore && cm.playerCardPools[1].length===tacBefore-1), '扣除的库存来源不对: '+q({got,pubBefore,tacBefore}));
+        assert(cm.hasDrawnCard===true, 'hasDrawnCard应true');
+        // 抽干合并池：把两处库存都清空后不能再抽，也不扣标记
+        cm.cardPool=[]; cm.playerCardPools[1]=[]; cm.playerCards[1]=[]; cm.hasDrawnCard=false;
+        assert(cm.drawCard(1)===false && cm.playerCards[1].length===0 && cm.hasDrawnCard===false, '空池应拒绝且不置已抽标记');
+        return `抽到 ${got} 并只扣公共或个人库存之一；双空拒绝`;
     });
-    await check('C5 选卡中没有卡牌 → 空池、初始 0 手牌、不能抽卡', () => {
-        const noCard = loadoutWith({ cards: [] });
-        const game = makeCardGame({ 1: noCard });
-        const cm = new CardManager(game);
-        assert(cm.playerCards[1].length === 0, '空卡池初始手牌应为 0，实际 ' + cm.playerCards[1].length);
-        assert(cm.getCardPoolForPlayer(1).length === 0, '空卡池应返回空数组');
-        cm.hasDrawnCard = false;
-        assert(cm.drawCard(1) === false, '空卡池 drawCard 应返回 false');
-        return '0 手牌 / 空池 / drawCard=false';
+    await check('C5 公共库存真共享：P1抽走公共牌P2可见数同步减少；锦囊库存互不消耗', () => {
+        const cm=new CardManager(makeCardGame(null)); cm.game.deploymentConfig.loadouts=CARD_HAND_BOTH; cm.applyAllPlayerLoadouts();
+        cm._v2Applied[1]=true; cm._v2Applied[2]=true;
+        cm.cardPool=['sunshine']; cm.playerCardPools[1]=[]; cm.playerCardPools[2]=['battle_armor'];
+        cm.playerCards[1]=[]; cm.playerCards[2]=[]; cm.hasDrawnCard=false;
+        assert(cm.getCardPoolForPlayer(2).filter(id=>id==='sunshine').length===1, 'P2 抽前应能看到1张公共阳光');
+        assert(cm.drawCard(1)===true && cm.playerCards[1][0]==='sunshine' && cm.cardPool.length===0, 'P1 应抽走公共阳光');
+        assert(cm.getCardPoolForPlayer(2).filter(id=>id==='sunshine').length===0, 'P2 可见公共库存未同步减少');
+        cm.hasDrawnCard=false; cm.playerCards[2]=[];
+        assert(cm.drawCard(2)===true && cm.playerCards[2][0]==='battle_armor', 'P2 应仍能抽自己的锦囊');
+        assert(cm.playerCardPools[2].length===0, 'P2 锦囊扣完');
+        return 'P1抽公共→P2公共0；P2锦囊battle_armor仍独立抽到';
     });
-    await check('C6 ① 紧接损坏/读档 setCardsData：保留手牌，剩余池 = 所选卡池 − 手牌', () => {
-        const game = makeCardGame(null);
-        const cm = new CardManager(game);
-        game.deploymentConfig.loadouts = CARD_HAND_BOTH;
-        cm.setCardsData({ 1: ['battle_medic'], 2: [] }, []);
-        assert(q(cm.playerCards[1]) === q(['battle_medic']), '恢复的手牌不应被改写: ' + q(cm.playerCards[1]));
-        assert(cm.playerCards[2].length === 0, 'P2 空手牌应保持');
-        const p1Pool = cm.getCardPoolForPlayer(1);
-        // 池 = quick_action×2 + battle_medic×2 − 手牌 1 张 battle_medic = 2 quick + 1 medic
-        assert(p1Pool.length === 3 && p1Pool.filter(c => c === 'battle_medic').length === 1 && p1Pool.filter(c => c === 'quick_action').length === 2, 'P1 剩余池不对: ' + q(p1Pool));
-        assert(sameSet([...new Set(p1Pool)], ['quick_action', 'battle_medic']), 'P1 剩余池不应含未选卡');
-        assert(cm.getCardPoolForPlayer(2).length === 4 && cm.getCardPoolForPlayer(2).every(c => c === 'sunshine'), 'P2 剩余池应为 4 张 sunshine');
-        // applyPlayerLoadout 不应重抽已恢复的手牌
-        assert(cm.applyPlayerLoadout(1) === false, '快照恢复后 applyPlayerLoadout 应幂等');
-        assert(q(cm.playerCards[1]) === q(['battle_medic']), '快照手牌被重抽了');
-        return '手牌保留；P1 池 3 张（2+1），P2 池 4 张 sunshine';
+    await check('C6 快照读取：手牌/公共剩余/个人锦囊剩余全部按持久化恢复，不重抽', () => {
+        const game=makeCardGame(null); const cm=new CardManager(game); game.deploymentConfig.loadouts=CARD_HAND_BOTH;
+        cm.setCardsData({1:['battle_medic','sunshine'],2:['quick_action']}, ['global_view','sunshine'], {tacticPools:{1:['quick_action','battle_armor'],2:['battle_medic']}});
+        assert(q(cm.playerCards[1])===q(['battle_medic','sunshine']) && q(cm.playerCards[2])===q(['quick_action']), '恢复手牌被改: '+q(cm.playerCards));
+        assert(q(cm.cardPool)===q(['global_view','sunshine']), '公共剩余未按卡池恢复: '+q(cm.cardPool));
+        assert(q(cm.playerCardPools[1])===q(['quick_action','battle_armor']) && q(cm.playerCardPools[2])===q(['battle_medic']), '个人锦囊剩余未按卡池恢复: '+q(cm.playerCardPools));
+        assert(cm.applyPlayerLoadout(1)===false, '快照恢复后 applyPlayerLoadout 应幂等');
+        assert(q(cm.playerCards[1])===q(['battle_medic','sunshine']), '恢复手牌被重抽');
+        return '手牌/公共池/锦囊池原样恢复；幂等';
     });
-    await check('C7 ② 读档延迟 resync：setCardsData 先到、deploymentConfig 后恢复 → 剩余池仍正确', async () => {
-        const game = makeCardGame(null);
-        const cm = new CardManager(game);
-        // 模拟 save_manager：cards 先恢复，deploymentConfig 后恢复
-        cm.setCardsData({ 1: ['quick_action', 'quick_action'], 2: ['sunshine'] }, []);
-        game.deploymentConfig.loadouts = CARD_HAND_BOTH;
-        await sleep(40);
-        const p1Pool = cm.getCardPoolForPlayer(1);
-        assert(p1Pool.every(c => c === 'quick_action' || c === 'battle_medic') && p1Pool.filter(c => c === 'quick_action').length === 0 && p1Pool.filter(c => c === 'battle_medic').length === 2,
-            '延迟 resync 后 P1 池应为 quick×0 + medic×2，实际 ' + q(p1Pool));
-        assert(q(cm.playerCards[1]) === q(['quick_action', 'quick_action']), '延迟 resync 不应改手牌');
-        const p2Pool = cm.getCardPoolForPlayer(2);
-        assert(p2Pool.length === 3 && p2Pool.every(c => c === 'sunshine'), '延迟 resync 后 P2 池应为 3 张 sunshine，实际 ' + q(p2Pool));
-        assert(cm.applyPlayerLoadout(1) === false, 'resync 后 applyPlayerLoadout 应幂等');
-        return 'P1 pool quick×0 + medic×2（手牌2张quick）；P2 pool sunshine×3';
+    await check('C7 延迟 resync：setCardsData先到、deploymentConfig后恢复，仍采用持久化池', async () => {
+        const game=makeCardGame(null); const cm=new CardManager(game);
+        cm.setCardsData({1:['battle_medic','sunshine'],2:['quick_action','battle_armor']}, ['global_view','sunshine'], {tacticPools:{1:['quick_action','battle_armor'],2:['battle_medic']}});
+        game.deploymentConfig.loadouts=CARD_HAND_BOTH; await sleep(40);
+        assert(q(cm.playerCards[1])===q(['battle_medic','sunshine']) && q(cm.playerCards[2])===q(['quick_action','battle_armor']), '延迟resync改了手牌');
+        assert(q(cm.cardPool)===q(['global_view','sunshine']), '延迟resync改了公共池');
+        assert(q(cm.playerCardPools[1])===q(['quick_action','battle_armor']) && q(cm.playerCardPools[2])===q(['battle_medic']), '延迟resync个人池不对: '+q(cm.playerCardPools));
+        assert(cm.applyPlayerLoadout(1)===false, 'resync后应幂等');
+        return '延迟恢复：手牌/公共池/锦囊池仍正确';
     });
-    await check('C8 已动过手牌后换选卡：不重抽，保留手牌，池只含新选卡且扣除手牌', () => {
-        const cm = new CardManager(makeCardGame(null));
-        cm.game.deploymentConfig.loadouts = CARD_HAND_BOTH;
-        cm.applyAllPlayerLoadouts();
-        // 模拟已出牌/抽卡：手牌变成 2 张
-        cm.playerCards[1] = ['battle_medic', 'quick_action'];
-        cm._playerTouched[1] = true;
-        const next = loadoutWith({ cards: ['quick_action', 'sunshine'] }); // 仍在 12 槽内
-        cm.game.deploymentConfig.loadouts[1] = next;
-        const changed = cm.applyPlayerLoadout(1);
-        assert(changed === true, '换选卡应重建池');
-        assert(q(cm.playerCards[1]) === q(['battle_medic', 'quick_action']), '已动过的手牌不应被重抽: ' + q(cm.playerCards[1]));
-        const pool = cm.getCardPoolForPlayer(1);
-        assert(sameSet([...new Set(pool)], ['quick_action', 'sunshine']), '新池只应含新选卡: ' + q(pool));
-        // 新池 = quick 2 + sunshine 4 − 手牌中的 quick 1 = 1 quick + 4 sunshine
-        assert(pool.filter(c => c === 'quick_action').length === 1 && pool.filter(c => c === 'sunshine').length === 4, '扣除手牌后的池不对: ' + q(pool));
-        return '手牌保留；新池 quick×1 + sunshine×4';
+    await check('C8 已动过手牌后换锦囊：保留手牌，口袋只含新锦囊并扣同名，旧未选锦囊不返回', () => {
+        const cm=new CardManager(makeCardGame(null)); cm.game.deploymentConfig.loadouts={1:clone(CARD_HAND_BOTH[1]),2:clone(CARD_HAND_BOTH[2])}; cm.applyAllPlayerLoadouts();
+        cm.playerCards[1]=['battle_medic','quick_action']; cm._playerTouched[1]=true;
+        const p2hand=cm.playerCards[2].slice();
+        const next=loadoutWith({tactics:['battle_medic','battle_armor','fire_attack','voodoo_doll']});
+        cm.game.deploymentConfig.loadouts[1]=next;
+        assert(cm.applyPlayerLoadout(1)===true, '换锦囊应重建池');
+        assert(q(cm.playerCards[1])===q(['battle_medic','quick_action']) && q(cm.playerCards[2])===q(p2hand), '已动过的手牌不应被重抽，P2手牌也不应改变');
+        const t=cm.playerCardPools[1];
+        assert(t.every(c=>next.tactics.includes(c)), '玩家池含新选锦囊之外的牌: '+q(t));
+        assert(t.length===10 && countOfId(t,'battle_medic')===1 && countOfId(t,'battle_armor')===4 && countOfId(t,'fire_attack')===3 && countOfId(t,'voodoo_doll')===2, '新锦囊池数量不对: '+q(t));
+        assert(!cm.cardPool.includes('quick_action') && !cm.getCardPoolForPlayer(1).includes('quick_action'), '旧未选锦囊quick_action不应返回可抽池');
+        return '手牌保留；新池=medic×1+armor×4+fire×3+voodoo×2（无quick_action）';
+    });
+    await check('C9 SaveCodec：v2 cardStates.tacticPools 紧凑存档往返保留（公共池/个人锦囊池分别保存）', () => {
+        const SaveCodec = g('SaveCodec');
+        const src = { type:'game_save', version:'1.0', gameMode:'deployment', gridSizeX:10, gridSizeY:10, pieces:[], grid:[], bases:{}, trainingCamps:{}, campfires:{}, playerStats:{1:{},2:{}}, cards:{1:['sunshine'],2:['quick_action']}, cardPool:['global_view','sunshine'], cardStates:{hasDrawnCard:true, temporaryCards:{1:[],2:[]}, tacticPools:{1:['quick_action','battle_armor'],2:['battle_medic']}}, deploymentConfig:{ loadouts: CARD_HAND_BOTH } };
+        const compact = JSON.parse(JSON.stringify(SaveCodec.toCompact(src)));
+        assert(compact.cs && compact.cs.tp && q(compact.cs.tp[1]) === q(['quick_action','battle_armor']) && q(compact.cs.tp[2]) === q(['battle_medic']), '紧凑存档未保留tacticPools: ' + q(compact.cs));
+        const back = SaveCodec.fromCompact(compact);
+        assert(back.cardPool && q(back.cardPool) === q(['global_view','sunshine']), '紧凑恢复公共池不对: ' + q(back.cardPool));
+        assert(back.cardStates && q(back.cardStates.tacticPools[1]) === q(['quick_action','battle_armor']) && q(back.cardStates.tacticPools[2]) === q(['battle_medic']), '紧凑恢复个人锦囊池不对: ' + q(back.cardStates));
+        assert(back.deploymentConfig && back.deploymentConfig.loadouts[1].version === 2 && q(back.deploymentConfig.loadouts[1].tactics) === q(P1_TACTICS), '紧凑存档v2 loadout丢失: ' + q(back.deploymentConfig) + ' / want ' + q(P1_TACTICS));
+        return 'SaveCodec往返：cardPool(公共) + tacticPools(1/2) + v2 loadout 全保留';
     });
 }
 
 /* ───────────────────────── 6. BuildingManager ───────────────────────── */
 const BUILD_LOADOUT = loadoutWith({
-    units: ['spearman', 'shield_bearer', 'sword_warrior', 'archer', 'crossbowman', 'axe_warrior', 'knight_apprentice', 'cavalry'],
-    cards: ['battle_medic', 'quick_action'],
-    buildings: ['campfire', 'wall']
+    units: ['spearman', 'shield_bearer', 'crossbowman', 'archer'],
+    buildings: ['campfire', 'wall'],
+    tactics: ['battle_medic', 'quick_action', 'battle_armor', 'fire_attack']
 });
 function makeBuildingGame(loadouts) {
     const game = {
@@ -582,15 +594,15 @@ async function testAIDeployment() {
         assert(game.skipped === 1 && game.isPreparationPhase === false, 'AI 布阵后应自动跳过准备阶段');
         return `${placed.length} 个单位：${q([...new Set(placed.map(p => p.type))])}`;
     });
-    await check('A2 受限 loadout（只有 healer/cavalry）：不硬编码偷放，走兜底单兵仍能完成布阵', async () => {
-        const loadout = { units: ['healer', 'cavalry'], cards: DL.cards.slice(0, 7).map(c => c.id), buildings: ['campfire', 'wall', 'arrow_tower'] };
-        assert(DL.validateLoadout(loadout).valid, '测试 loadout 应为 12 项: ' + TOTAL(loadout));
+    await check('A2 受限 loadout（3单位+3建筑，healer/cavalry/knight）：不硬编码偷放，走兜底单兵仍能完成布阵', async () => {
+        const loadout = { version: 2, units: ['healer', 'cavalry', 'knight'], buildings: ['campfire', 'wall', 'arrow_tower'], tactics: DL.TACTIC_CARD_IDS.slice(0, 4) };
+        assert(DL.validateLoadout(loadout).valid, '测试 loadout 应为 v2 6+4: ' + q(DL.validateLoadout(loadout).errors));
         const { game, placed } = makeAIGame(loadout);
         const ai = new AIDeploymentManager(game);
         ai.executeDeployment();
         await sleep(650);
         assert(placed.length > 0, '兜底单兵应至少放置一个可用单位');
-        assert(placed.every(p => p.type === 'healer' || p.type === 'cavalry'), '只应部署 loadout 中单位: ' + q(placed.map(p => p.type)));
+        assert(placed.every(p => loadout.units.includes(p.type)), '只应部署 loadout 中单位: ' + q(placed.map(p => p.type)));
         assert(game.skipped === 1, '应自动跳过准备阶段');
         return `兜底放置 ${placed.length} 个（${q([...new Set(placed.map(p => p.type))])}）`;
     });
@@ -650,7 +662,7 @@ async function testNewGameAndOnline() {
         assert(q(game.deploymentConfig.loadouts) === q(saved), '读档 loadout 被改');
         return '热座双方写入；单方兼容；读档不覆盖';
     });
-    await check('N2 人机：AI 自动补齐恰好 12 项（非全量），不会让 AI 走 legacy 全量', () => {
+    await check('N2 人机：AI 自动补齐合法6+4（非全量），不会让 AI 走 legacy 全量', () => {
         sessionStorageStub.clear();
         const l1 = DL.generateDefaultLoadout();
         DL.writeStoredLoadouts({ 1: l1 });
@@ -659,11 +671,11 @@ async function testNewGameAndOnline() {
         assert(game._applyDeploymentLoadoutsForNewGame() === true, '应写入');
         assert(q(game.deploymentConfig.loadouts[1]) === q(l1), 'P1 应保持玩家所选');
         const ai = game.deploymentConfig.loadouts[2];
-        assert(ai && DL.validateLoadout(ai).valid && TOTAL(ai) === 12, 'AI loadout 应恰好 12: ' + q(ai));
+        assert(ai && DL.validateLoadout(ai).valid && TOTAL(ai) === 10, 'AI loadout 应合法6+4: ' + q(ai));
         assert(ai.units.length < 14, 'AI 不应全选单位');
-        return `P1 8/2/2；AI ${ai.units.length} 单位+${ai.buildings.length} 建筑+${ai.cards.length} 卡`;
+        return `P1 5单位/1建筑/4锦囊；AI ${ai.units.length} 单位+${ai.buildings.length} 建筑+${ai.tactics.length} 锦囊`;
     });
-    await check('N3 AI 对战：双方自动秘密选卡（无需 session），均恰好 12 项', () => {
+    await check('N3 AI 对战：双方自动秘密选卡（无需 session），均合法6+4', () => {
         sessionStorageStub.clear();
         const game = makeNewGameInstance();
         game.aiVersusAi = true; game.gameModeType = 'ai_vs_ai'; game.aiPlayerId = 0;
@@ -864,7 +876,7 @@ async function testSmallMap() {
 
 /* ───────────────────────── 运行 ───────────────────────── */
 (async () => {
-    console.log('══════ 大更新：12 卡槽选卡系统 / 隐藏经营 / 10×10 地图 ══════');
+    console.log('══════ 大更新：v2 6+4 选卡/卡池系统 / 隐藏经营 / 10×10 地图 ══════');
     try {
         await testCatalog();
         await testValidation();
@@ -881,6 +893,6 @@ async function testSmallMap() {
         console.error('测试脚本异常:', e && e.stack || e);
     }
     console.log('\n' + '─'.repeat(64));
-    console.log(`12 卡槽选卡系统测试结果: ${passed} 通过 / ${failed} 失败`);
+    console.log(`6+4 选卡/卡池系统测试结果: ${passed} 通过 / ${failed} 失败`);
     process.exit(failed ? 1 : 0);
 })();

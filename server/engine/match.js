@@ -413,6 +413,10 @@ class AuthoritativeMatch {
         if (save.cardStates && save.cardStates.temporaryCards && typeof save.cardStates.temporaryCards === 'object') {
             save.cardStates.temporaryCards[other] = [];
         }
+        // v3.1：对手的锦囊剩余池属隐藏信息，不下发；公共共享池 save.cardPool 可保留。
+        if (save.cardStates && save.cardStates.tacticPools && typeof save.cardStates.tacticPools === 'object') {
+            save.cardStates.tacticPools[other] = [];
+        }
         // 3.0 秘密选卡：对手的 12 卡槽 loadout 不下发（只保留自己的；旧存档无 loadouts 则无需处理）
         if (save.deploymentConfig && save.deploymentConfig.loadouts && typeof save.deploymentConfig.loadouts === 'object') {
             // 必须深拷贝：createSaveData 的 deploymentConfig 是浅拷贝，loadouts 与 game.deploymentConfig 共用引用；
@@ -1110,39 +1114,20 @@ class AuthoritativeMatch {
         const raw = intent && (intent.loadout || intent.data || null);
         if (!raw || typeof raw !== 'object') return { code: 'bad_loadout', error: '选卡数据格式错误' };
         const DL = this._loadoutApi();
-        let normalized = null;
+        let normalized = null, v = null;
         if (DL && typeof DL.normalizeLoadout === 'function') {
             try { normalized = DL.normalizeLoadout(raw); } catch (_) { normalized = null; }
+            try { v = DL.validateLoadout(raw); } catch (_) { v = null; }
         }
-        if (!normalized || !Array.isArray(normalized.units) || !Array.isArray(normalized.cards) || !Array.isArray(normalized.buildings)) {
-            return { code: 'bad_loadout', error: '选卡数据缺失或结构错误' };
+        if (!normalized || normalized.version !== 2 || !v || v.valid !== true) {
+            return { code: 'bad_loadout', error: (v && v.errors && v.errors[0]) || '选卡必须是6个单位/建筑槽+4个锦囊槽的 v2 数据' };
         }
-        // 去重 + 只保留目录内类型 + 恰好 12 槽
-        const uniq = a => Array.from(new Set(a.map(x => String(x || '')).filter(Boolean)));
-        normalized = { units: uniq(normalized.units), cards: uniq(normalized.cards), buildings: uniq(normalized.buildings) };
-        const catalog = {
-            units: DL && DL.units ? new Set(DL.units.map(x => String(x.id || x))) : null,
-            cards: DL && DL.cards ? new Set(DL.cards.map(x => String(x.id || x))) : null,
-            buildings: DL && DL.buildings ? new Set(DL.buildings.map(x => String(x.id || x))) : null
-        };
-        for (const k of ['units', 'cards', 'buildings']) {
-            if (catalog[k] && normalized[k].some(id => !catalog[k].has(id))) {
-                return { code: 'bad_loadout', error: `选卡含未知类型: ${k}` };
-            }
-        }
-        const total = normalized.units.length + normalized.cards.length + normalized.buildings.length;
-        if (total !== 12) return { code: 'bad_loadout', error: `选卡必须恰好 12 种（当前 ${total}）` };
-        if (DL && typeof DL.validateLoadout === 'function') {
-            let v = null;
-            try { v = DL.validateLoadout(normalized); } catch (_) { v = null; }
-            if (v === false || (v && (v.ok === false || v.valid === false))) {
-                return { code: 'bad_loadout', error: (v && (v.error || (v.errors && v.errors[0]))) || '选卡不合法' };
-            }
-        }
+        // 只重新组装合法字段，丢弃额外键。
+        normalized = { version: 2, units: normalized.units.slice(), buildings: normalized.buildings.slice(), tactics: normalized.tactics.slice() };
         const cfg = this.game.deploymentConfig = this.game.deploymentConfig || {};
         cfg.loadouts = cfg.loadouts || {};
         const prev = cfg.loadouts[pid];
-        if (prev && JSON.stringify({ units: prev.units || [], cards: prev.cards || [], buildings: prev.buildings || [] }) !== JSON.stringify(normalized)) {
+        if (prev && JSON.stringify({ version: prev.version, units: prev.units || [], buildings: prev.buildings || [], tactics: prev.tactics || [] }) !== JSON.stringify({ version: normalized.version, units: normalized.units, buildings: normalized.buildings, tactics: normalized.tactics })) {
             return { code: 'loadout_locked', error: '本局选卡已提交，不能更换' };
         }
         this.loadoutMode = true;

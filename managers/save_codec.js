@@ -669,6 +669,12 @@ class SaveCodec {
                 }
                 if (Object.keys(tc).length > 0) c.cs.tc = tc;
             }
+            if (saveData.cardStates.tacticPools) {
+                c.cs.tp = {
+                    1: Array.isArray(saveData.cardStates.tacticPools[1]) ? saveData.cardStates.tacticPools[1] : [],
+                    2: Array.isArray(saveData.cardStates.tacticPools[2]) ? saveData.cardStates.tacticPools[2] : []
+                };
+            }
             if (Object.keys(c.cs).length === 0) delete c.cs;
         }
 
@@ -818,6 +824,7 @@ class SaveCodec {
         if (c.cs) {
             saveData.cardStates.hasDrawnCard = c.cs.hd || false;
             saveData.cardStates.temporaryCards = c.cs.tc || { 1: [], 2: [] };
+            if (c.cs.tp) saveData.cardStates.tacticPools = { 1: Array.isArray(c.cs.tp[1]) ? c.cs.tp[1].slice() : [], 2: Array.isArray(c.cs.tp[2]) ? c.cs.tp[2].slice() : [] };
         }
 
         if (c.ai) saveData.actionPointIncrement = c.ai;

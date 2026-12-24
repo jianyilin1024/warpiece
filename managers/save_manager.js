@@ -121,6 +121,11 @@ class SaveManager {
             temporaryCards: {
                 1: [...this.game.cardManager.temporaryCards[1]],
                 2: [...this.game.cardManager.temporaryCards[2]]
+            },
+            // v3.1：v2 每玩家独立锦囊剩余池（共享公共池仍由 cardPool 保存）
+            tacticPools: {
+                1: Array.isArray(this.game.cardManager.playerCardPools && this.game.cardManager.playerCardPools[1]) ? [...this.game.cardManager.playerCardPools[1]] : [],
+                2: Array.isArray(this.game.cardManager.playerCardPools && this.game.cardManager.playerCardPools[2]) ? [...this.game.cardManager.playerCardPools[2]] : []
             }
         };
         
@@ -713,7 +718,7 @@ class SaveManager {
             roundNumberEl.textContent = this.game.turnManager.roundNumber || 1;
         }
         
-        this.game.cardManager.setCardsData(saveData.cards || { 1: [], 2: [] }, saveData.cardPool || []);
+        this.game.cardManager.setCardsData(saveData.cards || { 1: [], 2: [] }, saveData.cardPool || [], saveData.cardStates || null);
         
         if (saveData.cardStates) {
             this.game.cardManager.hasDrawnCard = saveData.cardStates.hasDrawnCard || false;
