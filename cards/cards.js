@@ -1057,6 +1057,8 @@ class CardManager {
         }
         
         this.playerCards[currentPlayer].push(drawnCardId);
+        // 本地调试音频监听用；无监听者时事件总线是空操作，不参与权威结算
+        try { if (typeof eventBus !== 'undefined' && eventBus && typeof eventBus.emit === 'function') eventBus.emit('card:draw', { playerId: currentPlayer, cardId: drawnCardId }); } catch (_) { /* ignore */ }
         
         this.hasDrawnCard = true;
         this._playerTouched[currentPlayer] = true;

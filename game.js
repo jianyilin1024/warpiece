@@ -550,6 +550,12 @@ class WarPieceGame {
                 window.UISettings.onGameReady(this);
             }
         } catch (e) { console.warn('[UI Settings] 初始化同步失败:', e && e.message); }
+        // 开发者本地音频调试：只刷新本机试听状态，不进入存档/权威（普通玩家为 no-op）
+        try {
+            if (typeof window !== 'undefined' && window.AudioDebug && typeof window.AudioDebug.onGameReady === 'function') {
+                window.AudioDebug.onGameReady(this);
+            }
+        } catch (e) { console.warn('[AudioDebug] 初始化同步失败:', e && e.message); }
         // 本机热座/人机：挂载刷新自动续玩（在线由服务器断线续玩处理，不参与）
         try {
             if (!this.isOnlineMode && !this.isServerMode && typeof window !== 'undefined' &&

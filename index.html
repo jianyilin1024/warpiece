@@ -24,6 +24,7 @@
     <link rel="stylesheet" href="styles/loading.css">
     <link rel="stylesheet" href="styles/random-map.css">
     <link rel="stylesheet" href="styles/settings.css">
+    <link rel="stylesheet" href="styles/audio_debug.css">
     <link rel="stylesheet" href="styles/controls.css">
     <link rel="stylesheet" href="styles/messages.css">
     <link rel="stylesheet" href="styles/notices.css">
@@ -388,6 +389,8 @@
     <script src="ui/projection_manager.js"></script>
     <!-- 账号登录弹窗（游戏页隐藏右上角账号条；存档按账号保存在本机，未登录点存档会打开此弹窗） -->
     <script src="ui/account_panel.js"></script>
+    <!-- 开发者本地音频调试（仅开发者账号可见/可听；只写 localStorage，不发网络） -->
+    <script src="managers/audio_debug_manager.js"></script>
     
     <!-- 管理配置（必须在所有类定义之后，game.js 之前） -->
     <script src="managers/manager_config.js"></script>

@@ -362,14 +362,17 @@ async function testCardManager() {
         const cm=new CardManager(makeCardGame(null)); cm.game.deploymentConfig.loadouts=CARD_HAND_BOTH; cm.applyAllPlayerLoadouts();
         cm.playerCards[1]=[]; cm.hasDrawnCard=false; cm._playerTouched[1]=true;
         const pubBefore=cm.cardPool.length, tacBefore=cm.playerCardPools[1].length;
+        const drawEvents=[]; const offDraw=g('eventBus').on('card:draw', d => drawEvents.push(d));
         assert(cm.drawCard(1)===true, '应可抽1张');
         const got=cm.playerCards[1][0];
+        assert(drawEvents.length===1 && drawEvents[0].cardId===got && drawEvents[0].playerId===1, 'drawCard成功应发出本地card:draw事件(供调试音频用): '+q(drawEvents));
         assert((PUBLIC_SET.has(got) && cm.cardPool.length===pubBefore-1 && cm.playerCardPools[1].length===tacBefore) || (!PUBLIC_SET.has(got) && cm.cardPool.length===pubBefore && cm.playerCardPools[1].length===tacBefore-1), '扣除的库存来源不对: '+q({got,pubBefore,tacBefore}));
         assert(cm.hasDrawnCard===true, 'hasDrawnCard应true');
         // 抽干合并池：把两处库存都清空后不能再抽，也不扣标记
         cm.cardPool=[]; cm.playerCardPools[1]=[]; cm.playerCards[1]=[]; cm.hasDrawnCard=false;
         assert(cm.drawCard(1)===false && cm.playerCards[1].length===0 && cm.hasDrawnCard===false, '空池应拒绝且不置已抽标记');
-        return `抽到 ${got} 并只扣公共或个人库存之一；双空拒绝`;
+        assert(drawEvents.length===1, '抽牌失败不应再发card:draw事件'); offDraw();
+        return `抽到 ${got} 并只扣公共或个人库存之一；card:draw事件1次；双空拒绝`;
     });
     await check('C5 公共库存真共享：P1抽走公共牌P2可见数同步减少；锦囊库存互不消耗', () => {
         const cm=new CardManager(makeCardGame(null)); cm.game.deploymentConfig.loadouts=CARD_HAND_BOTH; cm.applyAllPlayerLoadouts();

@@ -1,0 +1,37 @@
+/* audio_debug.css — 设置面板里的开发者音频调试区（仅开发者可见；本机声音，不联网） */
+.settings-section.audio-debug-section {
+    margin-top: 6px; padding: 12px 10px 11px; border: 1px solid var(--s-active-border, #f0d58c); border-radius: 10px;
+    background: rgba(240, 213, 140, 0.055);
+}
+.settings-section.audio-debug-section[hidden] { display: none !important; }
+.audio-debug-section .settings-section-title { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 0 0 4px; color: var(--s-accent, #f0d58c); }
+.audio-debug-badge { display: inline-block; padding: 1px 6px; border: 1px solid var(--s-active-border, #f0d58c); border-radius: 99px; font-size: 10px; line-height: 1.6; font-weight: 400; letter-spacing: .3px; color: var(--s-accent, #f0d58c); }
+.audio-debug-sub { margin: 0 0 8px; font-size: 11px; line-height: 1.45; color: var(--s-muted, #93a6c2); }
+.audio-debug-section .settings-check-row.audio-debug-row { padding: 5px 0; border-top: 1px solid var(--s-line, rgba(160,185,220,.16)); }
+.audio-debug-field { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 4px 0; font-size: 12px; color: var(--s-text, #e6eefb); }
+.audio-debug-field label { display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 8px; }
+.audio-debug-field output { color: var(--s-accent, #f0d58c); font-variant-numeric: tabular-nums; font-size: 11px; }
+#audio-debug-bgm { flex: 1 1 180px; min-width: 0; height: 28px; padding: 0 4px; border-radius: 6px; border: 1px solid var(--s-border, rgba(160,185,220,.28)); background: #0f1c2f; color: var(--s-text, #e6eefb); font: 11px/1.2 'Segoe UI','Microsoft YaHei',sans-serif; color-scheme: dark; }
+#audio-debug-bgm option { background: #0f1c2f; color: #e6eefb; }
+.audio-debug-field input[type=range] { width: 100%; float: none; height: 18px; margin: 0; accent-color: var(--s-accent, #f0d58c); cursor: pointer; }
+.audio-debug-mini { height: 26px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--s-border, rgba(160,185,220,.28)); background: var(--s-btn-bg, rgba(255,255,255,.045)); color: var(--s-text, #e6eefb); font: 11px/1 'Segoe UI','Microsoft YaHei',sans-serif; cursor: pointer; }
+.audio-debug-mini:hover:not(:disabled) { background: var(--s-btn-hover, rgba(255,255,255,.1)); border-color: var(--s-accent, #f0d58c); }
+.audio-debug-mini:disabled { opacity: .4; cursor: not-allowed; }
+.audio-debug-sfx-title { margin: 7px 0 4px; font-size: 12px; font-weight: 600; color: var(--s-text, #e6eefb); }
+.audio-debug-sfx-title span { margin-left: 5px; font-size: 10px; font-weight: 400; color: var(--s-muted, #93a6c2); }
+.audio-debug-sfx-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.audio-debug-sfx-btn { min-height: 28px; padding: 3px 5px; border-radius: 5px; border: 1px solid var(--s-line, rgba(160,185,220,.16)); background: rgba(255,255,255,.035); color: var(--s-text, #e6eefb); font: 11px/1.2 'Segoe UI','Microsoft YaHei',sans-serif; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.audio-debug-sfx-btn:hover:not(:disabled) { background: var(--s-active-bg, rgba(240,213,140,.16)); border-color: var(--s-accent, #f0d58c); color: var(--s-accent, #f0d58c); }
+.audio-debug-sfx-btn:active:not(:disabled) { transform: translateY(1px); }
+.audio-debug-sfx-btn:disabled { opacity: .4; cursor: not-allowed; }
+.audio-debug-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.audio-debug-status { margin-top: 7px; padding: 6px 8px; border-radius: 6px; border: 1px dashed var(--s-line, rgba(160,185,220,.16)); font-size: 11px; line-height: 1.45; color: var(--s-muted, #93a6c2); }
+html.theme-parchment .audio-debug-section .settings-section-title,
+html.theme-parchment .audio-debug-badge { color: #6b300b; }
+html.theme-parchment .audio-debug-badge { border-color: #9b2c2c; }
+html.theme-parchment #audio-debug-bgm option { background: #f8eedb; color: #2a1c12; }
+html.theme-parchment #audio-debug-bgm { background: #f8eedb; color: #2a1c12; border-color: #8f6f45; color-scheme: light; }
+html.theme-parchment .audio-debug-sfx-btn { background: #f7ecd5; color: #332012; border-color: #bf9a61; }
+html.theme-parchment .audio-debug-sfx-btn:hover:not(:disabled) { background: #fff7e7; color: #6b300b; border-color: #9b2c2c; }
+html.theme-parchment .audio-debug-mini { background: #f7ecd5; color: #332012; border-color: #bf9a61; }
+@media (max-width: 520px) { .audio-debug-sfx-grid { grid-template-columns: 1fr; } }
