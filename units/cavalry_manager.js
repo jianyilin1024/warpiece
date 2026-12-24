@@ -537,6 +537,10 @@ class CavalryManager extends UnitManager {
     
     fireArrow(piece, targetRow, targetCol, callback) {
         const rotation = Math.atan2(targetRow - piece.row, targetCol - piece.col) * 180 / Math.PI;
+        try {
+            if (typeof wpAudioCue === 'function') wpAudioCue('bow_release');
+            setTimeout(() => { try { if (typeof wpAudioCue === 'function') wpAudioCue('arrow_whoosh'); } catch (_) {} }, 120);
+        } catch (_) {}
         return this.flyProjectile({
             image: 'images/armor and weapon/bow_flash/arrow.png',
             className: 'arrow-projectile',

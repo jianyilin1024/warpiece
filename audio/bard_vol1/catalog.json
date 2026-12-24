@@ -1,6 +1,6 @@
 {
   "title": "War Piece · 羊皮纸与青铜战阵",
-  "version": "1.0",
+  "version": "1.1",
   "license": "Produced locally with Stable Audio 3 (Medium + Small-SFX). Stability AI Community License applies to the model weights; review before public/commercial distribution.",
   "assetBase": "audio/bard_vol1/",
   "music": [
@@ -66,9 +66,9 @@
     {
       "id": "card_draw",
       "label": "抽牌 · 羊皮纸",
-      "use": "选卡 / 抽牌 / 锦囊入手",
-      "duration": 1.083,
-      "file": "sfx/sfx_card_draw_parchment.ogg"
+      "use": "选卡 / 抽牌 / 锦囊入手 · 柔声",
+      "duration": 1.006,
+      "file": "sfx/sfx_card_draw_soft.ogg"
     },
     {
       "id": "banner_plant",
@@ -87,30 +87,23 @@
     {
       "id": "swords_clash",
       "label": "刀剑相击",
-      "use": "近战 / 格挡 / 斗将",
+      "use": "格挡 / 斗将 / 金属碰撞",
       "duration": 0.721,
       "file": "sfx/sfx_swords_clash.ogg"
     },
     {
       "id": "crossbow_bolt",
       "label": "弩箭离弦",
-      "use": "床弩 / 弓弩发射与命中",
+      "use": "弩手发射（旧版复合音）",
       "duration": 0.654,
       "file": "sfx/sfx_crossbow_bolt.ogg"
     },
     {
       "id": "armor_step",
       "label": "甲靴踏石",
-      "use": "选中 / 单步 / 落子",
+      "use": "选中 / 单步",
       "duration": 1.035,
       "file": "sfx/sfx_armor_step.ogg"
-    },
-    {
-      "id": "fire_spell",
-      "label": "火攻起焰",
-      "use": "火攻 / 灼烧",
-      "duration": 2.5,
-      "file": "sfx/sfx_fire_spell.ogg"
     },
     {
       "id": "rain_spell",
@@ -146,19 +139,132 @@
       "use": "收入 / 以战养战",
       "duration": 1.31,
       "file": "sfx/sfx_gold_coins.ogg"
+    },
+    {
+      "id": "arrow_hit",
+      "label": "箭矢命中",
+      "use": "箭矢刺中敌人 / 盾 / 木石",
+      "duration": 0.183,
+      "file": "sfx/sfx_arrow_hit.ogg",
+      "round2": true
+    },
+    {
+      "id": "melee_hit",
+      "label": "近战命中",
+      "use": "冷兵器刺中敌人",
+      "duration": 0.578,
+      "file": "sfx/sfx_melee_hit.ogg",
+      "round2": true
+    },
+    {
+      "id": "bow_release",
+      "label": "弓弦放箭",
+      "use": "弓手 / 骑射放箭",
+      "duration": 0.796,
+      "file": "sfx/sfx_bow_release.ogg",
+      "round2": true
+    },
+    {
+      "id": "arrow_whoosh",
+      "label": "箭矢破空",
+      "use": "箭矢飞行 / 破空声",
+      "duration": 0.625,
+      "file": "sfx/sfx_arrow_whoosh.ogg",
+      "round2": true
+    },
+    {
+      "id": "crossbow_wind",
+      "label": "弩手上弦",
+      "use": "弩手装填 / 棘轮上弦",
+      "duration": 1.424,
+      "file": "sfx/sfx_crossbow_wind.ogg",
+      "round2": true
+    },
+    {
+      "id": "ballista_wind",
+      "label": "床弩上弦",
+      "use": "床弩逐段拉弦 / 绞盘",
+      "duration": 3,
+      "file": "sfx/sfx_ballista_wind.ogg",
+      "round2": true
+    },
+    {
+      "id": "ballista_fire",
+      "label": "床弩发射",
+      "use": "床弩满弦发射 / 后坐",
+      "duration": 0.928,
+      "file": "sfx/sfx_ballista_fire.ogg",
+      "round2": true
+    },
+    {
+      "id": "ballista_pierce",
+      "label": "床弩贯穿",
+      "use": "床弩贯穿护甲 / 木盾",
+      "duration": 1.001,
+      "file": "sfx/sfx_ballista_pierce.ogg",
+      "round2": true
+    },
+    {
+      "id": "mage_cast",
+      "label": "法师施法",
+      "use": "魔法师发射奥术法术",
+      "duration": 1.297,
+      "file": "sfx/sfx_mage_cast.ogg",
+      "round2": true
+    },
+    {
+      "id": "heal_spell",
+      "label": "治疗法术",
+      "use": "治疗师施放 / 生命回复",
+      "duration": 1.855,
+      "file": "sfx/sfx_heal_spell.ogg",
+      "round2": true
+    },
+    {
+      "id": "meteor_impact",
+      "label": "陨石坠地",
+      "use": "光武附体陨石落地 / 重爆",
+      "duration": 2.231,
+      "file": "sfx/sfx_meteor_impact.ogg",
+      "round2": true
+    },
+    {
+      "id": "unit_deploy",
+      "label": "单位部署",
+      "use": "准备阶段把单位放上棋盘",
+      "duration": 0.856,
+      "file": "sfx/sfx_unit_deploy.ogg",
+      "round2": true
+    },
+    {
+      "id": "building_place",
+      "label": "建筑放置",
+      "use": "篝火 / 城墙 / 箭塔放置",
+      "duration": 0.945,
+      "file": "sfx/sfx_building_place.ogg",
+      "round2": true
+    },
+    {
+      "id": "fire_burn",
+      "label": "火攻 · 燃烧蔓延",
+      "use": "火攻后的持续燃烧 / 噼啪",
+      "duration": 2.615,
+      "file": "sfx/sfx_fire_burning.ogg",
+      "round2": true
     }
   ],
   "eventRules": {
     "turn:start": "war_drum_horn (×0.45)",
     "preparation:complete": "war_drum_horn (×0.8)",
     "piece:select": "armor_step (×0.32)",
-    "piece:place": "armor_step (×0.5)",
+    "piece:place": "unit_deploy (×0.8)",
     "piece:death": "swords_clash (×0.6)",
     "card:draw": "card_draw (×0.9)",
     "card:discard": "card_draw (×0.45)",
-    "card:use.fire_attack": "fire_spell (×0.8)",
+    "card:use.fire_attack": "fire_burn (×0.8)",
     "card:use.eternal_night": "night_curse (×0.85)",
     "card:use.sunshine": "sun_blessing (×0.8)",
-    "card:use.light_possession": "sun_blessing (×0.5)"
+    "card:use.light_possession": "sun_blessing (×0.5)",
+    "audio:cue": "arrow_hit / melee_hit / bow_release / arrow_whoosh / crossbow_wind / ballista_wind / ballista_fire / ballista_pierce / mage_cast / heal_spell / meteor_impact / building_place / banner_plant (AudioDebug.emitCue)"
   }
 }

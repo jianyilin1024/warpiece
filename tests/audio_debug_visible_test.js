@@ -39,7 +39,7 @@ function assert(c,m){ if(!c) throw new Error(m||'断言失败'); } function q(v)
 
         console.log('\n开发者本地音频调试（真实 Edge）\n'+'='.repeat(68));
 
-        await check('D1 资源真实服务/目录：18个OGG 200；开发者设置区可见，6曲+off与12试听按钮',async()=>{
+        await check('D1 资源真实服务/目录：31个OGG（抽查200）；开发者设置区可见，6曲+off与25试听按钮',async()=>{
             const urls=['audio/bard_vol1/music/01_war_piece_theme_loop.ogg','audio/bard_vol1/sfx/sfx_swords_clash.ogg']; for(const u of urls){ const r=await fetch(base+'/'+u); assert(r.ok && Number(r.headers.get('content-length')||1)>0,'静态音频不可用: '+u+' '+r.status); }
             await injectAccount(dev); await goto(base+'/index.html'); await waitDevReady();
             await evalJS(`UISettings.open(); document.getElementById('audio-debug-section').scrollIntoView({block:'start'}); true`); await sleep(350);
@@ -47,8 +47,8 @@ function assert(c,m){ if(!c) throw new Error(m||'断言失败'); } function q(v)
             try { const shot=await cdp.send('Page.captureScreenshot',{format:'png'}); fs.mkdirSync(path.join(ROOT,'.out/qa/v31-turn110'),{recursive:true}); fs.writeFileSync(path.join(ROOT,'.out/qa/v31-turn110/audio-debug-settings.png'),Buffer.from(shot.data,'base64')); } catch(_) {}
             const ui=await evalJS(`(() => { const s=document.getElementById('audio-debug-section'); return { title:(s.querySelector('.settings-section-title')||{}).textContent||'', badge:(s.querySelector('.audio-debug-badge')||{}).textContent||'', opts:[...s.querySelectorAll('#audio-debug-bgm option')].map(o=>o.value), btns:[...s.querySelectorAll('.audio-debug-sfx-btn')].map(b=>b.getAttribute('data-sfx-id')), hidden:s.hidden, text:s.textContent.includes('不发送给对手') }; })()`);
             assert(ui.hidden===false && /音频调试/.test(ui.title) && /开发者/.test(ui.badge) && ui.text,'设置音频调试区块文案/显隐不对: '+q(ui));
-            assert(ui.opts.length===7 && ui.opts[0]==='off' && ui.opts.includes('theme_loop') && ui.opts.includes('night_master'),'BGM选项不对: '+q(ui.opts)); assert(ui.btns.length===12 && ui.btns.includes('fire_spell') && ui.btns.includes('gold_coins'),'音效试听按钮不齐: '+q(ui.btns));
-            return '2个OGG HTTP200；音频调试/开发者·仅本机；7 BGM选项+12试听';
+            assert(ui.opts.length===7 && ui.opts[0]==='off' && ui.opts.includes('theme_loop') && ui.opts.includes('night_master'),'BGM选项不对: '+q(ui.opts)); assert(ui.btns.length===25 && ui.btns.includes('arrow_hit') && ui.btns.includes('ballista_pierce') && ui.btns.includes('meteor_impact') && ui.btns.includes('fire_burn') && ui.btns.includes('gold_coins') && !ui.btns.includes('fire_spell'),'25音效试听按钮不齐/旧火攻仍在: '+q(ui.btns));
+            return '2个OGG HTTP200；音频调试/开发者·仅本机；7 BGM选项+25试听（含新战斗音效，旧火攻已移除）';
         });
 
         await check('D2 默认本地播放：开发者进入后自动 theme_loop ×0.45，真实Audio src/loop/音量/未暂停',async()=>{
@@ -66,10 +66,10 @@ function assert(c,m){ if(!c) throw new Error(m||'断言失败'); } function q(v)
             return '切 night_master→旧暂停/新main loop=false；实时音量 .5/.6；off立即停';
         });
 
-        await check('D4 12枚试听可点：点击「求雨」创建对应SFX并按sfxVolume播放，不loop',async()=>{
+        await check('D4 25枚试听可点：点击「求雨」创建对应SFX并按sfxVolume播放，不loop',async()=>{
             assert(await evalJS(`(() => { const b=document.querySelector('.audio-debug-sfx-btn[data-sfx-id="rain_spell"]'); if(!b)return false; b.click(); return true; })()`),'找不到求雨试听按钮'); await sleep(200);
             const st=await evalJS(`AudioDebug.getState()`); const arr=await audioSnap(); const a=arr[arr.length-1]; assert(st.lastSfx==='rain_spell','lastSfx不对 '+st.lastSfx); assert(a.src.endsWith('/audio/bard_vol1/sfx/sfx_rain_spell.ogg') && a.paused===false && a.loop===false && Math.abs(a.volume-.6)<1e-6,'SFX真实Audio参数不对: '+q(a));
-            return 'request=雨声OGG 真实播放 loop=false vol=.6 lastSfx=rain_spell';
+            return '求雨OGG 真实播放 loop=false vol=.6 lastSfx=rain_spell';
         });
 
         await check('D5 局内事件接线：eventBus piece:death→swords_clash（缩放.6）；关事件后不再响，手动试听仍可',async()=>{
@@ -94,6 +94,16 @@ function assert(c,m){ if(!c) throw new Error(m||'断言失败'); } function q(v)
             await cdp.send('Page.reload'); await waitFor(async()=>{try{return await evalJS('document.readyState')==='complete'}catch(_){return false}},25000,'reload'); await waitDevReady(); await waitFor(async()=>await evalJS(`AudioDebug.getState().playingBgm==='night_loop' && window.__audioCreated.length>=1 && window.__audioCreated[0].paused===false`),12000,'persisted bgm playing');
             const st=await evalJS(`AudioDebug.getState()`); const arr=await audioSnap(); assert(st.state.bgmVolume===.4&&st.state.sfxVolume===.7&&st.state.eventSfx===true,'reload后state丢失: '+q(st.state)); assert(arr[0].src.endsWith('02_night_watch_loop.ogg') && arr[0].loop===true && Math.abs(arr[0].volume-.4)<1e-6,'reload后Audio参数不对: '+q(arr[0]));
             return 'localStorage=night_loop/.4/.7；reload后UIDOM恢复且真实播放同一曲';
+        });
+
+        await check('D10 新动作音效真实路由：wpAudioCue→arrow_hit/meteor_impact/fire_burn 真Audio；25按钮含新音效', async()=>{
+            const before=await evalJS(`window.__audioCreated.length`); assert(await evalJS(`typeof wpAudioCue==='function'`),'缺少全局wpAudioCue');
+            assert(await evalJS(`wpAudioCue('arrow_hit')===true`),'arrow_hit cue 未接受'); await sleep(180); let arr=await audioSnap(); let st=await evalJS(`AudioDebug.getState()`); let a=arr[arr.length-1]; assert(st.lastSfx==='arrow_hit' && a.src.endsWith('/audio/bard_vol1/sfx/sfx_arrow_hit.ogg') && a.paused===false && Math.abs(a.volume-.7*.82)<1e-6,'箭矢命中cue参数不对: '+q({last:st.lastSfx,a}));
+            assert(await evalJS(`wpAudioCue('meteor_impact')===true`),'meteor cue 未接受'); await sleep(180); arr=await audioSnap(); a=arr[arr.length-1]; st=await evalJS(`AudioDebug.getState()`); assert(st.lastSfx==='meteor_impact' && a.src.endsWith('/audio/bard_vol1/sfx/sfx_meteor_impact.ogg') && Math.abs(a.volume-.7*.72)<1e-6,'陨石cue参数不对: '+q(a));
+            assert(await evalJS(`wpAudioCue('fire_burn')===true`),'fire_burn cue 未接受'); await sleep(180); arr=await audioSnap(); a=arr[arr.length-1]; assert(a.src.endsWith('/audio/bard_vol1/sfx/sfx_fire_burning.ogg'),'燃烧cue未播新文件: '+a.src);
+            assert(await evalJS(`(() => { const old=document.querySelector('.audio-debug-sfx-btn[data-sfx-id="fire_spell"]'); const nw=document.querySelector('.audio-debug-sfx-btn[data-sfx-id="fire_burn"]'); const cd=document.querySelector('.audio-debug-sfx-btn[data-sfx-id="card_draw"]'); if(old||!nw||!cd)return false; cd.click(); return true; })()`),'新试听按钮缺失/旧火攻仍在'); await sleep(200); st=await evalJS(`AudioDebug.getState()`); assert(st.lastSfx==='card_draw','manual card_draw failed');
+            await evalJS(`document.getElementById('audio-debug-event-sfx').click(); true`); const n=await evalJS(`window.__audioCreated.length`); assert(await evalJS(`wpAudioCue('arrow_hit')===false && window.__audioCreated.length===${n}`),'关事件后wpAudioCue仍播'); await evalJS(`document.getElementById('audio-debug-event-sfx').click(); true`);
+            assert((await audioSnap()).length>before,'应新增真实Audio'); return 'wpAudioCue→arrow_hit/meteor_impact/fire_burn全部真实OGG；新试听按钮可点；关事件后no-op';
         });
 
         await check('D8 普通玩家隔离：非开发者账号 index 设置区 hidden、无Audio创建、API不可改声；退出开发同',async()=>{

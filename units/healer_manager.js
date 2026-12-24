@@ -114,6 +114,7 @@ class HealerManager extends UnitManager {
         
         const pieceId = attacker.id;
         this.usedThisTurn.add(pieceId);
+        try { if (typeof wpAudioCue === 'function') wpAudioCue('heal_spell'); } catch (_) {}
         
         attacker.healerCurrentCooldown = attacker.healerAttackCooldown || 3;
         

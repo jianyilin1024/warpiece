@@ -219,6 +219,7 @@
                 }
                 camp._fortKind = 'campfire';
                 camp.cost = cost;
+                if (!this.game.isServerMode) { try { if (typeof wpAudioCue === 'function') wpAudioCue('building_place'); } catch (_) {} }
                 return { ok: true, structure: camp, cost };
             }
 
@@ -242,6 +243,7 @@
                 this.game.grid[c.row][c.col] = s;
             }
             if (!this.game.isServerMode) this.renderStructure(s);
+            if (!this.game.isServerMode) { try { if (typeof wpAudioCue === 'function') wpAudioCue(kind === 'banner' ? 'banner_plant' : 'building_place'); } catch (_) {} }
             return { ok: true, structure: s, cost };
         }
 

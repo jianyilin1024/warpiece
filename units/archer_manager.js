@@ -269,6 +269,10 @@ class ArcherManager extends UnitManager {
         const rotation = useFlexibleDirection && target
             ? Math.atan2(target.row - attacker.row, target.col - attacker.col) * 180 / Math.PI
             : (attacker.direction || 'right');
+        try {
+            if (typeof wpAudioCue === 'function') wpAudioCue('bow_release');
+            setTimeout(() => { try { if (typeof wpAudioCue === 'function') wpAudioCue('arrow_whoosh'); } catch (_) {} }, 120);
+        } catch (_) {}
         return this.flyProjectile({
             image: 'images/armor and weapon/bow_flash/arrow.png',
             className: 'arrow-projectile',

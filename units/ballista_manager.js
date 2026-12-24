@@ -75,7 +75,9 @@ class BallistaManager extends UnitManager {
     }
     
     setBallistaState(piece, state) {
+        const prevState = Number(piece.ballistaState) || 0;
         piece.ballistaState = state;
+        if (Number(state) > prevState) { try { if (typeof wpAudioCue === 'function') wpAudioCue('ballista_wind'); } catch (_) {} }
         this.updateBallistaVisualByState(piece);
     }
     
@@ -630,6 +632,7 @@ class BallistaManager extends UnitManager {
         const crossbowOverlay = pieceElement ? pieceElement.querySelector('.ballista-crossbow-overlay') : null;
         const targets = this.getBallistaAttackTargets(piece);
         const finishFire = () => {
+            try { if (typeof wpAudioCue === 'function') wpAudioCue('ballista_fire'); } catch (_) {}
             this.fireArrowProjectile(piece, targets, () => {
                 this.applyDamageToTargets(piece, targets);
                 
@@ -1050,6 +1053,7 @@ class BallistaManager extends UnitManager {
         
         const currentRound = this.game.turnManager ? this.game.turnManager.roundNumber : 0;
         attacker.lastCombatRound = currentRound;
+        try { if (typeof wpAudioCue === 'function') wpAudioCue('ballista_fire'); } catch (_) {}
         
         this.playBallistaAttackAnimation(attacker, target.row, target.col, () => {
             const damage = attacker.attackPower || 20;
@@ -1068,6 +1072,7 @@ class BallistaManager extends UnitManager {
                 skipArmor: false,
                 skipArmorPenetration: false
             });
+            try { if (typeof wpAudioCue === 'function') wpAudioCue('ballista_pierce'); } catch (_) {}
             
             targetPiece.lastCombatRound = currentRound;
             

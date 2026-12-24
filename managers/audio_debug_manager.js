@@ -30,20 +30,52 @@
         { id: 'dawn_loop', title: '拂晓点兵', variant: '循环版', loop: true, duration: 28.5, file: 'music/03_dawn_muster_loop.ogg' }
     ];
     var SFX = [
-        { id: 'card_draw', label: '抽牌 · 羊皮纸', use: '选卡 / 抽牌 / 锦囊入手', duration: 1.083, file: 'sfx/sfx_card_draw_parchment.ogg' },
+        { id: 'card_draw', label: '抽牌 · 羊皮纸', use: '选卡 / 抽牌 / 锦囊入手 · 柔声', duration: 1.006, file: 'sfx/sfx_card_draw_soft.ogg' },
         { id: 'banner_plant', label: '军旗落位', use: '军旗 / 城墙 / 箭塔落位', duration: 0.514, file: 'sfx/sfx_banner_plant.ogg' },
         { id: 'war_drum_horn', label: '战鼓与号角', use: '开战 / 回合 / 整军待援', duration: 1.929, file: 'sfx/sfx_war_drum_horn.ogg' },
-        { id: 'swords_clash', label: '刀剑相击', use: '近战 / 格挡 / 斗将', duration: 0.721, file: 'sfx/sfx_swords_clash.ogg' },
-        { id: 'crossbow_bolt', label: '弩箭离弦', use: '床弩 / 弓弩发射与命中', duration: 0.654, file: 'sfx/sfx_crossbow_bolt.ogg' },
-        { id: 'armor_step', label: '甲靴踏石', use: '选中 / 单步 / 落子', duration: 1.035, file: 'sfx/sfx_armor_step.ogg' },
-        { id: 'fire_spell', label: '火攻起焰', use: '火攻 / 灼烧', duration: 2.5, file: 'sfx/sfx_fire_spell.ogg' },
-        { id: 'rain_spell', label: '求雨', use: '求雨 / 雨天过渡', duration: 4.0, file: 'sfx/sfx_rain_spell.ogg' },
-        { id: 'wind_gust', label: '烈风过野', use: '烈风 / 旗面翻飞', duration: 3.0, file: 'sfx/sfx_wind_gust.ogg' },
+        { id: 'swords_clash', label: '刀剑相击', use: '格挡 / 斗将 / 金属碰撞', duration: 0.721, file: 'sfx/sfx_swords_clash.ogg' },
+        { id: 'crossbow_bolt', label: '弩箭离弦', use: '弩手发射（旧版复合音）', duration: 0.654, file: 'sfx/sfx_crossbow_bolt.ogg' },
+        { id: 'armor_step', label: '甲靴踏石', use: '选中 / 单步', duration: 1.035, file: 'sfx/sfx_armor_step.ogg' },
+        { id: 'rain_spell', label: '求雨', use: '求雨 / 雨天过渡', duration: 4, file: 'sfx/sfx_rain_spell.ogg' },
+        { id: 'wind_gust', label: '烈风过野', use: '烈风 / 旗面翻飞', duration: 3, file: 'sfx/sfx_wind_gust.ogg' },
         { id: 'night_curse', label: '永夜诅咒', use: '永夜诅咒 / 日月倒悬', duration: 1.875, file: 'sfx/sfx_night_curse.ogg' },
         { id: 'sun_blessing', label: '日光祝福', use: '阳光普照 / 治疗 / 祝福', duration: 1.763, file: 'sfx/sfx_sun_blessing.ogg' },
         { id: 'gold_coins', label: '金币入囊', use: '收入 / 以战养战', duration: 1.31, file: 'sfx/sfx_gold_coins.ogg' },
+        { id: 'arrow_hit', label: '箭矢命中', use: '箭矢刺中敌人 / 盾 / 木石', duration: 0.183, file: 'sfx/sfx_arrow_hit.ogg' },
+        { id: 'melee_hit', label: '近战命中', use: '冷兵器刺中敌人', duration: 0.578, file: 'sfx/sfx_melee_hit.ogg' },
+        { id: 'bow_release', label: '弓弦放箭', use: '弓手 / 骑射放箭', duration: 0.796, file: 'sfx/sfx_bow_release.ogg' },
+        { id: 'arrow_whoosh', label: '箭矢破空', use: '箭矢飞行 / 破空声', duration: 0.625, file: 'sfx/sfx_arrow_whoosh.ogg' },
+        { id: 'crossbow_wind', label: '弩手上弦', use: '弩手装填 / 棘轮上弦', duration: 1.424, file: 'sfx/sfx_crossbow_wind.ogg' },
+        { id: 'ballista_wind', label: '床弩上弦', use: '床弩逐段拉弦 / 绞盘', duration: 3, file: 'sfx/sfx_ballista_wind.ogg' },
+        { id: 'ballista_fire', label: '床弩发射', use: '床弩满弦发射 / 后坐', duration: 0.928, file: 'sfx/sfx_ballista_fire.ogg' },
+        { id: 'ballista_pierce', label: '床弩贯穿', use: '床弩贯穿护甲 / 木盾', duration: 1.001, file: 'sfx/sfx_ballista_pierce.ogg' },
+        { id: 'mage_cast', label: '法师施法', use: '魔法师发射奥术法术', duration: 1.297, file: 'sfx/sfx_mage_cast.ogg' },
+        { id: 'heal_spell', label: '治疗法术', use: '治疗师施放 / 生命回复', duration: 1.855, file: 'sfx/sfx_heal_spell.ogg' },
+        { id: 'meteor_impact', label: '陨石坠地', use: '光武附体陨石落地 / 重爆', duration: 2.231, file: 'sfx/sfx_meteor_impact.ogg' },
+        { id: 'unit_deploy', label: '单位部署', use: '准备阶段把单位放上棋盘', duration: 0.856, file: 'sfx/sfx_unit_deploy.ogg' },
+        { id: 'building_place', label: '建筑放置', use: '篝火 / 城墙 / 箭塔放置', duration: 0.945, file: 'sfx/sfx_building_place.ogg' },
+        { id: 'fire_burn', label: '火攻 · 燃烧蔓延', use: '火攻后的持续燃烧 / 噼啪', duration: 2.615, file: 'sfx/sfx_fire_burning.ogg' },
     ];
-    var EVENT_NAMES = ['card:draw', 'card:use', 'card:discard', 'turn:start', 'preparation:complete', 'piece:select', 'piece:place', 'piece:death'];
+    var EVENT_NAMES = ['card:draw', 'card:use', 'card:discard', 'turn:start', 'preparation:complete', 'piece:select', 'piece:place', 'piece:death', 'audio:cue'];
+    // v3.1.1 音频细化：由战斗/施法/部署代码在真实动作发生时调 AudioDebug.emitCue(cue)。
+    var CUE_RULES = {
+        crossbow_bolt: { id: 'crossbow_bolt', volumeScale: 0.8, throttleMs: 120 },
+        arrow_hit: { id: 'arrow_hit', volumeScale: 0.82, throttleMs: 60 },
+        melee_hit: { id: 'melee_hit', volumeScale: 0.8, throttleMs: 70 },
+        bow_release: { id: 'bow_release', volumeScale: 0.8, throttleMs: 80 },
+        arrow_whoosh: { id: 'arrow_whoosh', volumeScale: 0.55, throttleMs: 80 },
+        crossbow_wind: { id: 'crossbow_wind', volumeScale: 0.78, throttleMs: 200 },
+        ballista_wind: { id: 'ballista_wind', volumeScale: 0.72, throttleMs: 200 },
+        ballista_fire: { id: 'ballista_fire', volumeScale: 0.9, throttleMs: 150 },
+        ballista_pierce: { id: 'ballista_pierce', volumeScale: 0.85, throttleMs: 150 },
+        mage_cast: { id: 'mage_cast', volumeScale: 0.8, throttleMs: 200 },
+        heal_spell: { id: 'heal_spell', volumeScale: 1.0, throttleMs: 200 },
+        meteor_impact: { id: 'meteor_impact', volumeScale: 0.72, throttleMs: 700 },
+        banner_plant: { id: 'banner_plant', volumeScale: 0.85, throttleMs: 80 },
+        building_place: { id: 'building_place', volumeScale: 0.8, throttleMs: 80 },
+        fire_burn: { id: 'fire_burn', volumeScale: 0.9, throttleMs: 100 }
+    };
+    function resolveCueSfx(cue) { var r = CUE_RULES[cue]; return r ? Object.assign({}, r) : null; }
 
     function clamp01(v) { var n = Number(v); if (!isFinite(n)) return 0; return Math.max(0, Math.min(1, n)); }
     function findTrack(id) { for (var i = 0; i < MUSIC_TRACKS.length; i++) if (MUSIC_TRACKS[i].id === id) return MUSIC_TRACKS[i]; return null; }
@@ -64,8 +96,9 @@
     /** 把真实的 EventBus 载荷映射成 SFX；不修改事件，不消费事件。 */
     function resolveEventSfx(eventName, data) {
         data = data || {};
+        if (eventName === 'audio:cue') return resolveCueSfx(data.cue);
         if (eventName === 'card:use') {
-            if (data.cardId === 'fire_attack') return { id: 'fire_spell', volumeScale: 0.8, throttleMs: 120 };
+            if (data.cardId === 'fire_attack') return { id: 'fire_burn', volumeScale: 0.8, throttleMs: 120 };
             if (data.cardId === 'eternal_night') return { id: 'night_curse', volumeScale: 0.85, throttleMs: 120 };
             if (data.cardId === 'sunshine') return { id: 'sun_blessing', volumeScale: 0.8, throttleMs: 120 };
             if (data.cardId === 'light_possession') return { id: 'sun_blessing', volumeScale: 0.5, throttleMs: 120 };
@@ -76,7 +109,7 @@
         if (eventName === 'turn:start') return { id: 'war_drum_horn', volumeScale: 0.45, throttleMs: 500 };
         if (eventName === 'preparation:complete') return { id: 'war_drum_horn', volumeScale: 0.8, throttleMs: 250 };
         if (eventName === 'piece:select') return { id: 'armor_step', volumeScale: 0.32, throttleMs: 180 };
-        if (eventName === 'piece:place') return { id: 'armor_step', volumeScale: 0.5, throttleMs: 80 };
+        if (eventName === 'piece:place') return { id: 'unit_deploy', volumeScale: 0.8, throttleMs: 80 };
         if (eventName === 'piece:death') return { id: 'swords_clash', volumeScale: 0.6, throttleMs: 140 };
         return null;
     }
@@ -212,6 +245,17 @@
             return ok;
         }
 
+        function handleCue(cue) {
+            if (!isDeveloper() || !state.enabled || !state.eventSfx) return false;
+            var rule = resolveCueSfx(cue); if (!rule || !findSfx(rule.id)) return false;
+            var now = Date.now(); if (now - (lastEventAt['cue:' + cue] || 0) < (rule.throttleMs || 100)) return false;
+            lastEventAt['cue:' + cue] = now;
+            var ok = previewSfx(rule.id, { fromEvent: true, volumeScale: rule.volumeScale, silent: true });
+            if (ok) setNotice('局内 → ' + findSfx(rule.id).label);
+            return ok;
+        }
+        function emitCue(cue) { return handleCue(cue); }
+
         function syncUi() {
             if (!ui) return;
             var dev = isDeveloper();
@@ -342,7 +386,7 @@
             VERSION: VERSION, STORAGE_KEY: STORAGE_KEY, DEFAULTS: DEFAULTS, MUSIC_TRACKS: MUSIC_TRACKS, SFX: SFX,
             mount: mount, onGameReady: onGameReady, isDeveloper: isDeveloper, getState: getState,
             setEnabled: setEnabled, setBgm: setBgm, setEventSfx: setEventSfx, setBgmVolume: setBgmVolume, setSfxVolume: setSfxVolume,
-            previewSfx: previewSfx, stopSfx: stopSfx, handleEvent: handleEvent, reset: reset, refresh: refresh, destroy: destroy,
+            previewSfx: previewSfx, stopSfx: stopSfx, handleEvent: handleEvent, emitCue: emitCue, reset: reset, refresh: refresh, destroy: destroy,
             get account() { return getAccount(); }
         };
     }
@@ -352,6 +396,8 @@
         if (root.document.readyState === 'loading') root.document.addEventListener('DOMContentLoaded', function () { singleton.mount(); });
         else singleton.mount();
     }
-    var api = Object.assign(singleton, { create: createAudioDebug, normalizeState: normalizeState, resolveEventSfx: resolveEventSfx, MUSIC_TRACKS: MUSIC_TRACKS, SFX: SFX, DEFAULTS: DEFAULTS, STORAGE_KEY: STORAGE_KEY, ASSET_BASE: ASSET_BASE });
+    var api = Object.assign(singleton, { create: createAudioDebug, normalizeState: normalizeState, resolveEventSfx: resolveEventSfx, resolveCueSfx: resolveCueSfx, CUE_RULES: CUE_RULES, MUSIC_TRACKS: MUSIC_TRACKS, SFX: SFX, DEFAULTS: DEFAULTS, STORAGE_KEY: STORAGE_KEY, ASSET_BASE: ASSET_BASE });
+    // 全局安全入口：游戏代码在真实动作处调用；无 AudioDebug（服务器/测试沙箱）或非开发者时自身即 no-op。
+    if (root) root.wpAudioCue = function (cue) { return api.emitCue(cue); };
     return api;
 });

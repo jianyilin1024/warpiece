@@ -227,6 +227,7 @@ class MageManager extends UnitManager {
         }
         
         this.usedThisTurn.add(pieceId);
+        try { if (typeof wpAudioCue === 'function') wpAudioCue('mage_cast'); } catch (_) {}
         
         attacker.mageCurrentCooldown = attacker.mageAttackCooldown || 3;
         

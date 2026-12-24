@@ -34,7 +34,9 @@ class CrossbowmanManager extends UnitManager {
     }
     
     setCrossbowmanState(piece, state) {
+        const prevState = piece.crossbowmanState === undefined ? 0 : piece.crossbowmanState;
         piece.crossbowmanState = state;
+        if (state === 1 && prevState !== 1) { try { if (typeof wpAudioCue === 'function') wpAudioCue('crossbow_wind'); } catch (_) {} }
     }
 
     /** 直线扫描（攻击范围与指示器共用；高地阻挡，先判盾牌再判建筑） */
@@ -465,6 +467,7 @@ class CrossbowmanManager extends UnitManager {
     }
     
     fireArrow(attacker, target, callback, useFlexibleDirection = false) {
+        try { if (typeof wpAudioCue === 'function') wpAudioCue('crossbow_bolt'); } catch (_) {}
         const rotation = useFlexibleDirection && target
             ? Math.atan2(target.row - attacker.row, target.col - attacker.col) * 180 / Math.PI
             : (attacker.direction || 'right');

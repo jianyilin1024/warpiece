@@ -24,14 +24,16 @@ class FakeStorage { constructor(seed){ this.map=Object.assign({},seed||{}); } ge
 function makeWin(account){ return { AccountPanel:{ getAccount:()=>account && typeof account==='object'?account:null }, navigator:{userAgent:'node-audio-debug-test'} }; }
 function fresh(state){ FakeAudio.instances=[]; const storage=new FakeStorage(state?{[AudioDebug.STORAGE_KEY]:JSON.stringify(state)}:{}); const account={id:'dev1',username:'dev',isDeveloper:true}; const win=makeWin(account); const api=AudioDebug.create({window:win,storage,AudioCtor:FakeAudio}); return {api,storage,win,account}; }
 
-check('A1 静态目录与资源：6 BGM +12 SFX 全在仓库/catalog一致',()=>{
-    assert(AudioDebug.MUSIC_TRACKS.length===6 && AudioDebug.SFX.length===12,'曲目/音效数量不对: '+AudioDebug.MUSIC_TRACKS.length+'/'+AudioDebug.SFX.length);
+check('A1 静态目录与资源：6 BGM +25 SFX 全在仓库/catalog一致；旧亮抽牌/火攻已淘汰',()=>{
+    assert(AudioDebug.MUSIC_TRACKS.length===6 && AudioDebug.SFX.length===25,'曲目/音效数量不对: '+AudioDebug.MUSIC_TRACKS.length+'/'+AudioDebug.SFX.length);
     const cat=JSON.parse(fs.readFileSync(path.join(ROOT,'audio/bard_vol1/catalog.json'),'utf8'));
-    assert(cat.music.length===6 && cat.sfx.length===12,'catalog.json数量不对');
+    assert(cat.music.length===6 && cat.sfx.length===25,'catalog.json数量不对');
     for(const x of [...AudioDebug.MUSIC_TRACKS,...AudioDebug.SFX]){ const rel='audio/bard_vol1/'+x.file; assert(fs.existsSync(path.join(ROOT,rel)),'缺少音频: '+rel); assert(fs.statSync(path.join(ROOT,rel)).size>5000,rel+' 文件过小'); }
     for(let i=0;i<6;i++) assert(cat.music[i].id===AudioDebug.MUSIC_TRACKS[i].id && cat.music[i].file===AudioDebug.MUSIC_TRACKS[i].file,'music目录不一致 '+i);
-    for(let i=0;i<12;i++) assert(cat.sfx[i].id===AudioDebug.SFX[i].id && cat.sfx[i].file===AudioDebug.SFX[i].file,'sfx目录不一致 '+i);
-    return '6曲(3主版+3循环)/12音效；OGG共 '+AudioDebug.MUSIC_TRACKS.length+'+'+AudioDebug.SFX.length+' 文件存在';
+    for(let i=0;i<25;i++) assert(cat.sfx[i].id===AudioDebug.SFX[i].id && cat.sfx[i].file===AudioDebug.SFX[i].file,'sfx目录不一致 '+i);
+    assert(!fs.existsSync(path.join(ROOT,'audio/bard_vol1/sfx/sfx_fire_spell.ogg')) && !fs.existsSync(path.join(ROOT,'audio/bard_vol1/sfx/sfx_card_draw_parchment.ogg')),'旧火攻/旧亮抽牌OGG应已删除');
+    for(const id of ['arrow_hit','melee_hit','bow_release','arrow_whoosh','crossbow_wind','ballista_wind','ballista_fire','ballista_pierce','mage_cast','heal_spell','meteor_impact','unit_deploy','building_place','fire_burn']) assert(AudioDebug.SFX.some(x=>x.id===id),'缺新音效 '+id);
+    return '6曲/25音效(含14新增)；旧火攻sfx_fire_spell与旧亮抽牌sfx_card_draw_parchment已删；OGG共31文件';
 });
 
 check('A2 默认与仅开发者门禁：非开发调用全 no-op、不创建Audio；切开发 refresh 才启动默认主题循环',()=>{
@@ -82,19 +84,20 @@ check('A5 SFX试听：只创建该SFX Audio、loop=false、按sfxVolume×事件�
     return 'swords_clash loop=false volume=0.6；关事件仍能手试听；停用后拒绝';
 });
 
-check('A6 局内事件映射/节流：抽牌→card_draw、火攻→fire_spell、永夜→night_curse、阳光→sun_blessing、死亡→swords_clash，未知忽略',()=>{
-    assert(AudioDebug.resolveEventSfx('card:use',{cardId:'fire_attack'}).id==='fire_spell','火攻映射错');
+check('A6 局内事件映射/节流：抽牌→card_draw柔声、火攻→fire_burn燃烧、永夜/阳光/死亡；未知忽略',()=>{
+    assert(AudioDebug.resolveEventSfx('card:use',{cardId:'fire_attack'}).id==='fire_burn','火攻燃烧映射错');
     assert(AudioDebug.resolveEventSfx('card:use',{cardId:'eternal_night'}).id==='night_curse','永夜映射错');
     assert(AudioDebug.resolveEventSfx('card:use',{cardId:'sunshine'}).id==='sun_blessing','阳光映射错');
     assert(AudioDebug.resolveEventSfx('card:draw',{}).id==='card_draw','抽牌映射错');
     assert(AudioDebug.resolveEventSfx('piece:death',{}).id==='swords_clash','死亡映射错');
     assert(AudioDebug.resolveEventSfx('card:use',{cardId:'japanese_apology'})===null && AudioDebug.resolveEventSfx('mystery:event',{})===null,'未知事件不应映射');
     const {api}=fresh({enabled:true,bgm:'off',bgmVolume:0.45,sfxVolume:0.75,eventSfx:true}); api.refresh(); FakeAudio.instances.length=0;
-    assert(api.handleEvent('card:use',{cardId:'fire_attack'})===true,'火攻事件未播放'); const a=FakeAudio.instances.at(-1); assert(a.src.endsWith('sfx/sfx_fire_spell.ogg') && Math.abs(a.volume-0.75*0.8)<1e-6,'火攻事件音效/缩放不对: '+a.volume);
+    assert(api.handleEvent('card:use',{cardId:'fire_attack'})===true,'火攻事件未播放'); const a=FakeAudio.instances.at(-1); assert(a.src.endsWith('sfx/sfx_fire_burning.ogg') && Math.abs(a.volume-0.75*0.8)<1e-6,'火攻燃烧音效/缩放不对: '+a.volume);
     assert(api.handleEvent('card:use',{cardId:'fire_attack'})===false,'同事件节流应拒绝瞬时重复');
-    assert(api.handleEvent('card:draw',{})===true && FakeAudio.instances.at(-1).src.endsWith('sfx/sfx_card_draw_parchment.ogg'),'抽牌事件未响');
+    assert(api.handleEvent('card:draw',{})===true && FakeAudio.instances.at(-1).src.endsWith('sfx/sfx_card_draw_soft.ogg'),'抽牌柔声事件未响');
     assert(api.handleEvent('piece:death',{})===true && FakeAudio.instances.at(-1).src.endsWith('sfx/sfx_swords_clash.ogg'),'死亡事件未响');
-    return '映射5类+未知null；节流生效；火攻缩放=0.6音量';
+    assert(AudioDebug.resolveEventSfx('piece:place',{}).id==='unit_deploy','部署应映射新的unit_deploy');
+    return '映射：火攻→fire_burn、抽牌→soft、部署→unit_deploy；节流生效；火攻缩放=0.6音量';
 });
 
 check('A7 账号退出/失效立即停音且不能换声；恢复后重新应用；reset回默认',()=>{
@@ -124,6 +127,30 @@ check('A9 导出契约与事件覆盖：create/normalizeState/resolveEventSfx齐
     for(const [e,d] of mapped){ api.handleEvent(e,d); }
     assert(FakeAudio.instances.length>=5,'应至少触发5种独立音效（同id节流合并）: '+FakeAudio.instances.length);
     return '导出齐全；8类真实事件名全部映射到有效SFX；实际触发 '+FakeAudio.instances.length+' 个Audio';
+});
+
+check('A10 新战斗/动作 cue 全量：15条规则均指向有效SFX；emitCue实际播放、缩放、可节流、事件音关闭后拒绝',()=>{
+    const cues=Object.keys(AudioDebug.CUE_RULES); assert(cues.length===15,'cue规则应15: '+cues.length);
+    for(const c of cues){ const r=AudioDebug.resolveCueSfx(c); assert(r && AudioDebug.SFX.some(x=>x.id===r.id),'cue未映射有效SFX: '+c+' '+q(r)); }
+    const {api}=fresh({enabled:true,bgm:'off',bgmVolume:0.45,sfxVolume:0.75,eventSfx:true}); api.refresh(); FakeAudio.instances.length=0;
+    const ids=new Set(), byCue={}; for(const c of cues){ const ok=api.emitCue(c); assert(ok===true,'emitCue应实际播放 '+c); const a=FakeAudio.instances.at(-1); byCue[c]=a; ids.add(a.src.split('/').pop()); }
+    assert(ids.size>=14,'15条cue应覆盖至少14个独立SFX: '+ids.size);
+    assert(api.emitCue('arrow_hit')===false,'同cue瞬时重复应节流');
+    const a=AudioDebug.resolveCueSfx('meteor_impact'); const last=byCue.meteor_impact; assert(last.src.endsWith('sfx/sfx_meteor_impact.ogg') && Math.abs(last.volume-0.75*a.volumeScale)<1e-6,'陨石cue音效/音量缩放不对 '+last.volume);
+    api.setEventSfx(false); const n=FakeAudio.instances.length; assert(api.emitCue('arrow_hit')===false && FakeAudio.instances.length===n,'关闭事件后emitCue应拒绝');
+    assert(api.emitCue('not_a_cue')===false,'未知cue应拒绝');
+    return '15 cue→有效SFX；'+ids.size+'个不同音效；缩放/节流/关事件拒绝';
+});
+
+check('A11 新音效目录字段：时长与生成定稿一致、火攻/抽牌替换指向新文件、部署映射 unit_deploy',()=>{
+    const want={arrow_hit:0.183,melee_hit:0.578,bow_release:0.796,arrow_whoosh:0.625,crossbow_wind:1.424,ballista_wind:3.0,ballista_fire:0.928,ballista_pierce:1.001,mage_cast:1.297,heal_spell:1.855,meteor_impact:2.231,unit_deploy:0.856,building_place:0.945,fire_burn:2.615,card_draw:1.006};
+    for(const [id,d] of Object.entries(want)){ const def=AudioDebug.SFX.find(x=>x.id===id); assert(def,'新目录缺 '+id); assert(Math.abs(def.duration-d)<0.002,'时长不一致 '+id+' '+def.duration+' vs '+d); }
+    assert(AudioDebug.SFX.find(x=>x.id==='card_draw').file==='sfx/sfx_card_draw_soft.ogg','抽牌未指向柔声新版');
+    assert(AudioDebug.SFX.find(x=>x.id==='fire_burn').file==='sfx/sfx_fire_burning.ogg','火攻未指向燃烧新版');
+    assert(AudioDebug.resolveEventSfx('piece:place',{}).id==='unit_deploy','单位部署映射不对');
+    const wiring={ 'units/archer_manager.js':['bow_release','arrow_whoosh'], 'units/cavalry_manager.js':['bow_release','arrow_whoosh'], 'units/crossbowman_manager.js':['crossbow_wind','crossbow_bolt'], 'units/ballista_manager.js':['ballista_wind','ballista_fire','ballista_pierce'], 'units/mage_manager.js':['mage_cast'], 'units/healer_manager.js':['heal_spell'], 'managers/attack_manager.js':['ballista_pierce','arrow_hit','melee_hit'], 'cards/card_classes.js':['meteor_impact'], 'managers/fortification_manager.js':['building_place','banner_plant'] };
+    for(const [rel,tokens] of Object.entries(wiring)){ const src=fs.readFileSync(path.join(ROOT,rel),'utf8'); for(const token of tokens) assert(rel==='managers/fortification_manager.js' ? src.includes("'"+token+"'") : src.includes("wpAudioCue('"+token+"')"),'缺少真实动作cue接线: '+rel+' '+token); }
+    return '15新音效时长对齐；真实动作接线10文件覆盖16处token；card_draw→soft、fire_attack→fire_burn、piece:place→unit_deploy';
 });
 
 console.log(`\n开发者本地音频调试 Node 测试: ${passed} 通过 / ${failed} 失败`);

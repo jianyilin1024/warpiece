@@ -712,6 +712,7 @@ class LightPossessionCard extends Card {
         if (typeof document === 'undefined' || !document.getElementById) return;
         const mapContainer = document.getElementById('map-container');
         if (!mapContainer) return;
+        try { if (typeof wpAudioCue === 'function') setTimeout(() => { try { wpAudioCue('meteor_impact'); } catch (_) {} }, 300); } catch (_) {}
         // 滚动联通：落点用地图世界坐标，需平移到当前视口可见的投影副本
         let copyOffsetX = 0;
         try {

@@ -150,6 +150,16 @@ class AttackManager {
             if (onAfterHit) onAfterHit(row, col, hitResult);
         }
 
+        // 本地调试音频：只通知 AudioDebug（非开发者/无 AudioDebug/权威服务端自动 no-op）。
+        try {
+            if (typeof wpAudioCue === 'function' && results.hits.some(h => h && !h.blocked)) {
+                const at = attacker && attacker.type;
+                if (isRangedAttack && at === 'ballista') wpAudioCue('ballista_pierce');
+                else if (isRangedAttack && (at === 'archer' || at === 'crossbowman' || at === 'cavalry')) wpAudioCue('arrow_hit');
+                else if (!isRangedAttack && at !== 'mage' && at !== 'healer') wpAudioCue('melee_hit');
+            }
+        } catch (_) {}
+
         return results;
     }
 
