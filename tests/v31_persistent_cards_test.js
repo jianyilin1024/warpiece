@@ -27,3 +27,6 @@ check('M6-5 整军待援：双方各+150仅一次、重复刷新不加钱、3轮
  assert(pm.canReinforcePlace(2,'archer',5,31).ok,'P2也应可在己方旗3格买兵');tm.roundNumber=4;pm.expireForRound(4);assert(pm.canReinforcePlace(1,'sword_warrior',5,6).reason==='not_active','到期仍可补兵');
  tm.roundNumber=1;pm.applyReinforcements(3);fm.removeStructure(fm.getBanner(1));assert(pm.canReinforcePlace(1,'sword_warrior',5,7).reason==='no_banner','无旗/旗毁仍可补兵');return '双方512→662只一次；3格边界合法/4格拒/敌半区拒/占位拒；实落扣6；到期not_active、毁旗no_banner';
 }));
+
+check('M5-3 烈风接入真实瞄准：prepareShot返回漂移落点并保留原角/原格供权威单次重放；无风保持原格',()=>withMatch((g)=>{g.isPreparationPhase=true;const archer=put(g,10,10,1,'archer');g.persistentEffectManager.applyWind('down-right',3);const shot=g.aimedAttackManager.prepareShot(archer,{cell:{row:10,col:14}});assert(shot.cell.row===11&&shot.cell.col===15&&shot.rawCell.row===10&&shot.rawCell.col===14&&shot.rawAngle===0&&shot.windDrift&&shot.windDrift.drift===1,'瞄准风偏未应用: '+q(shot));g.persistentEffectManager.state.wind.active=false;const plain=g.aimedAttackManager.prepareShot(archer,{cell:{row:10,col:14}});assert(plain.cell.row===10&&plain.cell.col===14&&!plain.windDrift,'无风不应偏');return '目标(10,14)飞行4格→落点(11,15)，保留rawAngle/rawCell；无风原格';}));
+console.log('\nv3.1 持久效果/新卡测试结果: '+passed+' 通过 / '+failed+' 失败');process.exit(failed?1:0);

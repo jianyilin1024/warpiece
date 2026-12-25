@@ -483,10 +483,26 @@ class AimedAttackManager {
             const cur = this.getCurrentAim(piece);
             return { cell: cur.cell, angle: cur.angle, targets: cur.targets, cells: cur.cells };
         }
-        const preview = this.collectAimTargets(piece, angle);
+        const rawAngle = angle;
+        let landing = cell || AimedAttackManager.endCellFor(piece.row, piece.col, angle, this.getRule(piece).maxRange);
+        let effectAngle = angle;
+        const pem = this.game && this.game.persistentEffectManager;
+        if (pem && pem.isWindActive && pem.isWindActive()) {
+            const drift = pem.getWindArrowDrift(piece.row, piece.col, landing.row, landing.col);
+            if (drift.row < 0 || drift.row >= this.game.gridSizeY || drift.col < 0 || drift.col >= this.game.gridSizeX) {
+                return { cell: { row: drift.row, col: drift.col }, angle: rawAngle, rawAngle, rawCell: landing, targets: [], cells: [], windDrift: drift };
+            }
+            const dist = Math.max(Math.abs(drift.row - piece.row), Math.abs(drift.col - piece.col));
+            effectAngle = AimedAttackManager.angleBetween(piece.row, piece.col, drift.row, drift.col);
+            const drifted = this.collectAimTargets(piece, effectAngle, { maxRange: Math.max(1, dist) });
+            return { cell: { row: drift.row, col: drift.col }, angle: effectAngle, rawAngle, rawCell: landing, targets: drifted.targets, cells: drifted.cells, windDrift: drift };
+        }
+        const preview = this.collectAimTargets(piece, effectAngle);
         return {
-            cell: cell || AimedAttackManager.endCellFor(piece.row, piece.col, angle, this.getRule(piece).maxRange),
-            angle,
+            cell: landing,
+            angle: effectAngle,
+            rawAngle,
+            rawCell: landing,
             targets: preview.targets,
             cells: preview.cells
         };
@@ -516,13 +532,14 @@ class AimedAttackManager {
         if (!this.isOnlineSender()) return false;
         if (!piece || !shot) return false;
         try {
-            const target = this.clampCell(shot.cell.row, shot.cell.col);
+            // 风偏由客户端与服务端共用状态各应用一次；意图传原始瞄准角/格，避免双重偏移。
+            const rawCell = shot.rawCell || shot.cell; const target = this.clampCell(rawCell.row, rawCell.col);
             this.game.onlineBattle.sendIntent({
                 type: 'attack',
                 from: { row: piece.row, col: piece.col },
                 target: { row: target.row, col: target.col },
                 aimed: true,
-                aimAngle: shot.angle
+                aimAngle: shot.rawAngle != null ? shot.rawAngle : shot.angle
             });
             return true;
         } catch (_) { return false; }

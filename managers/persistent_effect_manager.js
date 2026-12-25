@@ -137,7 +137,7 @@ class PersistentEffectManager {
         exp(s.rain); exp(s.wind); exp(s.scorchingSun); exp(s.reinforce);
         if (s.dayNightReversal.active && round > s.dayNightReversal.cycleEnd) { s.dayNightReversal.active=false; changed=true; }
         for(const pid of Object.keys(s.warSpoils||{})){ if(round > Number(s.warSpoils[pid])){ delete s.warSpoils[pid]; changed=true; } }
-        if (changed) { this.refreshVisuals(); try { if(this.game.fogOfWarManager && !this.game.isServerMode) this.game.fogOfWarManager.updateFog(); } catch (_) {} }
+        if (changed) { this.refreshVisuals(); try { if(this.game.fogOfWarManager && !this.game.isServerMode) this.game.fogOfWarManager.updateFog(); } catch (_) {} try { if(!this.game.isServerMode && this.game.buildingManager && this.game.buildingManager.generateDeploymentPanel && this.game.gameMode==='deployment') this.game.buildingManager.generateDeploymentPanel(); } catch (_) {} }
         return changed;
     }
     onFullRoundAdvance(newRound) {

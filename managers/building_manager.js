@@ -479,8 +479,10 @@ class BuildingManager {
     }
 
     enterDeploymentMode(unit) {
-        if (!this.game.isPreparationPhase) {
-            alert('准备阶段已结束，无法放置单位！');
+        const pemEnter=this.game.persistentEffectManager;
+        const reinforceEnter=!!(pemEnter && pemEnter.isReinforcementsActive && pemEnter.isReinforcementsActive() && this.deploymentUnits && this.deploymentUnits.some(u=>u.id===unit.id));
+        if (!this.game.isPreparationPhase && !reinforceEnter) {
+            if (typeof alert === 'function') alert('准备阶段已结束，无法放置单位！');
             return false;
         }
 
@@ -731,8 +733,10 @@ class BuildingManager {
             if (this.game.mapWindowManager && typeof this.game.mapWindowManager.shouldSuppressClick === 'function'
                 && this.game.mapWindowManager.shouldSuppressClick(e)) return;
 
-            // 部署模式只允许在准备阶段放置/删除；战斗开始后立即丢弃残留的布阵点击模式。
-            if (this.game.gameMode === 'deployment' && !this.game.isPreparationPhase) {
+            // 部署模式普通放置只允许准备阶段；整军待援期间保留单位补兵模式（建筑仍不可放置）。
+            const pemClick=this.game.persistentEffectManager;
+            const reinforceClick=!!(pemClick && pemClick.isReinforcementsActive && pemClick.isReinforcementsActive() && this.selectedBuilding && this.deploymentUnits && this.deploymentUnits.some(u=>u.id===this.selectedBuilding.id));
+            if (this.game.gameMode === 'deployment' && !this.game.isPreparationPhase && !reinforceClick) {
                 this.deleteMode = false;
                 this.exitBuildingMode();
                 return;
@@ -1403,6 +1407,7 @@ class BuildingManager {
         const currentPlayer = this.getActivePreparationPlayer();
         const gold = this.game.playerManager.getGold(currentPlayer);
         const isPreparation = this.game.isPreparationPhase;
+        const _pem=this.game.persistentEffectManager; const reinforceActive=!!(_pem && _pem.isReinforcementsActive && _pem.isReinforcementsActive()); const canDeployUnits=isPreparation||reinforceActive;
         // 按当前布阵玩家的 12 槽选卡过滤：只显示选中的单位 + 建筑（legacy 无 loadout → 全量）
         const deployUnits = this.getDeploymentUnitsForPlayer(currentPlayer);
         const deployBuildings = this.getDeploymentBuildingsForPlayer(currentPlayer);
@@ -1426,7 +1431,7 @@ class BuildingManager {
         deployUnits.forEach(unit => {
             const canAfford = gold >= unit.basePrice;
             const costColor = canAfford ? '#4ade80' : '#ef4444';
-            const disabled = !isPreparation ? 'disabled style="opacity: 0.5; cursor: not-allowed;"' : '';
+            const disabled = !canDeployUnits ? 'disabled style="opacity: 0.5; cursor: not-allowed;"' : '';
 
             html += `
                 <button class="building-button deploy-unit-button" id="deploy-unit-${unit.id}" title="${unit.name} - ${unit.basePrice}金币" ${disabled}>
@@ -1502,7 +1507,7 @@ class BuildingManager {
             });
         }
 
-        if (isPreparation) {
+        if (canDeployUnits) {
             this.setupDeploymentPanelListeners();
         }
         this.updateDeploymentDirectionUI();
