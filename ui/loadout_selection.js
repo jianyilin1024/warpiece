@@ -68,6 +68,8 @@
     };
 
     var els = {}; // 缓存 DOM 引用
+    var flight = null; // V07 当前唯一飞行代理：{ clone, anim, targetSlot }
+    var flightSeq = 0;
 
     function dl() {
         try { if (typeof window !== 'undefined' && window.DeploymentLoadout) return window.DeploymentLoadout; } catch (_) { /* ignore */ }
@@ -269,7 +271,7 @@
         if (els.grid) els.grid.addEventListener('click', function (e) {
             var card = e.target && e.target.closest ? e.target.closest('.loadout-card') : null;
             if (!card) return;
-            toggle(card.getAttribute('data-kind'), card.getAttribute('data-id'));
+            toggle(card.getAttribute('data-kind'), card.getAttribute('data-id'), card);
         });
         if (els.slots) els.slots.addEventListener('click', function (e) {
             var slot = e.target && e.target.closest ? e.target.closest('.loadout-slot.is-filled') : null;
@@ -306,6 +308,80 @@
         }
         return '<span class="' + (forTray ? 'loadout-slot-emoji' : 'loadout-card-emoji') + '" aria-hidden="true">' + e.icon + '</span>';
     }
+
+    /** V07：结束当前飞行，立即释放代理节点并解除目标槽隐藏（连点/取消/切窗不留泄漏）。 */
+    function finishFlight() {
+        var f = flight; if (!f) return;
+        flight = null; state.flightActive = false; state.flightCount = 0;
+        try { if (f.timer) clearTimeout(f.timer); } catch (_) {}
+        try { if (f.anim && typeof f.anim.cancel === 'function') f.anim.cancel(); } catch (_) {}
+        try { if (f.clone && f.clone.parentNode) f.clone.parentNode.removeChild(f.clone); } catch (_) {}
+        try { if (f.targetSlot && f.targetSlot.isConnected) f.targetSlot.classList.remove('loadout-flight-target-hidden'); } catch (_) {}
+        try { if (f.sourceCard && f.sourceCard.isConnected) f.sourceCard.classList.remove('loadout-flight-source-hidden'); } catch (_) {}
+    }
+
+    /**
+     * V07：FLIP/WAAPI 单代理飞入。克隆的是点击时真实卡牌节点，起点为其屏幕矩形；
+     * 状态更新重绘后目标上方槽被暂时隐藏，飞行中只有一个可见卡牌代理；结束/取消后显示目标槽。
+     */
+    function startFlight(proxy, sourceRect, targetIndex) {
+        finishFlight();
+        if (!proxy || !sourceRect || !(sourceRect.width > 0) || !(sourceRect.height > 0)) return false;
+        if (typeof document === 'undefined' || !els.slots) return false;
+        var reduced = false;
+        try { reduced = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (_) {}
+        if (reduced || typeof proxy.animate !== 'function') return false;
+        var target = els.slots.querySelector('.loadout-slot[data-slot="' + targetIndex + '"]');
+        if (!target) return false;
+        target.classList.add('loadout-flight-target-hidden');
+        var tr = target.getBoundingClientRect();
+        if (!(tr.width > 0) || !(tr.height > 0)) { target.classList.remove('loadout-flight-target-hidden'); return false; }
+        proxy.classList.add('loadout-flying-card');
+        proxy.setAttribute('aria-hidden', 'true'); proxy.tabIndex = -1; proxy.removeAttribute('id');
+        proxy.style.position = 'fixed'; proxy.style.left = sourceRect.left + 'px'; proxy.style.top = sourceRect.top + 'px';
+        proxy.style.width = sourceRect.width + 'px'; proxy.style.height = sourceRect.height + 'px';
+        proxy.style.margin = '0'; proxy.style.zIndex = '2147480000'; proxy.style.pointerEvents = 'none'; proxy.style.animation = 'none';
+        proxy.style.transformOrigin = 'top left'; proxy.style.opacity = '1';
+        var layer = document.getElementById('loadout-flight-layer');
+        if (!layer) { layer = document.createElement('div'); layer.id = 'loadout-flight-layer'; layer.setAttribute('aria-hidden', 'true'); document.body.appendChild(layer); }
+        layer.appendChild(proxy);
+        try { decorateUnitSprites(proxy, state.playerId); } catch (_) {}
+        var dx = tr.left - sourceRect.left, dy = tr.top - sourceRect.top;
+        var sx = tr.width / sourceRect.width, sy = tr.height / sourceRect.height;
+        var anim;
+        try {
+            anim = proxy.animate([
+                { transform: 'translate3d(0px, 0px, 0) scale(1, 1)' },
+                { transform: 'translate3d(' + dx + 'px, ' + dy + 'px, 0) scale(' + sx + ', ' + sy + ')' }
+            ], { duration: 340, easing: 'cubic-bezier(0.22, 0.82, 0.24, 1)', fill: 'both' });
+        } catch (_) { try { layer.removeChild(proxy); } catch (_) {} target.classList.remove('loadout-flight-target-hidden'); return false; }
+        var sourceCard = null;
+        try { if (els.grid && proxy.getAttribute('data-kind')) sourceCard = els.grid.querySelector('.loadout-card[data-kind="' + proxy.getAttribute('data-kind') + '"][data-id="' + proxy.getAttribute('data-id') + '"]'); } catch (_) {}
+        if (sourceCard) sourceCard.classList.add('loadout-flight-source-hidden');
+        flight = { clone: proxy, anim: anim, targetSlot: target, sourceCard: sourceCard, timer: null };
+        // 兜底：隐藏标签/窗口失焦或 WAAPI 不派发 finish 时也按时收尾，绝不能留代理/隐藏槽。
+        flight.timer = setTimeout(function () { if (flight && flight.anim === anim) finishFlight(); }, 380);
+        flightSeq += 1; state.flightActive = true; state.flightCount = 1; state.flightSeq = flightSeq;
+        anim.onfinish = function () { if (flight && flight.anim === anim) finishFlight(); };
+        anim.oncancel = function () { if (flight && flight.anim === anim) finishFlight(); };
+        return true;
+    }
+
+    function cloneSourceForFlight(node, sourceRect) {
+        if (!node || !sourceRect || !(sourceRect.width > 0) || !(sourceRect.height > 0)) return null;
+        var reduced = false; try { reduced = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (_) {}
+        if (reduced || typeof node.animate !== 'function') return null;
+        var clone = node.cloneNode(true); try { decorateUnitSprites(clone, state.playerId); } catch (_) {} return clone;
+    }
+
+    // V07 安全清理：关窗/切换标签/取消流程也终止动画
+    try {
+        if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+            window.addEventListener('blur', finishFlight);
+            window.addEventListener('resize', finishFlight);
+            document.addEventListener('visibilitychange', function () { if (document.hidden) finishFlight(); });
+        }
+    } catch (_) {}
 
     function renderTray() {
         if (!els.slots) return;
@@ -465,12 +541,13 @@
 
     /* ───────────────────────── 选择操作 ───────────────────────── */
 
-    function toggle(kind, id) {
+    function toggle(kind, id, sourceNode) {
         if (!state.open || state.handoff) return false;
         var entry = entryFor(kind, id);
         if (!entry) return false;
         if (kind === 'card' && (entry.pool !== 'tactic' || entry.implemented === false)) return false;
         state.focusKey = { kind: kind, id: id };
+        finishFlight(); // 快速连点：先收尾上一段，不累计旧槽隐藏/代理节点
         if (isSelected(kind, id)) { removeItem(kind, id); return true; }
         var isTactic = kind === 'card';
         var cap = isTactic ? TACTIC_SLOT_COUNT : UB_SLOT_COUNT;
@@ -480,12 +557,18 @@
             shakeTray();
             return false;
         }
+        var targetIndex = state.order.length;
+        var src = sourceNode || (els.grid && els.grid.querySelector('.loadout-card[data-kind="' + kind + '"][data-id="' + id + '"]'));
+        var srcRect = null; try { srcRect = src && src.getBoundingClientRect ? src.getBoundingClientRect() : null; } catch (_) {}
+        var proxy = cloneSourceForFlight(src, srcRect);
         state.order.push({ kind: kind, id: id });
         renderAll();
+        if (proxy) startFlight(proxy, srcRect, targetIndex);
         return true;
     }
 
     function removeItem(kind, id) {
+        finishFlight();
         var before = state.order.length;
         state.order = state.order.filter(function (it) { return !(it.kind === kind && it.id === id); });
         if (state.order.length === before) return false;
@@ -496,6 +579,7 @@
 
     function clearSelection() {
         if (!state.open || state.handoff) return;
+        finishFlight();
         state.order = [];
         state.focusKey = null;
         renderAll();
@@ -503,6 +587,7 @@
 
     function applyRecommend() {
         if (!state.open || state.handoff) return;
+        finishFlight();
         var D = dl();
         if (!D || typeof D.generateDefaultLoadout !== 'function') return;
         setOrderFromLoadout(D.generateDefaultLoadout());
@@ -513,6 +598,7 @@
 
     function applyRandom() {
         if (!state.open || state.handoff) return;
+        finishFlight();
         var D = dl();
         if (!D || typeof D.generateRandomLoadout !== 'function') return;
         setOrderFromLoadout(D.generateRandomLoadout());
@@ -593,6 +679,7 @@
     }
 
     function showHandoffFor(playerWhoFinished, nextPlayer) {
+        finishFlight();
         state.handoff = true;
         state.picked[playerWhoFinished] = buildLoadout();
         if (els.toast) els.toast.classList.remove('is-show');
@@ -727,6 +814,7 @@
     }
 
     function finish(result) {
+        finishFlight();
         var resolve = state.promise;
         state.promise = null;
         state.open = false;
@@ -837,7 +925,8 @@
                 open: state.open, mode: state.mode, playerId: state.playerId,
                 stageIndex: state.stageIndex, handoff: state.handoff,
                 tab: state.tab, order: state.order.map(function (x) { return { kind: x.kind, id: x.id }; }),
-                loadout: buildLoadout()
+                loadout: buildLoadout(),
+                flightActive: !!state.flightActive, flightCount: flight ? 1 : 0, flightSeq: state.flightSeq || 0
             };
         }
     };

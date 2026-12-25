@@ -42,6 +42,8 @@ class TurnManager {
         if (this.game.removeDeadUnits) {
             this.game.removeDeadUnits();
         }
+        // v3.1 持久效果：回合末先处理烈风推格/斗将未动惩罚，再切换玩家。
+        try { if (this.game.persistentEffectManager) this.game.persistentEffectManager.onTurnEnd(previousPlayer, previousPlayer === 1 ? 2 : 1); } catch (e) { console.warn('[PersistentEffects] turn-end failed', e && e.message); }
         
         this.game.playerManager.switchPlayer();
         
@@ -123,6 +125,7 @@ class TurnManager {
             this.game.movementManager.resetTurnState();
         }
         
+        try { if (typeof window !== 'undefined' && window.AudioManager && window.AudioManager.singleton) window.AudioManager.singleton.updateBgmForGame(this.game); } catch (_) {}
         this.game.hasDrawnCard = false;
         this.game.chargeForwardActive = false;
         
@@ -955,6 +958,8 @@ class TurnManager {
             } else {
                 this.isDaytime = false;
             }
+            // 日月倒悬：只翻转自然昼夜剩余轮；永夜/阳光强制优先级更高（强制分支不经过此处）。
+            try { const pem = this.game.persistentEffectManager; if (pem && pem.isDayNightReversed(this.roundNumber)) this.isDaytime = !this.isDaytime; } catch (_) {}
         }
         
         if (this.isDaytime !== wasDaytime && this.game.displayManager) {

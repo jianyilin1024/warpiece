@@ -77,13 +77,13 @@
 
     /* v3.1.0 新卡规划元数据（implemented:false = 效果尚未实装，不进入可选目录/卡池；M4–M6 逐张启用）。 */
     var PLANNED_V31_CARDS = [
-        { id: 'day_night_reversal', name: '日月倒悬', icon: '🌗', cost: 4, stock: 2, pool: 'public', cardType: 'instant', implemented: false, desc: '将今天剩下的日间回合与夜间回合对调' },
-        { id: 'reinforcements', name: '整军待援', icon: '🚩', cost: 8, stock: 3, pool: 'public', cardType: 'instant', implemented: false, desc: '双方+150金币；双方3大轮内可在己方军旗3格内买兵' },
-        { id: 'pray_for_rain', name: '求雨', icon: '🌧️', cost: 4, stock: 3, pool: 'public', cardType: 'instant', implemented: false, desc: '雨天3大轮：全单位视野-1、移动速度-1' },
-        { id: 'strong_wind', name: '烈风', icon: '🌬️', cost: 4, stock: 3, pool: 'public', cardType: 'map', implemented: false, desc: '指定8向风3大轮：移动过的可吹单位回合末逆风移1格，箭矢落点随风偏移' },
-        { id: 'scorching_sun', name: '烈日高悬', icon: '🌞', cost: 3, stock: 3, pool: 'public', cardType: 'instant', implemented: false, desc: '3大轮全单位视野+1，重甲（甲>3）护甲值降至3，轻甲不受影响' },
-        { id: 'duel_of_generals', name: '斗将', icon: '⚔️', cost: 4, stock: 4, pool: 'public', cardType: 'map', implemented: false, desc: '双方价值最高的非床弩单位绑定决斗；5大轮未决胜则传至红线两侧' },
-        { id: 'war_spoils', name: '以战养战', icon: '💰', cost: 8, stock: 2, pool: 'tactic', cardType: 'instant', implemented: false, desc: '3大轮内任何单位死亡且其3格内有己方单位，己方获得其基础价一半金币（向下取整）' }
+        { id: 'day_night_reversal', name: '日月倒悬', icon: '🌗', cost: 4, stock: 2, pool: 'public', cardType: 'instant', implemented: true, desc: '将今天剩下的日间回合与夜间回合对调' },
+        { id: 'reinforcements', name: '整军待援', icon: '🚩', cost: 8, stock: 3, pool: 'public', cardType: 'instant', implemented: true, desc: '双方+150金币；双方3大轮内可在己方军旗3格内买兵' },
+        { id: 'pray_for_rain', name: '求雨', icon: '🌧️', cost: 4, stock: 3, pool: 'public', cardType: 'instant', implemented: true, desc: '雨天3大轮：全单位视野-1、移动速度-1' },
+        { id: 'strong_wind', name: '烈风', icon: '🌬️', cost: 4, stock: 3, pool: 'public', cardType: 'map', implemented: true, desc: '指定8向风3大轮：移动过的可吹单位回合末逆风移1格，箭矢落点随风偏移' },
+        { id: 'scorching_sun', name: '烈日高悬', icon: '🌞', cost: 3, stock: 3, pool: 'public', cardType: 'instant', implemented: true, desc: '3大轮全单位视野+1，重甲（甲>3）护甲值降至3，轻甲不受影响' },
+        { id: 'duel_of_generals', name: '斗将', icon: '⚔️', cost: 4, stock: 4, pool: 'public', cardType: 'map', implemented: true, desc: '双方价值最高的非床弩单位绑定决斗；5大轮未决胜则传至红线两侧' },
+        { id: 'war_spoils', name: '以战养战', icon: '💰', cost: 8, stock: 2, pool: 'tactic', cardType: 'instant', implemented: true, desc: '3大轮内任何单位死亡且其3格内有己方单位，己方获得其基础价一半金币（向下取整）' }
     ];
 
     /* ───────────────────────── 建筑目录（3，军旗不占卡槽） ───────────────────────── */
@@ -100,9 +100,12 @@
     });
 
     // 卡池分类：公共五张（人人可抽、不占锦囊槽）+ 旧有锦囊九张。
-    var PUBLIC_CARD_IDS = ['rolling_connection', 'global_view', 'eternal_night', 'sunshine', 'light_possession'];
-    var TACTIC_CARD_IDS = ['battle_armor', 'battle_medic', 'quick_action', 'charge_forward', 'japanese_apology', 'armor_piercing_edge', 'voodoo_doll', 'fire_attack', 'transcendent_awakening'];
+    var PUBLIC_CARD_IDS = ['rolling_connection', 'global_view', 'eternal_night', 'sunshine', 'light_possession', 'day_night_reversal', 'reinforcements', 'pray_for_rain', 'strong_wind', 'scorching_sun', 'duel_of_generals'];
+    var TACTIC_CARD_IDS = ['battle_armor', 'battle_medic', 'quick_action', 'charge_forward', 'japanese_apology', 'armor_piercing_edge', 'voodoo_doll', 'fire_attack', 'transcendent_awakening', 'war_spoils'];
     var TACTIC_IDS = TACTIC_CARD_IDS.slice();
+
+    // M4–M6：7张新卡效果已实装，加入正式目录/可选池与库存。
+    PLANNED_V31_CARDS.forEach(function (c) { if (c.implemented !== false) { c.implemented = true; cards.push(c); } });
 
     // 给每条目录补上统一的 kind / cost / pool / implemented 字段，UI 与校验共用。
     units.forEach(function (u) { u.kind = 'unit'; u.cost = u.basePrice; u.implemented = true; });

@@ -596,6 +596,8 @@ class WarPieceGame {
                 window.AudioDebug.onGameReady(this);
             }
         } catch (e) { console.warn('[AudioDebug] 初始化同步失败:', e && e.message); }
+        // M7 正式玩家音频层：仅创建本机管理器/设置控件；首次可信手势前绝不创建/播放Audio。
+        try { if (typeof window !== 'undefined' && window.AudioManager && typeof window.AudioManager.create === 'function') window.AudioManager.create({ window }); } catch (e) { console.warn('[AudioManager] 初始化失败:', e && e.message); }
         // 本机热座/人机：挂载刷新自动续玩（在线由服务器断线续玩处理，不参与）
         try {
             if (!this.isOnlineMode && !this.isServerMode && typeof window !== 'undefined' &&

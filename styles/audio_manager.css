@@ -1,0 +1,6 @@
+/* M7 正式音频设置（普通玩家可见） */
+#audio-settings-section .audio-formal-grid { display:grid; gap:7px; margin-top:7px; }
+#audio-settings-section .audio-formal-check { display:flex; align-items:center; gap:7px; cursor:pointer; font-weight:700; }
+#audio-settings-section label { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+#audio-settings-section input[type=range] { flex:1; accent-color:#b78a3d; }
+#audio-settings-section .audio-formal-status { margin-top:7px; padding:5px 8px; border-radius:6px; background:rgba(120,85,35,.16); font-size:12px; opacity:.9; }

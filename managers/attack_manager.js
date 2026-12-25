@@ -806,7 +806,7 @@ class AttackManager {
 
         // 护甲计算
         if (!skipArmor && piece.armor && piece.armor.durability > 0) {
-            const armorValue = piece.armor.value;
+            const armorValue = this.game.persistentEffectManager ? this.game.persistentEffectManager.getEffectiveArmor(piece) : piece.armor.value;
             let pen = armorPenetration || 0;
             if (!skipArmorPenetration && this.game.statusManager) {
                 pen += this.game.statusManager.getArmorPenetrationValue(attacker) || 0;
@@ -961,6 +961,8 @@ class AttackManager {
 
     /** 兼容旧签名：只要实际伤害数字 */
     _applyDamageWithShieldProtection(targetPiece, damage, attackingPlayer, attacker, config = {}) {
+        const pem = this.game && this.game.persistentEffectManager;
+        if (pem && !pem.canDamage(attacker, targetPiece)) return 0;
         return this._applyDamageWithShields(targetPiece, damage, attackingPlayer, attacker, config).actualDamage;
     }
 

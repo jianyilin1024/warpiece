@@ -144,6 +144,7 @@ const MANAGER_CONFIG = {
         { name: 'directionArrowManager', class: DirectionArrowManager },
         { name: 'structureManager', class: StructureManager },
         { name: 'fortificationManager', class: FortificationManager },
+        { name: 'persistentEffectManager', class: PersistentEffectManager },
         { name: 'formationEffectsManager', class: FormationEffectsManager },
         { name: 'trainingManager', class: TrainingManager },
         { name: 'movementManager', class: MovementManager },

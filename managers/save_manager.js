@@ -273,7 +273,8 @@ class SaveManager {
                 attackRecords: setValues(am._attackRecords),
                 targetDamageThisTurn: mapEntries(am._targetDamageThisTurn)
             },
-            managers
+            managers,
+            persistentEffects: g.persistentEffectManager ? g.persistentEffectManager.getSaveData() : null
         };
     }
 
@@ -1174,6 +1175,7 @@ class SaveManager {
             g.cavalryManager.cavalryModes = asMap(s.cavalryModes);
         });
         restoreMgr('elephant', (s) => { g.elephantWarriorManager.attackingElephants = asSet(s.attackingElephants); });
+        try { if (g.persistentEffectManager && rt.persistentEffects) g.persistentEffectManager.applySaveData(rt.persistentEffects); } catch (_) {}
         restoreMgr('fortification', (s) => {
             if (g.fortificationManager && typeof g.fortificationManager.applySaveData === 'function') {
                 // 单位/阵型恢复之后：重建“单位站在墙/塔上”的关系，并补回空格的占位对象

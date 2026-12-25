@@ -338,6 +338,146 @@ class BuildingManager {
         return this.game.playerManager.currentPlayerId;
     }
 
+    /* ───────────────────────── M3/V06：无副作用放置幽灵预览 ───────────────────────── */
+    /** 选中卡牌对应的纯校验（不扣金币/不改 grid/不入 registry/不发 intent），供预览与正式放置共用判定语义。 */
+    checkDeploymentPlacement(row, col, unitId, playerId) {
+        const def = (this.deploymentUnits || []).find(u => u.id === unitId);
+        if (!def) return { ok: false, reason: 'unknown_unit', cells: [] };
+        const r = Number(row), c = Number(col);
+        const dl = this._loadoutApi();
+        if (dl) { try { if (!dl.isUnitAllowed(this.game, playerId, unitId)) return { ok: false, reason: 'not_in_loadout', cells: [] }; } catch (_) {} }
+        if (this.game.gameMode === 'deployment' && !this.game.isPreparationPhase) return { ok: false, reason: 'not_preparation', cells: [] };
+        if (this.game.isOnlineMode && this.game.onlinePlayerId) {
+            const allowed = this.game.simultaneousPreparation ? this.game.onlinePlayerId : (this.game.preparationPhasePlayer || this.game.onlinePlayerId);
+            if (Number(playerId) !== Number(this.game.onlinePlayerId) || Number(playerId) !== Number(allowed)) return { ok: false, reason: 'not_your_turn', cells: [] };
+        }
+        const limit = this.checkDeploymentUnitLimit(unitId, playerId);
+        if (!limit.allowed) return { ok: false, reason: 'unit_limit', message: limit.message, cells: [] };
+        if (this.game._isCavalryMountainBlockedAt && this.game._isCavalryMountainBlockedAt(unitId, r, c)) return { ok: false, reason: 'cavalry_mountain', cells: [] };
+        if ((this.game.playerManager ? this.game.playerManager.getGold(playerId) : 0) < def.basePrice) return { ok: false, reason: 'not_enough_gold', cells: [] };
+        if (this.game.isPreparationPhase) {
+            const mid = Math.floor(this.game.gridSizeX / 2);
+            if ((playerId === 1 && c >= mid) || (playerId === 2 && c < mid)) return { ok: false, reason: 'out_of_zone', cells: [] };
+        }
+        const dir = unitId === 'elephant_warrior' ? (playerId === 2 ? 'left' : 'right') : null;
+        const cells = typeof this.game.getUnitOccupiedCells === 'function' ? this.game.getUnitOccupiedCells(unitId, r, c, dir) : [{ row: r, col: c }];
+        for (const cell of cells) {
+            if (cell.row < 0 || cell.row >= this.game.gridSizeY || cell.col < 0 || cell.col >= this.game.gridSizeX) return { ok: false, reason: 'out_of_bounds', cells };
+            const content = this.game.grid[cell.row] && this.game.grid[cell.row][cell.col];
+            if (content && !content.isDead) return { ok: false, reason: 'occupied', cells };
+            const sm = this.game.structureManager;
+            if (sm && typeof sm.getCampfireAt === 'function' && sm.getCampfireAt(cell.row, cell.col)) return { ok: false, reason: 'occupied', cells };
+        }
+        const tb = this.game.structureManager && this.game.structureManager.getLocationBase ? this.game.structureManager.getLocationBase(r, c) : null;
+        if (tb && tb.player !== playerId && this.game.structureManager.hasOpponentUnitsInEnemyBase && this.game.structureManager.hasOpponentUnitsInEnemyBase(playerId)) return { ok: false, reason: 'enemy_base', cells };
+        return { ok: true, reason: '', cells };
+    }
+
+    hidePlacementGhost() {
+        this._ghostHover = null;
+        if (this._placementGhost) this._placementGhost.style.display = 'none';
+        if (this._placementGhost) this._placementGhost.dataset.visible = 'false';
+    }
+
+    _destroyPlacementGhost() {
+        this.hidePlacementGhost();
+        if (this._placementGhost && this._placementGhost.parentNode) this._placementGhost.parentNode.removeChild(this._placementGhost);
+        this._placementGhost = null;
+    }
+
+    _ensurePlacementGhost(layer) {
+        if (!layer || typeof document === 'undefined') return null;
+        if (!this._placementGhost) {
+            const g = document.createElement('div'); g.id = 'wp-placement-ghost'; g.className = 'wp-placement-ghost'; g.setAttribute('aria-hidden', 'true');
+            g.style.pointerEvents = 'none'; g.style.display = 'none'; this._placementGhost = g;
+        }
+        if (this._placementGhost.parentNode !== layer) layer.appendChild(this._placementGhost);
+        return this._placementGhost;
+    }
+
+    /** 根据当前选中与朝向刷新幽灵内容/合法性（只读校验）。 */
+    refreshPlacementGhost() {
+        if (!this.buildingMode || !this.selectedBuilding || !this._ghostHover) return false;
+        const hover = this._ghostHover; const row = hover.row, col = hover.col;
+        const unit = this.selectedBuilding; const player = this.getActivePreparationPlayer();
+        const isStructure = ['campfire', 'wall', 'arrow_tower', 'banner'].indexOf(unit.id) !== -1;
+        const g = this._placementGhost; if (!g) return false;
+        let check;
+        if (isStructure && this.game.fortificationManager && typeof this.game.fortificationManager._validatePlacement === 'function') {
+            check = this.game.fortificationManager._validatePlacement(unit.id, player, row, col, this.deploymentBuildingDirection);
+        } else if (this.game.gameMode === 'deployment') {
+            check = this.checkDeploymentPlacement(row, col, unit.id, player);
+        } else return false;
+        if (!isStructure) { const mounted = this.getSelectedDeploymentUnit(); if (!mounted) return false; }
+        const pitch = GAME_CONFIG.GRID.CELL_SIZE + GAME_CONFIG.GRID.GAP;
+        g.className = 'wp-placement-ghost ' + (check.ok ? 'preview-valid' : 'preview-invalid') + ' ' + (isStructure ? 'ghost-structure' : 'ghost-unit');
+        g.dataset.previewOk = check.ok ? 'true' : 'false'; g.dataset.row = String(row); g.dataset.col = String(col); g.dataset.selectedId = unit.id; g.dataset.previewKind = isStructure ? 'structure' : 'unit'; g.dataset.reason = check.reason || ''; g.dataset.visible = 'true';
+        g.style.display = 'block'; g.style.opacity = '1'; g.style.left = ''; g.style.top = ''; g.style.width = ''; g.style.height = ''; g.innerHTML = '';
+        if (isStructure) {
+            const cells = check.cells && check.cells.length ? check.cells : (this.game.fortificationManager ? this.game.fortificationManager._cellsFor(unit.id, row, col, this.deploymentBuildingDirection) : [{ row, col }]);
+            const minR = Math.min(...cells.map(c => c.row)), maxR = Math.max(...cells.map(c => c.row)); const minC = Math.min(...cells.map(c => c.col)), maxC = Math.max(...cells.map(c => c.col));
+            g.style.left = (minC * pitch) + 'px'; g.style.top = (minR * pitch) + 'px'; g.style.width = ((maxC - minC + 1) * pitch - GAME_CONFIG.GRID.GAP) + 'px'; g.style.height = ((maxR - minR + 1) * pitch - GAME_CONFIG.GRID.GAP) + 'px';
+            let img = 'images/structures/campfire.png';
+            if (unit.id === 'banner') { const vert = this.deploymentBuildingDirection === 'vertical' || this.deploymentBuildingDirection === 'down' || this.deploymentBuildingDirection === 'up'; img = `images/structures/banner_${vert ? 'vertical' : 'horizontal'}_p${player}.png`; }
+            else if (unit.id === 'wall') { const vert = this.deploymentBuildingDirection === 'down' || this.deploymentBuildingDirection === 'up'; img = `images/structures/wall_${vert ? 'vertical' : 'horizontal'}.png`; }
+            else if (unit.id === 'arrow_tower') img = 'images/structures/arrow_tower.png';
+            const im = document.createElement('img'); im.src = img; im.alt = ''; im.draggable = false; im.className = 'wp-ghost-img'; g.appendChild(im);
+        } else {
+            const oc = check.cells && check.cells.length ? check.cells : [{ row, col }];
+            const minR = Math.min(...oc.map(c => c.row)), minC = Math.min(...oc.map(c => c.col));
+            // 与 DisplayManager.updatePiecePosition 同一 26px 居中/32px pitch 几何。
+            const span = unit.id === 'elephant_warrior' ? 52 : 26; const off = (pitch - span) / 2;
+            const eleLeft = unit.id === 'elephant_warrior' && player === 2 ? (minC - 1) * pitch + (pitch - span) / 2 : minC * pitch + (pitch - span) / 2;
+            g.style.left = eleLeft + 'px'; g.style.top = (minR * pitch + (pitch - span) / 2) + 'px'; g.style.width = span + 'px'; g.style.height = span + 'px';
+            const sprite = document.createElement('span'); sprite.className = 'wp-ghost-sprite'; sprite.style.width = '100%'; sprite.style.height = '100%'; g.appendChild(sprite);
+            try { if (typeof UnitRenderer !== 'undefined' && UnitRenderer && UnitRenderer.render) UnitRenderer.render(sprite, { type: unit.id, direction: dirForGhost(unit.id, player), occupiedCells: null }, player, {}); } catch (_) { sprite.textContent = '◈'; }
+            function dirForGhost(id, pid) { return id === 'elephant_warrior' && pid === 2 ? 'left' : 'right'; }
+        }
+        return true;
+    }
+
+    setupPlacementGhostListeners() {
+        this._removePlacementGhostListeners();
+        if (typeof document === 'undefined') return;
+        this._ghostMoveHandler = (e) => {
+            if (!this.buildingMode || !this.selectedBuilding) { this.hidePlacementGhost(); return; }
+            if (e.pointerType && e.pointerType !== 'mouse') { this.hidePlacementGhost(); return; }
+            if (this.game.gameMode !== 'deployment' && !this.selectedBuilding) return;
+            const target = e.target; let cell = target && target.closest ? target.closest('.cell') : null;
+            if (!cell && typeof document !== 'undefined' && document.elementsFromPoint && Number.isFinite(e.clientX)) {
+                const stack = document.elementsFromPoint(e.clientX, e.clientY) || [];
+                for (const el of stack) { const c = el && el.closest ? el.closest('.cell') : null; if (c) { cell = c; break; } }
+            }
+            if (!cell) { this.hidePlacementGhost(); return; }
+            const row = Number(cell.dataset.row), col = Number(cell.dataset.col);
+            if (!Number.isInteger(row) || !Number.isInteger(col)) { this.hidePlacementGhost(); return; }
+            const proj = cell.closest ? cell.closest('.map-projection') : null;
+            const layer = proj ? proj.querySelector('.pieces-layer') : document.getElementById('pieces-layer');
+            if (!layer) { this.hidePlacementGhost(); return; }
+            const changedCell = !this._ghostHover || this._ghostHover.row !== row || this._ghostHover.col !== col || this._ghostHover.layer !== layer;
+            this._ghostHover = { row, col, layer, target: cell };
+            if (!this._ensurePlacementGhost(layer)) return;
+            if (changedCell) this.refreshPlacementGhost();
+        };
+        this._ghostLeaveHandler = () => this.hidePlacementGhost();
+        this._ghostBlurHandler = () => this.hidePlacementGhost();
+        document.addEventListener('pointermove', this._ghostMoveHandler, { passive: true });
+        document.addEventListener('pointerleave', this._ghostLeaveHandler, { passive: true });
+        window.addEventListener('blur', this._ghostBlurHandler);
+    }
+
+    _removePlacementGhostListeners() {
+        try { if (this._ghostMoveHandler) document.removeEventListener('pointermove', this._ghostMoveHandler); } catch (_) {}
+        try { if (this._ghostLeaveHandler) document.removeEventListener('pointerleave', this._ghostLeaveHandler); } catch (_) {}
+        try { if (this._ghostBlurHandler) window.removeEventListener('blur', this._ghostBlurHandler); } catch (_) {}
+        this._ghostMoveHandler = null; this._ghostLeaveHandler = null; this._ghostBlurHandler = null;
+    }
+
+    getPlacementGhostState() {
+        const g = this._placementGhost; if (!g) return null; const r = g.getBoundingClientRect();
+        return { visible: g.dataset.visible === 'true' && g.style.display !== 'none', ok: g.dataset.previewOk === 'true', reason: g.dataset.reason || '', row: Number(g.dataset.row), col: Number(g.dataset.col), selectedId: g.dataset.selectedId, kind: g.dataset.previewKind, rect: { left: r.left, top: r.top, width: r.width, height: r.height }, layerId: g.parentNode && g.parentNode.id, layerClass: g.parentNode && g.parentNode.className };
+    }
+
     enterDeploymentMode(unit) {
         if (!this.game.isPreparationPhase) {
             alert('准备阶段已结束，无法放置单位！');
@@ -356,6 +496,8 @@ class BuildingManager {
         this.selectedBuilding = unit;
 
         this.setupBuildingClickListener();
+        this.setupPlacementGhostListeners();
+        this.hidePlacementGhost();
         this.updateDeploymentSelection();
         return true;
     }
@@ -533,6 +675,8 @@ class BuildingManager {
     }
     
     exitBuildingMode() {
+        this._removePlacementGhostListeners();
+        this._destroyPlacementGhost();
         this.buildingMode = false;
         this.selectedBuilding = null;
         document.body.classList.remove('building-mode');
@@ -750,13 +894,17 @@ class BuildingManager {
             }
         }
 
-        // 阶段与归属门禁：部署放子只能发生在准备阶段；联机只能操作自己的布阵。
-        if (this.game.gameMode === 'deployment' && !this.game.isPreparationPhase) return null;
+        // 阶段与归属门禁：普通部署只允许准备阶段；整军待援生效时允许己方军旗3格内正常价补兵。
+        const pem = this.game.persistentEffectManager;
+        const reinforceCheck = pem && pem.isReinforcementsActive && pem.isReinforcementsActive() ? pem.canReinforcePlace(playerId, unitId, row, col) : null;
+        const reinforceMode = !!(reinforceCheck && reinforceCheck.ok);
+        if (this.game.gameMode === 'deployment' && !this.game.isPreparationPhase && !reinforceMode) return null;
         if (this.game.isOnlineMode && this.game.onlinePlayerId) {
             const allowed = this.game.simultaneousPreparation
                 ? this.game.onlinePlayerId
                 : (this.game.preparationPhasePlayer || this.game.onlinePlayerId);
-            if (Number(playerId) !== Number(this.game.onlinePlayerId) || Number(playerId) !== Number(allowed)) return null;
+            if (Number(playerId) !== Number(this.game.onlinePlayerId)) return null;
+            if (!reinforceMode && Number(playerId) !== Number(allowed)) return null;
         }
 
         // 轻骑兵不能放在山脉格（与 game.placePiece / 在线权威 _doPrepPlace 同一判定）。
@@ -770,7 +918,10 @@ class BuildingManager {
         if (gold < def.basePrice) return null;
         if (!this.game.playerManager.consumeGold(playerId, def.basePrice)) return null;
 
-        const placedPiece = this.game.placePiece(row, col, playerId, unitId);
+        let placedPiece = null;
+        const prevOnlinePrepFlag = this.game._onlinePrepReceiving;
+        if (reinforceMode) this.game._onlinePrepReceiving = true;
+        try { placedPiece = this.game.placePiece(row, col, playerId, unitId); } finally { if (reinforceMode) this.game._onlinePrepReceiving = prevOnlinePrepFlag; }
         if (placedPiece) {
             if (this.game.isPreparationPhase) {
                 this.placementHistory.push({
@@ -780,6 +931,9 @@ class BuildingManager {
             }
             this.game.updateGameInfo();
             this.updateDeploymentPanel();
+            if (reinforceMode && this.game.isOnlineMode && !this.game.isServerMode && !this.game._reinforceReceiving && this.game.onlineBattle && typeof this.game.onlineBattle.sendIntent === 'function') {
+                try { this.game.onlineBattle.sendIntent({ type: 'reinforcePlace', unitId, row, col }); } catch (_) {}
+            }
             return placedPiece;
         }
         // placePiece 失败 → 回滚金币（玩家和 AI 都适用）
@@ -793,7 +947,9 @@ class BuildingManager {
         const currentPlayer = this.getActivePreparationPlayer();
 
         if (this.game.gameMode === 'deployment') {
-            if (!this.game.isPreparationPhase) {
+            const pemB=this.game.persistentEffectManager;
+            const canReinforceNow=!!(pemB && pemB.isReinforcementsActive && pemB.isReinforcementsActive() && this.selectedBuilding && this.selectedBuilding.id && this.deploymentUnits && this.deploymentUnits.some(u=>u.id===this.selectedBuilding.id));
+            if (!this.game.isPreparationPhase && !canReinforceNow) {
                 this.exitBuildingMode();
                 return;
             }
@@ -806,10 +962,12 @@ class BuildingManager {
             const unit = this.selectedBuilding;
             if (unit && (unit.category === 'fortification' || unit.category === 'banner' || unit.id === 'banner')) {
                 // 篝火 / 城墙 / 箭塔 / 军旗：交给 fortificationManager 原子校验金币与占格
-                this.placeDeploymentBuilding(unit, row, col, currentPlayer);
+                const resPlace = this.placeDeploymentBuilding(unit, row, col, currentPlayer);
+                if (resPlace && resPlace.ok) this.hidePlacementGhost();
                 return;
             }
-            this.placeDeploymentUnit(row, col, unit.id, currentPlayer);
+            const placedNow = this.placeDeploymentUnit(row, col, unit.id, currentPlayer);
+            if (placedNow) this.hidePlacementGhost();
             return;
         }
 
@@ -904,6 +1062,7 @@ class BuildingManager {
         } else {
             return false;
         }
+        this.refreshPlacementGhost();
         this.updateDeploymentDirectionUI();
         if (this.game.displayManager) this.game.displayManager.showMessage(`${this.selectedBuilding.name}朝向：${this.getDeploymentDirectionLabel()}`);
         return true;

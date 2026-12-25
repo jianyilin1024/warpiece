@@ -137,6 +137,11 @@ class MovementManager {
      * 重置指定玩家的所有单位移动距离
      * @param {number} playerId - 玩家ID
      */
+    /** v3.1 派生移动速度：雨天全单位-1且至少1，基础piece.moveSpeed不被覆写。 */
+    _getMoveSpeedFor(piece) {
+        try { if (this.game.persistentEffectManager) return this.game.persistentEffectManager.getMoveSpeed(piece); } catch (_) {}
+        return piece && Number(piece.moveSpeed) || 0;
+    }
     resetPlayerMoveDistances(playerId) {
         const units = this.game.unitRegistry ? this.game.unitRegistry.getByPlayer(playerId) : this.game.pieces.filter(p => p.player === playerId);
         for (const piece of units) {
@@ -429,7 +434,7 @@ class MovementManager {
             : (toCol - fromCol);
         const arrowMoveDirection = this.getDirectionFromMovement(ringColDiff, toRow - fromRow);
 
-        let maxMoves = piece.moveSpeed + (piece.extraMoves || 0);
+        let maxMoves = this._getMoveSpeedFor(piece) + (piece.extraMoves || 0);
         
         const currentMoves = this.pieceMoves[pieceId] || 0;
         
@@ -832,7 +837,7 @@ class MovementManager {
                 }
                 
                 if ((piece.type === 'knight' || piece.type === 'knight_apprentice') && this.game.knightApprenticeManager) {
-                    const baseMaxMoves = piece.moveSpeed + (piece.extraMoves || 0);
+                    const baseMaxMoves = this._getMoveSpeedFor(piece) + (piece.extraMoves || 0);
                     const currentMoves = this.pieceMoves[piece.id] || 0;
                     if (currentMoves > baseMaxMoves) {
                         this.game.knightApprenticeManager.useWedgeBonus(piece);
@@ -918,7 +923,7 @@ class MovementManager {
             }
 
             const pieceId = piece.id;
-            const maxMoves = piece.moveSpeed + (piece.extraMoves || 0);
+            const maxMoves = this._getMoveSpeedFor(piece) + (piece.extraMoves || 0);
             const currentMoves = this.pieceMoves[pieceId] || 0;
 
             if (currentMoves >= maxMoves) {
@@ -1270,7 +1275,7 @@ class MovementManager {
             }
             
             if ((piece.type === 'knight' || piece.type === 'knight_apprentice') && this.game.knightApprenticeManager) {
-                const baseMaxMoves = piece.moveSpeed + (piece.extraMoves || 0);
+                const baseMaxMoves = this._getMoveSpeedFor(piece) + (piece.extraMoves || 0);
                 const currentMoves = this.pieceMoves[piece.id] || 0;
                 if (currentMoves > baseMaxMoves) {
                     this.game.knightApprenticeManager.useWedgeBonus(piece);
@@ -1830,7 +1835,7 @@ class MovementManager {
         }
         
         const pieceId = piece.id;
-        const maxMoves = piece.moveSpeed || 2;
+        const maxMoves = this._getMoveSpeedFor(piece) || 2;
         const currentMoves = this.pieceMoves[pieceId] || 0;
         
         if (currentMoves >= maxMoves) {
@@ -1987,7 +1992,7 @@ class MovementManager {
         }
         
         const pieceId = piece.id;
-        const maxMoves = piece.moveSpeed || 4;
+        const maxMoves = this._getMoveSpeedFor(piece) || 4;
         const currentMoves = this.pieceMoves[pieceId] || 0;
         
         if (currentMoves >= maxMoves) {
@@ -2194,7 +2199,7 @@ class MovementManager {
         // 原地转向同样消耗一次移动次数：移动前先取矢型成员资格快照（下方成功后按一次移动记录）。
         const preMoveFormation = this.getArrowPreMoveFormation(piece);
         const currentMoves = this.getPieceMoves(pieceId);
-        const maxMoves = piece.moveSpeed || 3;
+        const maxMoves = this._getMoveSpeedFor(piece) || 3;
         
         if (currentMoves >= maxMoves) {
             return false;

@@ -70,9 +70,9 @@ async function testCatalog() {
     console.log('\n── 1. 选卡目录（14 单位 / 14 卡牌 / 3 建筑） ──');
     await check('K1 目录数量与 v2 槽位（6 单位/建筑 + 4 锦囊）', () => {
         assert(DL.SLOT_COUNT === 10 && DL.UB_SLOT_COUNT === 6 && DL.TACTIC_SLOT_COUNT === 4, 'v2 槽位常量不对: ' + [DL.SLOT_COUNT, DL.UB_SLOT_COUNT, DL.TACTIC_SLOT_COUNT]);
-        assert(DL.units.length === 14 && DL.cards.length === 14 && DL.buildings.length === 3,
+        assert(DL.units.length === 14 && DL.cards.length === 21 && DL.buildings.length === 3,
             `目录数量不对: ${DL.units.length}/${DL.cards.length}/${DL.buildings.length}`);
-        return '14 单位 / 14 卡牌 / 3 建筑 / v2 = 6 UB +4 锦囊';
+        return '14 单位 / 21 卡牌（含7新卡）/ 3 建筑 / v2 = 6 UB +4 锦囊';
     });
     await check('K2 单位目录与 data/buildings.json 的 id/名称/价格一致', () => {
         const json = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'buildings.json'), 'utf8'));
@@ -90,7 +90,7 @@ async function testCatalog() {
         const game = { deploymentConfig: {}, playerManager: { currentPlayerId: 1, players: { 1: {}, 2: {} } }, updateGameInfo() {} };
         const cm = new CardManager(game);
         const real = Object.values(cm.cardTypes).filter(c => c && c.id !== 'light_possession_temp');
-        assert(real.length === 14, 'cardTypes 应有 14 张正式卡（休养生息已删除），实际 ' + real.length);
+        assert(real.length === 21, 'cardTypes 应有 21 张正式卡（原14+7新卡），实际 ' + real.length);
         for (const c of DL.cards) {
             const r = cm.cardTypes[c.id];
             assert(r && r.id === c.id, '卡牌目录 id 无对应 Card 类: ' + c.id);
@@ -98,7 +98,7 @@ async function testCatalog() {
             assert(Number(r.cost) === Number(c.cost), `${c.id} 费用不一致: ${r.cost} vs ${c.cost}`);
             assert(r.type === c.cardType, `${c.id} 类型不一致: ${r.type} vs ${c.cardType}`);
         }
-        return '14/14 一致（id / name / cost / type）';
+        return '21/21 一致（含7新卡 id / name / cost / type）';
     });
     await check('K4 建筑目录：campfire 6金 1×1 / wall 8金 4×1 / arrow_tower 12金 2×2', () => {
         const b = id => DL.getEntry('building', id);
@@ -189,7 +189,7 @@ async function testValidation() {
     });
     await check('V6 getLoadout：缺失legacy全量；v2受限并暴露tactics；旧v1只读兼容', () => {
         const legacy = DL.getLoadout({}, 1);
-        assert(legacy.legacy === true && legacy.version === 0 && legacy.units.length === 14 && legacy.cards.length === 14 && legacy.buildings.length === 3, 'legacy 应全量: ' + q(legacy));
+        assert(legacy.legacy === true && legacy.version === 0 && legacy.units.length === 14 && legacy.cards.length === 21 && legacy.buildings.length === 3, 'legacy 应全量: ' + q(legacy));
         const chosen = DL.generateDefaultLoadout();
         const game = { deploymentConfig: { loadouts: { 1: chosen } } };
         const l1 = DL.getLoadout(game, 1);
@@ -213,17 +213,17 @@ async function testValidation() {
         assert(empty.legacy === false && empty.version === 2 && empty.units.length === 0 && empty.valid === false, '显式空 v2 不应回退 legacy');
         return '数组/空v2兼容（空v2 invalid但非legacy）';
     });
-    await check('V8 规划新卡元数据：7张 implemented:false 不进入可选目录，库存/AP按拍板记录', () => {
+    await check('V8 新卡实装：7张 implemented:true 已入目录/卡池，库存/AP按拍板记录', () => {
         assert(DL.PLANNED_V31_CARDS.length === 7, '应有7张规划新卡');
         const by = Object.fromEntries(DL.PLANNED_V31_CARDS.map(c => [c.id, c]));
         assert(by.day_night_reversal.cost === 4 && by.day_night_reversal.stock === 2 && by.day_night_reversal.pool === 'public', '日月倒悬元数据不对');
         assert(by.reinforcements.cost === 8 && by.reinforcements.stock === 3, '整军待援元数据不对');
         assert(by.war_spoils.cost === 8 && by.war_spoils.stock === 2 && by.war_spoils.pool === 'tactic', '以战养战元数据应为8AP/库存2/锦囊');
         for (const c of DL.PLANNED_V31_CARDS) {
-            assert(c.implemented === false, c.id + ' 未实装前应 implemented:false');
-            assert(!DL.getEntry('card', c.id), c.id + ' 未实装前不应进入可选目录');
+            assert(c.implemented === true, c.id + ' 实装后应 implemented:true');
+            assert(!!DL.getEntry('card', c.id), c.id + ' 实装后应进入可选目录');
         }
-        return '7张规划元数据齐全，未实装不暴露';
+        return '7张新卡元数据齐全，均已实装并进入目录';
     });
     await check('V9 孤立骑士学徒警告：无骑士且无超凡觉醒才提示指定文案；骑士/超凡觉醒/光武附体边界', () => {
         const d = DL.generateDefaultLoadout();
@@ -332,7 +332,7 @@ async function testCardManager() {
         game.deploymentConfig.loadouts=CARD_HAND_BOTH;
         assert(cm.applyAllPlayerLoadouts()===true, 'applyAll 应返回 true');
         const pubInit = cm.createPublicCardPool().length;
-        assert(pubInit===15, '公共池初始总库存应15，实际 '+pubInit);
+        assert(pubInit===33, '公共池初始总库存应33（旧公共15+新公共18），实际 '+pubInit);
         const hands=[cm.playerCards[1],cm.playerCards[2]];
         for (const pid of [1,2]) {
             const ownT = pid===1 ? P1_TACTICS : P2_TACTICS;
@@ -340,7 +340,7 @@ async function testCardManager() {
             assert(cm.playerCards[pid].every(id => PUBLIC_SET.has(id) || ownT.includes(id)), '抽到未选锦囊/非法牌: '+q(cm.playerCards[pid]));
         }
         const pubInHands=hands.flat().filter(id=>PUBLIC_SET.has(id)).length;
-        assert(cm.cardPool.length===15-pubInHands, '共享公共池未正确扣除双方手牌: '+q({left:cm.cardPool.length,pubInHands}));
+        assert(cm.cardPool.length===33-pubInHands, '共享公共池未正确扣除双方手牌: '+q({left:cm.cardPool.length,pubInHands}));
         for (const pid of [1,2]) {
             const ownT=pid===1?P1_TACTICS:P2_TACTICS;
             const tStock=ownT.reduce((n,id)=>n+cm.baseCardPoolConfig[id],0);

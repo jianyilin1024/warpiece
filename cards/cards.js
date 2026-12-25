@@ -19,7 +19,14 @@ class CardManager {
             'armor_piercing_edge': new ArmorPiercingEdgeCard(),
             'voodoo_doll': new VoodooDollCard(),
             'fire_attack': new FireAttackCard(),
-            'transcendent_awakening': new TranscendentAwakeningCard()
+            'transcendent_awakening': new TranscendentAwakeningCard(),
+            'day_night_reversal': new DayNightReversalCard(),
+            'reinforcements': new ReinforcementsCard(),
+            'pray_for_rain': new PrayForRainCard(),
+            'strong_wind': new StrongWindCard(),
+            'scorching_sun': new ScorchingSunCard(),
+            'duel_of_generals': new DuelOfGeneralsCard(),
+            'war_spoils': new WarSpoilsCard()
         };
         // 稳定的临时卡类型 id：存档/权威快照只存 id，不能再用 Date.now() 动态 id
         // （读档/在线快照恢复后 cardTypes 里找不到动态 id，手牌会变成空白/不可用）。
@@ -59,7 +66,14 @@ class CardManager {
             'armor_piercing_edge': 2,
             'voodoo_doll': 2,
             'fire_attack': 3,
-            'transcendent_awakening': 1
+            'transcendent_awakening': 1,
+            'day_night_reversal': 2,
+            'reinforcements': 3,
+            'pray_for_rain': 3,
+            'strong_wind': 3,
+            'scorching_sun': 3,
+            'duel_of_generals': 4,
+            'war_spoils': 2
         };
         
         // ── v3.1 卡池：v2=共享公共池(cardPool)+玩家独立锦囊池(playerCardPools)；

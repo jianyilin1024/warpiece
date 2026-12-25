@@ -401,7 +401,7 @@ class FogOfWarManager {
             const unit = pieces[i];
             if (!unit || unit.isDead) continue;
 
-            const visionRange = (unit.moveSpeed || 0) + visionBonus;
+            const visionRange = this.game.persistentEffectManager ? this.game.persistentEffectManager.getUnitVisionRange(unit, visionBonus) : ((unit.moveSpeed || 0) + visionBonus);
             const offsets = this._getVisionOffsets(visionRange);
 
             const unitRow = unit.row;

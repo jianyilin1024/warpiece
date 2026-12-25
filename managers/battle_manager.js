@@ -336,6 +336,8 @@ class BattleManager {
      * @returns {number} 实际造成的伤害
      */
     applyDamageWithShieldProtection(targetPiece, damage, attackingPlayer, attacker, isRangedAttack = false, skipArmor = false, skipArmorPenetration = false, extraArmorPenetration = 0) {
+        const pem = this.game && this.game.persistentEffectManager;
+        if (pem && !pem.canDamage(attacker, targetPiece)) return 0;
         // 盾牌吸收逻辑同时存在于 attack_manager，这里委托过去，避免两套判定漂移
         const attackManager = this.game.attackManager;
         if (attackManager && typeof attackManager._applyDamageWithShieldProtection === 'function') {

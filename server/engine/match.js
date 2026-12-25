@@ -1146,6 +1146,19 @@ class AuthoritativeMatch {
         return { ok: true, player: pid, loadout: normalized };
     }
 
+    /** v3.1 M6 整军待援：权威校验己方军旗3格、正常金币/空位/可站立并落子。 */
+    _doReinforcePlace(pid, intent) {
+        if (this.isPreparationPhase) return { code: 'bad_phase', error: '准备阶段不走整军待援补兵' };
+        const pem=this.game.persistentEffectManager; if(!pem||!pem.isReinforcementsActive()) return { code:'not_active', error:'整军待援未生效' };
+        const row=Number(intent.row),col=Number(intent.col),type=String(intent.unitId||intent.unitType||''); if(!Number.isInteger(row)||!Number.isInteger(col)||!type) return { code:'bad_target', error:'补兵坐标/单位非法' };
+        const chk=pem.canReinforcePlace(pid,type,row,col); if(!chk.ok) return { code:chk.reason||'illegal_reinforce', error:'该位置不能整军补兵（须己方军旗3格内、合法空位且金币足够）' };
+        const price=this._unitPrice(type); const goldBefore=this.game.playerManager.getGold(pid); if(price>0&&goldBefore<price) return { code:'not_enough_gold', error:'金币不足' };
+        this.game._reinforceReceiving=true; let piece=null; try{ piece=this.game.buildingManager.placeDeploymentUnit(row,col,type,pid); } finally { this.game._reinforceReceiving=false; }
+        if(!piece) return { code:'illegal_place', error:'该位置不能补兵' };
+        this._pushEvent({ op:'prep_place', data:{ row,col,player:pid,type,direction:piece.direction||null,price,gold:this.game.playerManager.getGold(pid),reinforcement:true } });
+        return { pieceId:piece.id,row,col,type,direction:piece.direction||null,price,gold:this.game.playerManager.getGold(pid) };
+    }
+
     _doPrepPlace(pid, intent) {
         if (!this.isPreparationPhase) return { code: 'bad_phase', error: '已经进入战斗阶段' };
         if (this.mode !== 'deployment') return { code: 'bad_mode', error: '当前不是排兵布阵模式' };
@@ -1880,8 +1893,9 @@ class AuthoritativeMatch {
                 }
                 return { ok: true, accepted: { currentPlayerId: after.currentPlayerId, round: after.round } };
             }
-            case 'prepPlace': {
-                if (!outcome.pieceId) return { ok: false, code: 'illegal_place', error: '布阵没有生效' };
+            case 'prepPlace':
+            case 'reinforcePlace': {
+                if (!outcome.pieceId) return { ok: false, code: (!outcome.code ? 'illegal_place' : outcome.code), error: (outcome.error || '布阵没有生效') };
                 return {
                     ok: true,
                     accepted: {

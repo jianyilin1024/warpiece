@@ -66,7 +66,7 @@ class CavalryManager extends UnitManager {
         // 本回合已攻击（含近战被盾吸收/骑士免疫等 0 伤命中、骑射/空射）后不能再切换形态（BUG 9g74）
         if (this.hasAttackedThisTurn(piece)) return false;
         const pieceId = piece.id;
-        const maxMoves = piece.moveSpeed + (piece.extraMoves || 0);
+        const maxMoves = ((this.game.persistentEffectManager && this.game.persistentEffectManager.getMoveSpeed(piece)) || piece.moveSpeed) + (piece.extraMoves || 0);
         const currentMoves = this.game.movementManager.getPieceMoves(pieceId) || 0;
         if (currentMoves >= maxMoves) return false;
         // 首次切模式按一次移动结算行动点；AP 不足时应在改状态/扣点前拒绝

@@ -1134,3 +1134,26 @@ window.ArmorPiercingEdgeCard = ArmorPiercingEdgeCard;
 window.VoodooDollCard = VoodooDollCard;
 window.FireAttackCard = FireAttackCard;
 window.TranscendentAwakeningCard = TranscendentAwakeningCard;
+
+// ═══════════════════════ v3.1 M4–M6 新卡（持久效果统一由 PersistentEffectManager 记录） ═══════════════════════
+class DayNightReversalCard extends Card { constructor(){ super('day_night_reversal','日月倒悬','instant',4,'将今天剩余白天/黑夜对调（永夜/阳光强制优先）'); } apply(game){ const m=game.persistentEffectManager; if(!m||!game.turnManager)return false; m.applyDayNightReversal(); game.turnManager.updateDayNightCycle(); if(game.fogOfWarManager)game.fogOfWarManager.updateFog(); if(game.displayManager)game.displayManager.showMessage('日月倒悬：本日剩余昼夜对调'); return true; } }
+class ReinforcementsCard extends Card { constructor(){ super('reinforcements','整军待援','instant',8,'双方各+150金币；3大轮内双方可在己方军旗3格内正常价买兵'); } apply(game){ const m=game.persistentEffectManager; if(!m)return false; m.applyReinforcements(3); if(game.updateGameInfo)game.updateGameInfo(); if(game.displayManager)game.displayManager.showMessage('整军待援：双方+150金币，军旗3格内可补兵'); return true; } }
+class PrayForRainCard extends Card { constructor(){ super('pray_for_rain','求雨','instant',4,'雨天3大轮：所有单位视野-1、移动速度-1（至少1）'); } apply(game){ const m=game.persistentEffectManager; if(!m)return false; m.applyRain(3); if(game.fogOfWarManager)game.fogOfWarManager.updateFog(); if(game.updateGameInfo)game.updateGameInfo(); if(game.displayManager)game.displayManager.showMessage('求雨：雨天降临3大轮'); return true; } }
+class ScorchingSunCard extends Card { constructor(){ super('scorching_sun','烈日高悬','instant',3,'3大轮所有单位视野+1；重甲（>3）有效护甲降至3，轻甲不受影响'); } apply(game){ const m=game.persistentEffectManager; if(!m)return false; m.applyScorchingSun(3); if(game.fogOfWarManager)game.fogOfWarManager.updateFog(); if(game.updateGameInfo)game.updateGameInfo(); if(game.displayManager)game.displayManager.showMessage('烈日高悬：全局视野+1，重甲受抑'); return true; } }
+class WarSpoilsCard extends Card { constructor(){ super('war_spoils','以战养战','instant',8,'3大轮内任何单位死亡且3格内有己方存活单位：获得其基础价一半金币（向下取整）'); } apply(game,cardManager){ const m=game.persistentEffectManager; if(!m)return false; const cp=game.playerManager.currentPlayerId; m.applyWarSpoils(cp,3); if(game.displayManager)game.displayManager.showMessage('以战养战：玩家'+cp+' 3大轮内收割战场'); return true; } }
+class StrongWindCard extends Card {
+  constructor(){ super('strong_wind','烈风','map',4,'8向烈风3大轮；点击己方军旗/大营指向方向施放。回合末吹动已动单位、箭矢落点随风偏移'); }
+  apply(game,cardManager,direction){ const m=game.persistentEffectManager; if(!m)return false; const dir=m.normalizeDirection(direction||'right'); if(!dir)return false; m.applyWind(dir,3); if(game.displayManager)game.displayManager.showMessage('烈风起：'+dir+' · 持续3大轮'); return true; }
+  applyMapClick(game,cardManager,row,col){ const cp=game.playerManager.currentPlayerId; let ref=null; try{const fm=game.fortificationManager; ref=fm&&fm.getBanner(cp); if(!ref){const base=game.structureManager&&game.structureManager.getBase(cp); if(base)ref={row:base.centerRow!=null?base.centerRow:base.row,col:base.centerCol!=null?base.centerCol:base.col};}}catch(_){} if(!ref)ref={row:Math.floor(game.gridSizeY/2),col:Math.floor(game.gridSizeX/2)}; const m=game.persistentEffectManager; if(!m)return false; const dir=m.directionFromVector(Math.sign(Number(row)-Number(ref.row)),Math.sign(Number(col)-Number(ref.col))); return this.apply(game,cardManager,dir||'right'); }
+}
+class DuelOfGeneralsCard extends Card {
+  constructor(){ super('duel_of_generals','斗将','map',4,'双方最高价值非床弩单位绑定；仅彼此可造成/承受伤害，5大轮未决传至中线两侧'); }
+  static choosePair(game){
+    const pidNow=game.playerManager.currentPlayerId; const sides={1:[],2:[]}; const units=game.unitRegistry&&game.unitRegistry.getAll?game.unitRegistry.getAll():(game.pieces||[]);
+    for(const u of units){ if(!u||u.isDead||u.isStructure||u.type==='ballista'||!u.player)continue; if(!sides[u.player])continue; const price=(typeof UNIT_DATA!=='undefined'&&UNIT_DATA[u.type]?Number(UNIT_DATA[u.type].basePrice)||0:0); sides[u.player].push({unit:u,value:price,tie:(Number(u.health)||0)+(u.armor?Number(u.armor.durability)||0:0)}); }
+    for(const p of [1,2]){ if(!sides[p].length)return null; const maxV=Math.max(...sides[p].map(x=>x.value)); sides[p]=sides[p].filter(x=>x.value===maxV); const maxT=Math.max(...sides[p].map(x=>x.tie)); sides[p]=sides[p].filter(x=>x.tie===maxT); }
+    let best=null; for(const a of sides[1])for(const b of sides[2]){ const dist=Math.max(Math.abs(a.unit.row-b.unit.row),Math.abs(a.unit.col-b.unit.col)); if(!best||dist<best.dist)best={a,b,dist}; } return best?[best.a.unit.id,best.b.unit.id]:null;
+  }
+  apply(game,cardManager,pairIds){ const m=game.persistentEffectManager; if(!m)return false; if(m.isDuelActive())return false; const pair=Array.isArray(pairIds)?pairIds:DuelOfGeneralsCard.choosePair(game); if(!pair)return false; const ok=m.startDuel(pair,game.turnManager.roundNumber); if(ok&&game.displayManager)game.displayManager.showMessage('斗将始：胜者生还，五轮未决移师中线'); return ok; }
+  applyMapClick(game,cardManager,row,col){ return this.apply(game,cardManager); }
+}

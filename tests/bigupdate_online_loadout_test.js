@@ -59,14 +59,14 @@ const count=(arr,id)=>(arr||[]).filter(x=>x===id).length;
         assert(!noLo.ok&&noLo.code==='no_loadout','未提交loadout方应no_loadout');
         m.dispose(); m2.dispose(); return '未选拒/已选可放/已布阵锁定/无loadout拒';
     });
-    await check('O3 公共池共享 + 个人锦囊独立：初始手牌合法、共享公共15−手牌=剩余、各池只含所选4锦囊；可抽', async()=>{
+    await check('O3 公共池共享 + 个人锦囊独立：初始手牌合法、共享公共33−手牌=剩余、各池只含所选4锦囊；可抽', async()=>{
         const m=makeMatch(); await m.applyIntent(1,{type:'setLoadout',loadout:LO1}); await m.applyIntent(2,{type:'setLoadout',loadout:LO2_OK});
         const cm=m.game.cardManager, h1=cm.playerCards[1]||[], h2=cm.playerCards[2]||[];
         assert(h1.length===3&&h2.length===3,'双方初始手牌应各3张：'+q({h1,h2}));
         assert(h1.every(id=>PUBLIC.has(id)||LO1.tactics.includes(id)),'P1手牌含未选锦囊: '+q(h1));
         assert(h2.every(id=>PUBLIC.has(id)||LO2_OK.tactics.includes(id)),'P2手牌含未选锦囊: '+q(h2));
         const pubInHands=h1.concat(h2).filter(id=>PUBLIC.has(id)).length;
-        assert(cm.cardPool.length===15-pubInHands,'共享公共池应=15−共同手牌公共数：'+q({pub:cm.cardPool.length,pubInHands}));
+        assert(cm.cardPool.length===33-pubInHands,'共享公共池应=33−共同手牌公共数：'+q({pub:cm.cardPool.length,pubInHands}));
         for(const [pid,lo,hand] of [[1,LO1,h1],[2,LO2_OK,h2]]){
             const stock=lo.tactics.reduce((n,id)=>n+cm.baseCardPoolConfig[id],0), used=hand.filter(id=>!PUBLIC.has(id)).length;
             assert(cm.playerCardPools[pid].length===stock-used,'P'+pid+'锦囊剩余池数量不对');

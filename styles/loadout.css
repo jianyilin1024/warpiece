@@ -1309,3 +1309,10 @@ body.loadout-open { overflow: hidden !important; }
 #building-panel-content .deploy-rotate-button:hover { background: linear-gradient(180deg, #755a28 0%, #4a3817 100%); border-color: #ffd166; color: #fff; }
 #building-panel-content .deploy-rotate-button:focus-visible { outline: 2px solid #ffd166; outline-offset: 1px; }
 #building-panel-content .deploy-direction-hint { font-size: 8px; line-height: 1.4; color: #9a9ab4; text-align: center; }
+
+
+/* v3.1 V07：真实卡牌 FLIP/WAAPI 飞入（由 ui/loadout_selection.js 单一代理节点运行） */
+#loadout-flight-layer { position: fixed; inset: 0; z-index: 2147480000; pointer-events: none; overflow: visible; }
+.loadout-flying-card { pointer-events: none !important; will-change: transform; animation: none !important; transition: none !important; }
+.loadout-flight-target-hidden, .loadout-flight-source-hidden { visibility: hidden !important; }
+@media (prefers-reduced-motion: reduce) { .loadout-flying-card { display: none !important; } }
