@@ -6,6 +6,7 @@
     <link rel="icon" type="image/jpeg" href="images/ui/emblem.jpg">
     <title>列王征阵</title>
     <link rel="stylesheet" href="styles/start-screen.css">
+<link rel="stylesheet" href="styles/match_gold.css">
     <link rel="stylesheet" href="styles/archive.css">
     <style>
         /* 屏幕切换基础样式 */
@@ -558,6 +559,7 @@
     <link rel="stylesheet" href="styles/notices.css">
     <link rel="stylesheet" href="styles/settings.css">
     <script src="utils/ui_theme.js"></script>
+<script src="utils/match_config.js"></script>
 </head>
 <body>
     <!-- ═══════════════════════════════════════════════════════════════
@@ -709,6 +711,14 @@
                                     <span class="mode-radio-label">经营模式</span>
                                 </label>
                             </div>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">初始金币（房主设定，双方同档）</label>
+                            <div class="room-gold-segment" id="room-gold-choice" role="group" aria-label="在线对局初始金币">
+                                <button type="button" class="room-gold-btn is-active" data-initial-gold="512" aria-pressed="true">512</button>
+                                <button type="button" class="room-gold-btn" data-initial-gold="1024" aria-pressed="false">1024</button>
+                            </div>
+                            <div class="room-gold-hint">默认 512 · 入局后由权威快照同步，对手只读</div>
                         </div>
                         <button class="menu-button primary" id="create-room-btn" style="width: 100%;">
                             <span class="button-text">创建房间</span>
@@ -1212,6 +1222,7 @@
                     <div>房间号: <strong>${d.roomId}</strong></div>
                     <div>地图: ${mapDisplayName(d.mapName)}</div>
                 <div>模式: ${d.mode === 'deployment' ? '排兵布阵模式' : '经营模式'}</div>
+                    <div>初始金币: <strong>${Number(d.initialGold) === 1024 ? 1024 : 512}</strong>（房主设定 · 双方同档）</div>
                     <div>把房间号发给对手，或让他在左侧房间列表点「加入」</div>
                 `;
             });
@@ -1241,6 +1252,7 @@
                 sessionStorage.setItem('online_room_id', data.roomId);
                 sessionStorage.setItem('online_map_name', data.mapName || '');
                 sessionStorage.setItem('online_map_mode', data.mode === 'deployment' ? 'deployment' : 'standard');
+                if (Number.isFinite(Number(data.initialGold))) sessionStorage.setItem('online_initial_gold', String(Number(data.initialGold))); else sessionStorage.removeItem('online_initial_gold');
                 sessionStorage.setItem('online_battle_active', 'true');
                 // 清掉单机/AI 残留设置，避免进了联机对局还跑 AI 回合
                 sessionStorage.removeItem('game_mode');
@@ -1483,6 +1495,22 @@
             currentGameMode = null;
         });
 
+        // v3.1 初始金币：房主建房前 512/1024 分段选择（默认512）；服务端校验并存入房间/权威快照。
+        const roomGoldChoice = document.getElementById('room-gold-choice');
+        if (roomGoldChoice) {
+            roomGoldChoice.addEventListener('click', (ev) => {
+                const btn = ev.target && ev.target.closest ? ev.target.closest('button[data-initial-gold]') : null;
+                if (!btn || btn.disabled) return;
+                for (const b of roomGoldChoice.querySelectorAll('button[data-initial-gold]')) {
+                    const on = b === btn;
+                    b.classList.toggle('is-active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false');
+                }
+            });
+        }
+        const selectedRoomInitialGold = () => {
+            try { return window.MatchConfig ? MatchConfig.normalizeInitialGold(Number(roomGoldChoice && roomGoldChoice.querySelector('.is-active') && roomGoldChoice.querySelector('.is-active').dataset.initialGold)) : 512; } catch (_) { return 512; }
+        };
+
         // 创建房间
         document.getElementById('create-room-btn').addEventListener('click', () => {
             if (battle && battle.connected) {
@@ -1492,7 +1520,7 @@
                 }
                 const mapSelect = document.getElementById('room-map-select');
                 const modeRadio = document.querySelector('input[name="room-mode"]:checked');
-                battle.createRoom(mapSelect.value, modeRadio.value);
+                battle.createRoom(mapSelect.value, modeRadio.value, { initialGold: selectedRoomInitialGold() });
             } else {
                 alert('未连接到服务器');
             }

@@ -200,7 +200,9 @@ class GameInitManager {
                 }
             }
 
-            const initialGold = goldInput ? parseInt(goldInput.value) || 1024 : 1024;
+            const MC = (typeof MatchConfig !== 'undefined') ? MatchConfig : (typeof window !== 'undefined' ? window.MatchConfig : null);
+            // v3.1：排兵布阵只允许 512/1024，默认512；值已在开局前按本地选择/在线房主配置写入。
+            const initialGold = MC ? MC.normalizeInitialGold(this.game.deploymentConfig && this.game.deploymentConfig.initialGold) : (Number(this.game.deploymentConfig && this.game.deploymentConfig.initialGold) === 1024 ? 1024 : 512);
             const apIncrement = apInput ? parseInt(apInput.value) || 8 : 8;
 
             this.game.deploymentConfig = this.game.deploymentConfig || {};
@@ -209,29 +211,13 @@ class GameInitManager {
 
             // 准备面板设置真正生效：修改初始金币按“已放置单位的已花费金币”重算双方余额；
             // 修改每回合行动点增量写入 deploymentConfig（后续 resetPlayerTurn 使用）。
-            if (goldInput && !goldInput._prepSettingsBound) {
-                goldInput._prepSettingsBound = true;
-                goldInput.addEventListener('change', () => {
-                    if (this.game.isOnlineMode || this.game.loadedFromSave || this.game.preparationPhasePlayer !== 1) return;
-                    let v = parseInt(goldInput.value, 10);
-                    if (!Number.isFinite(v)) v = 1024;
-                    v = Math.max(100, Math.min(99999, v));
-                    const spent = { 1: 0, 2: 0 };
-                    for (const h of (this.game.buildingManager && this.game.buildingManager.placementHistory) || []) {
-                        if (h && h.player) spent[h.player] += Number(h.cost) || 0;
-                    }
-                    const old = (this.game.deploymentConfig && this.game.deploymentConfig.initialGold) || 1024;
-                    if (v < spent[1] || v < spent[2]) {
-                        alert('初始金币不能低于已经放置单位花费的金币，请先撤回单位再调整。');
-                        goldInput.value = String(old);
-                        return;
-                    }
-                    goldInput.value = String(v);
-                    this.game.deploymentConfig.initialGold = v;
-                    for (const pid of [1, 2]) this.game.playerManager.players[pid].gold = v - (spent[pid] || 0);
-                    this.game.playerManager.updatePlayerUI();
-                    if (this.game.updateGameInfo) this.game.updateGameInfo();
-                    if (this.game.buildingManager && this.game.buildingManager.updateDeploymentPanel) this.game.buildingManager.updateDeploymentPanel();
+            const goldGroup = document.getElementById('deployment-initial-gold');
+            if (goldGroup && !goldGroup._prepSettingsBound) {
+                goldGroup._prepSettingsBound = true;
+                goldGroup.addEventListener('click', (ev) => {
+                    const btn = ev.target && ev.target.closest ? ev.target.closest('button[data-gold]') : null;
+                    if (!btn || btn.disabled) return;
+                    this.setDeploymentInitialGold(Number(btn.dataset.gold));
                 });
             }
             if (apInput && !apInput._prepSettingsBound) {
@@ -285,6 +271,48 @@ class GameInitManager {
         this.setupPreparationPhaseListeners();
     }
     
+    /** v3.1 本地选金币档：仅P1未读档/非在线可切换；已花费超过目标档时拒绝并恢复当前档。 */
+    setDeploymentInitialGold(raw) {
+        if (this.game.isOnlineMode || this.game.loadedFromSave || this.game.preparationPhasePlayer !== 1) return false;
+        const MC = (typeof MatchConfig !== 'undefined') ? MatchConfig : (typeof window !== 'undefined' ? window.MatchConfig : null);
+        const v = MC ? MC.normalizeInitialGold(raw) : (Number(raw) === 1024 ? 1024 : 512);
+        const spent = { 1: 0, 2: 0 };
+        for (const h of (this.game.buildingManager && this.game.buildingManager.placementHistory) || []) {
+            if (h && h.player) spent[h.player] += Number(h.cost) || 0;
+        }
+        const old = (this.game.deploymentConfig && this.game.deploymentConfig.initialGold) || 512;
+        if (v < spent[1] || v < spent[2]) {
+            try { if (typeof alert === 'function') alert('初始金币不能低于已经放置单位花费的金币，请先撤回单位再调整。'); } catch (_) {}
+            this.syncInitialGoldButtons();
+            return false;
+        }
+        this.game.deploymentConfig = this.game.deploymentConfig || {};
+        this.game.deploymentConfig.initialGold = v;
+        for (const pid of [1, 2]) this.game.playerManager.players[pid].gold = v - (spent[pid] || 0);
+        this.game.playerManager.updatePlayerUI();
+        if (this.game.updateGameInfo) this.game.updateGameInfo();
+        if (this.game.buildingManager && this.game.buildingManager.updateDeploymentPanel) this.game.buildingManager.updateDeploymentPanel();
+        this.syncInitialGoldButtons();
+        return true;
+    }
+
+    /** 同步准备面板的 512/1024 按钮、只读状态与旧档(如2048)回显。 */
+    syncInitialGoldButtons() {
+        const group = typeof document !== 'undefined' ? document.getElementById('deployment-initial-gold') : null;
+        if (!group) return;
+        const MC = typeof MatchConfig !== 'undefined' ? MatchConfig : (typeof window !== 'undefined' ? window.MatchConfig : null);
+        const cfg = this.game.deploymentConfig || {};
+        const value = cfg.initialGold != null ? Number(cfg.initialGold) : (MC ? MC.DEFAULT_INITIAL_GOLD : 512);
+        const valid = !!(MC ? MC.isValidInitialGold(value) : (value === 512 || value === 1024));
+        const editable = !this.game.isOnlineMode && !this.game.loadedFromSave && this.game.preparationPhasePlayer === 1;
+        for (const b of group.querySelectorAll('button[data-gold]')) {
+            const on = valid && Number(b.dataset.gold) === value;
+            b.classList.toggle('is-active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.disabled = !editable || !valid;
+        }
+        const legacy = document.getElementById('deployment-gold-legacy');
+        if (legacy) { legacy.hidden = valid; legacy.textContent = valid ? '' : ('旧档 ' + value); }
+    }
+
     showPreparationPhaseUI(player) {
         const unitInfoContainer = document.getElementById('unit-info-container');
 
@@ -305,10 +333,7 @@ class GameInitManager {
                 const goldInput = document.getElementById('deployment-initial-gold');
                 const apInput = document.getElementById('deployment-ap-increment');
                 const editable = Number(player) === 1 && !this.game.loadedFromSave;
-                if (goldInput) {
-                    if (cfg.initialGold != null) goldInput.value = String(cfg.initialGold);
-                    goldInput.disabled = !editable;
-                }
+                this.syncInitialGoldButtons();
                 if (apInput) {
                     if (cfg.actionPointIncrement != null) apInput.value = String(cfg.actionPointIncrement);
                     apInput.disabled = !editable;
@@ -354,6 +379,8 @@ class GameInitManager {
         const oppId = myId === 1 ? 2 : 1;
         const myReady = myId === 1 ? !!this.game.player1PreparationComplete : !!this.game.player2PreparationComplete;
         const oppReady = oppId === 1 ? !!this.game.player1PreparationComplete : !!this.game.player2PreparationComplete;
+        const cfgEl = document.getElementById('online-prep-config');
+        if (cfgEl) { const gv = this.game.deploymentConfig && this.game.deploymentConfig.initialGold; cfgEl.textContent = gv != null ? ('初始金币 ' + gv + ' · 房主设定，双方同档，只读') : ''; }
         const status = document.getElementById('online-prep-ready-status');
         const btn = document.getElementById('online-prep-ready-btn');
         if (status) {

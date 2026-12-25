@@ -451,32 +451,35 @@ function q(v) { try { return JSON.stringify(v); } catch (_) { return String(v); 
         /* ───────── D. 部署准备面板 ───────── */
         await check('D1 布阵准备面板可见、可改设置、可跳过；读档回到布阵后 UI 与面板可用', async () => {
             await loadMapSession('deployment', 'hotseat');
-            const prep = await evalJS(`(() => { const ui = document.getElementById('preparation-phase-ui'); const skip = document.getElementById('preparation-skip-button'); const label = document.getElementById('preparation-phase-player'); const gi = document.getElementById('deployment-initial-gold'); return { display: getComputedStyle(ui).display, skipDisplay: getComputedStyle(skip).display, label: label.textContent, goldDisabled: gi.disabled, gold: gi.value }; })()`);
-            assert(prep.display !== 'none' && prep.skipDisplay !== 'none' && prep.label === '玩家1' && prep.goldDisabled === false, 'D1 布阵面板不可见/不可用：' + q(prep));
-            // 面板设置真实生效：改初始金币 2048 / AP 增量 12 → 双方金币更新，放兵按新金币扣；再保存读档
+            const prep = await evalJS(`(() => { const ui = document.getElementById('preparation-phase-ui'); const skip = document.getElementById('preparation-skip-button'); const label = document.getElementById('preparation-phase-player'); const gb = Array.from(document.querySelectorAll('#deployment-initial-gold button[data-gold]')); return { display: getComputedStyle(ui).display, skipDisplay: getComputedStyle(skip).display, label: label.textContent, goldOptions: gb.map(b => Number(b.dataset.gold)), goldActive: gb.filter(b => b.classList.contains('is-active')).map(b => Number(b.dataset.gold)), goldDisabled: gb.map(b => b.disabled), goldOrig: game.deploymentConfig.initialGold }; })()`);
+            assert(prep.display !== 'none' && prep.skipDisplay !== 'none' && prep.label === '玩家1' && q(prep.goldOptions) === '[512,1024]' && q(prep.goldActive) === '[512]' && prep.goldDisabled.every(x => x === false) && prep.goldOrig === 512, 'D1 布阵面板两档金币不可见/不可用/默认非512：' + q(prep));
+            // 面板设置真实生效：点 1024 档 + AP 增量 12 → 双方金币更新，放兵按新金币扣；再保存读档
             const changed = await evalJS(`(() => {
                 window.__dialogs = []; window.alert = m => { window.__dialogs.push(String(m)); };
-                const gi = document.getElementById('deployment-initial-gold'); gi.value = '2048'; gi.dispatchEvent(new Event('change', { bubbles: true }));
+                document.querySelector('#deployment-initial-gold button[data-gold="1024"]').click();
                 const ai = document.getElementById('deployment-ap-increment'); ai.value = '12'; ai.dispatchEvent(new Event('change', { bubbles: true }));
                 const beforePlace = { g1: game.playerManager.getGold(1), g2: game.playerManager.getGold(2), cfg: Object.assign({}, game.deploymentConfig) };
                 game.buildingManager.placeDeploymentUnit(14, 8, 'sword_warrior', 1); game.buildingManager.placeDeploymentUnit(16, 8, 'sword_warrior', 1);
                 return { beforePlace, g1: game.playerManager.getGold(1), spent: game.buildingManager.placementHistory.reduce((s, h) => s + (Number(h.cost) || 0), 0) };
             })()`);
-            assert(changed.beforePlace.g1 === 2048 && changed.beforePlace.g2 === 2048 && changed.beforePlace.cfg.initialGold === 2048 && changed.beforePlace.cfg.actionPointIncrement === 12, 'D1 准备面板设置未生效：' + q(changed.beforePlace));
-            assert(changed.g1 === 2048 - changed.spent && changed.spent > 0, 'D1 改初始金币后放兵扣费不对：' + q(changed));
+            assert(changed.beforePlace.g1 === 1024 && changed.beforePlace.g2 === 1024 && changed.beforePlace.cfg.initialGold === 1024 && changed.beforePlace.cfg.actionPointIncrement === 12, 'D1 准备面板1024档/AP12设置未生效：' + q(changed.beforePlace));
+            assert(changed.g1 === 1024 - changed.spent && changed.spent > 0, 'D1 改初始金币后放兵扣费不对：' + q(changed));
             await sleep(250);
             await saveViaUi('布阵面板档');
             await loadViaMenu('布阵面板档');
             const after = await evalJS(`(() => { const ui = document.getElementById('preparation-phase-ui'); const skip = document.getElementById('preparation-skip-button'); const label = document.getElementById('preparation-phase-player'); const round = document.getElementById('round-number'); return { prep: game.isPreparationPhase, prepPlayer: game.preparationPhasePlayer, display: getComputedStyle(ui).display, skipDisplay: getComputedStyle(skip).display, label: label.textContent, round: round.textContent, deployButtons: document.querySelectorAll('#building-panel-content .deploy-unit-button').length, p1units: game.playerManager.players[1].units.length }; })()`);
             assert(after.prep === true && after.prepPlayer === 1 && after.display !== 'none' && after.skipDisplay !== 'none' && after.label === '玩家1' && after.round === 'P' && after.deployButtons > 0 && after.p1units >= 2, 'D1 读档后布阵 UI 异常：' + q(after));
-            const cfgAfter = await evalJS(`({ g: game.deploymentConfig.initialGold, ap: game.deploymentConfig.actionPointIncrement, g1: game.playerManager.getGold(1), gi: document.getElementById('deployment-initial-gold').value, ai: document.getElementById('deployment-ap-increment').value })`);
-            assert(cfgAfter.g === 2048 && cfgAfter.ap === 12 && cfgAfter.g1 === changed.g1 && cfgAfter.gi === '2048' && cfgAfter.ai === '12', 'D1 读档后准备面板设置/余额未保留：' + q(cfgAfter));
-            // 真实点击“跳过准备阶段” → 切到玩家2
+            const cfgAfter = await evalJS(`(() => { const gb = Array.from(document.querySelectorAll('#deployment-initial-gold button[data-gold]')); return { g: game.deploymentConfig.initialGold, ap: game.deploymentConfig.actionPointIncrement, g1: game.playerManager.getGold(1), giActive: gb.filter(b => b.classList.contains('is-active')).map(b => Number(b.dataset.gold)), giDisabled: gb.map(b => b.disabled), ai: document.getElementById('deployment-ap-increment').value }; })()`);
+            assert(cfgAfter.g === 1024 && cfgAfter.ap === 12 && cfgAfter.g1 === changed.g1 && q(cfgAfter.giActive) === '[1024]' && cfgAfter.giDisabled.every(x => x === true) && cfgAfter.ai === '12', 'D1 读档后准备面板设置/余额/只读态未保留：' + q(cfgAfter));
+            // 真实点击“跳过准备阶段” → 切到玩家2（先满足军旗前置）
+            const bannerSaved=await evalJS(`(() => { const g=game,fm=g.fortificationManager; for(let r=1;r<g.gridSizeY-2;r++){ for(let c=1;c<Math.floor(g.gridSizeX/2)-2;c++){ if(g.grid[r]&&g.grid[r][c])continue; const res=fm.placeDeploymentBuilding('banner',r,c,1,'horizontal'); if(res&&res.ok)return true; } } return false; })()`);
+            assert(bannerSaved === true, 'D1 切P2前军旗放置失败');
+            await sleep(180);
             await evalJS(`document.getElementById('preparation-skip-button').click(); true`);
             await waitFor(async () => await evalJS(`game.isPreparationPhase && game.playerManager.currentPlayerId === 2`), 5000, '切到 P2 准备');
-            const p2 = await evalJS(`({ label: document.getElementById('preparation-phase-player').textContent, display: getComputedStyle(document.getElementById('preparation-phase-ui')).display, goldDisabled: document.getElementById('deployment-initial-gold').disabled })`);
-            assert(p2.label === '玩家2' && p2.display !== 'none' && p2.goldDisabled === true, 'D1 P2 准备面板状态不对：' + q(p2));
-            return '准备面板可见；改初始金币2048/AP增量12生效并扣费正确；读档后 P/面板/设置/余额保留；点跳过→玩家2（输入只读）';
+            const p2 = await evalJS(`({ label: document.getElementById('preparation-phase-player').textContent, display: getComputedStyle(document.getElementById('preparation-phase-ui')).display, goldDisabled: Array.from(document.querySelectorAll('#deployment-initial-gold button[data-gold]')).map(b => b.disabled) })`);
+            assert(p2.label === '玩家2' && p2.display !== 'none' && p2.goldDisabled.every(x => x === true), 'D1 P2 准备面板状态不对：' + q(p2));
+            return '准备面板默认512两档可见；点1024/AP增量12生效并扣费正确；读档后P/面板/1024只读/余额保留；点跳过→玩家2（按钮只读）';
         });
 
         /* ───────── E. 自动阵型不重放 + 回合开始快照保留 ───────── */
@@ -705,11 +708,18 @@ function q(v) { try { return JSON.stringify(v); } catch (_) { return String(v); 
             const blocked = await evalJS(`(() => {
                 window.__dialogs = []; window.alert = m => { window.__dialogs.push(String(m)); };
                 game.buildingManager.placeDeploymentUnit(14, 8, 'sword_warrior', 1);
+                let bannerOk = false;
+                for (let r = 1; r < game.gridSizeY - 2 && !bannerOk; r++) for (let c = 1; c < Math.floor(game.gridSizeX / 2) - 2 && !bannerOk; c++) {
+                    if (game.grid[r] && game.grid[r][c]) continue;
+                    const res = game.fortificationManager.placeDeploymentBuilding('banner', r, c, 1, 'horizontal');
+                    if (res && res.ok) bannerOk = true;
+                }
                 document.getElementById('preparation-skip-button').click();
                 const state = { prep: game.isPreparationPhase, prepPlayer: game.preparationPhasePlayer, aiTurn: game.isAIControlledTurn(), label: document.getElementById('preparation-phase-player').textContent };
                 document.getElementById('save-game-button').click();
-                return { state, modal: !!document.querySelector('.save-modal-overlay'), msg: document.getElementById('message').textContent };
+                return { bannerOk, state, modal: !!document.querySelector('.save-modal-overlay'), msg: document.getElementById('message').textContent };
             })()`);
+            assert(blocked.bannerOk === true, 'H2 切AI布阵前P1军旗放置失败: ' + q(blocked));
             assert(blocked.state.aiTurn === true && blocked.modal === false && /AI 回合进行中/.test(blocked.msg), 'H2 AI 布阵期间未禁止保存：' + q(blocked));
             await waitFor(async () => await evalJS(`!game.isPreparationPhase && game.playerManager.currentPlayerId === 1`), 30000, 'AI 布阵完成并开战');
             const battle = await evalJS(`({ prep: game.isPreparationPhase, current: game.playerManager.currentPlayerId, p1: game.playerManager.players[1].units.length, p2: game.playerManager.players[2].units.length, aiTurn: game.isAIControlledTurn(), prepDisplay: getComputedStyle(document.getElementById('preparation-phase-ui')).display })`);

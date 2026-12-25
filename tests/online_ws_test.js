@@ -355,12 +355,13 @@ async function main() {
         await check('顶层字段写法（{type, ...payload}）同样生效', async () => {
             const host = new Client('房主N');
             await host.opened;
-            host.sendRaw({ type: 'create_room', mapName: '经典山地1.json', mode: 'deployment' });
+            host.sendRaw({ type: 'create_room', mapName: '经典山地1.json', mode: 'deployment', initialGold: 9999 });
             const created = await host.waitFor('room_created');
             assert(created.mapName === '经典山地1.json', `顶层 mapName 未生效: ${created.mapName}`);
             assert(created.mode === 'deployment', `顶层 mode 未生效: ${created.mode}`);
+            assert(created.initialGold === 512, '部署房间非法金币应归一化为默认512: ' + created.initialGold);
             host.close();
-            return '顶层与 data 两种写法互通';
+            return '顶层与 data 两种写法互通；非法金币9999→512默认';
         });
 
         /* ── 布阵模式：权威 prepPlace ── */
@@ -368,14 +369,19 @@ async function main() {
             const host = new Client('布阵房主');
             const guest = new Client('布阵客人');
             await Promise.all([host.opened, guest.opened]);
-            host.send('create_room', { mapName: '经典山地1.json', mode: 'deployment' });
+            host.send('create_room', { mapName: '经典山地1.json', mode: 'deployment', initialGold: 1024 });
             const created = await host.waitFor('room_created');
+            assert(created.initialGold === 1024, '房主选1024应回显在room_created: ' + created.initialGold);
             guest.send('join_room', { roomId: created.roomId });
-            await guest.waitFor('game_start', 25000);
-            await host.waitFor('game_start', 25000);
+            const [guestStart, hostStart] = await Promise.all([guest.waitFor('game_start', 25000), host.waitFor('game_start', 25000)]);
+            assert(guestStart.initialGold === 1024 && hostStart.initialGold === 1024, '双方game_start应同档1024: ' + JSON.stringify([hostStart.initialGold, guestStart.initialGold]));
             const ready = await host.waitFor('authority_ready', 25000);
             assert(ready.meta.phase === 'preparation', `应处于准备阶段，实际 ${ready.meta.phase}`);
-            await Promise.all([host.waitFor('authority_snapshot', 25000), guest.waitFor('authority_snapshot', 25000)]);
+            const [authorityStartHost, authorityStartGuest] = await Promise.all([host.waitFor('authority_snapshot', 25000), guest.waitFor('authority_snapshot', 25000)]);
+            for (const s of [authorityStartHost, authorityStartGuest]) {
+                assert(s.snapshot.save.deploymentConfig && s.snapshot.save.deploymentConfig.initialGold === 1024, '权威快照初始金币应1024');
+                assert(s.snapshot.save.playerStats[1].gold === 1024 && s.snapshot.save.playerStats[2].gold === 1024, '开战前双方权威金币应同档1024: ' + JSON.stringify(s.snapshot.save.playerStats));
+            }
 
             // 双方同时布阵：不按 P1/P2 轮流
             // 2026-12-23 军旗机制：结束准备前必须已放置己方军旗
@@ -411,7 +417,7 @@ async function main() {
             assert(hs.snapshot.meta.phase === 'battle' && gs.snapshot.meta.phase === 'battle', '双方快照应进入战斗');
             assert(hs.snapshot.meta.currentPlayerId === 1, '开战后应由 P1 先手');
             host.close(); guest.close();
-            return '双方同时放子 → 双方准备 → P1 先手';
+            return '房主1024同档→权威快照双方1024/金币1024→双方同时放子→准备→P1先手';
         });
 
         /* ── 布阵结束后第一次 endTurn 必须被接受（Bug3 回归：此前被 justEndedPreparationPhase 静默吞掉） ── */

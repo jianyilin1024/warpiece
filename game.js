@@ -252,6 +252,14 @@ class WarPieceGame {
             if (isOnlineMode) {
                 this.isOnlineMode = true;
                 this.onlinePlayerId = parseInt(sessionStorage.getItem('online_player_id') || '1');
+                // v3.1：房主选定的初始金币随 game_start 写入本机暂存；服务器快照/续玩会以权威 deploymentConfig 再对齐。
+                try {
+                    const onlineGoldRaw = sessionStorage.getItem('online_initial_gold');
+                    const onlineGold = Number(onlineGoldRaw);
+                    if (onlineGoldRaw != null && Number.isFinite(onlineGold) && onlineGold >= 0) {
+                        this.deploymentConfig = Object.assign({}, this.deploymentConfig || {}, { initialGold: Math.floor(onlineGold) });
+                    }
+                } catch (_) { /* ignore */ }
                 // online_player_id / online_room_id 保留：刷新页面时 setupOnlineBattle 要用它们坐回原座位
                 sessionStorage.removeItem('online_battle_active');
 
@@ -364,6 +372,8 @@ class WarPieceGame {
             };
         }
 
+        this._bindDeploymentGoldChoice();
+
         if (deploymentBtn) {
             deploymentBtn.onclick = () => {
                 if (this._loadoutFlowBusy) return;
@@ -372,6 +382,34 @@ class WarPieceGame {
                 this.beginLoadoutSelectionAndStart();
             };
         }
+    }
+
+    /** v3.1 本地战前金币 512/1024 分段按钮：默认512，页面选择只写 sessionStorage，确认开局时读入。 */
+    _bindDeploymentGoldChoice() {
+        try {
+            const M = (typeof window !== 'undefined' && window.MatchConfig) || null;
+            const group = typeof document !== 'undefined' ? document.getElementById('deployment-gold-choice') : null;
+            if (!M || !group) return;
+            const sync = () => {
+                const selected = M.readLocalInitialGold();
+                for (const b of group.querySelectorAll('button[data-initial-gold]')) {
+                    const on = Number(b.dataset.initialGold) === selected;
+                    b.classList.toggle('is-active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false');
+                }
+                const hint = document.getElementById('deployment-gold-hint');
+                if (hint) hint.textContent = selected === 1024 ? '已选 1024 · 双方同档 · 开局后不可改' : '默认 512 · 双方同档 · 开局后不可改';
+            };
+            if (!group._goldBound) {
+                group._goldBound = true;
+                group.addEventListener('click', (ev) => {
+                    const btn = ev.target && ev.target.closest ? ev.target.closest('button[data-initial-gold]') : null;
+                    if (!btn || btn.disabled) return;
+                    M.writeLocalInitialGold(Number(btn.dataset.initialGold));
+                    sync();
+                });
+            }
+            sync();
+        } catch (_) { /* 无 DOM/旧界面安全跳过 */ }
     }
 
     /**
@@ -501,6 +539,8 @@ class WarPieceGame {
     }
     
     initializeGame(skipRenderGrid = false) {
+        // v3.1：本地新局读取战前金币档；在线/预设/旧档已有配置不在这里覆盖。
+        try { this._applyDeploymentInitialGoldForNewGame(); } catch (e) { console.warn('[GoldTier] 应用初始金币档失败:', e && e.message); }
         // 新开局：应用选卡结果（sessionStorage → deploymentConfig.loadouts）+ AI 自动选卡；
         // 读档 / 导入地图 / 在线不覆盖（已有 loadout 或 legacy 全量）。
         try { this._applyDeploymentLoadoutsForNewGame(); } catch (e) { console.warn('[Loadout] 应用新局选卡失败:', e && e.message); }
@@ -588,6 +628,24 @@ class WarPieceGame {
                 }
             } catch (e) { console.warn('[AI vs AI] 自动布阵失败:', e && e.message); }
         }, 350);
+    }
+
+    /**
+     * v3.1 本地新局初始金币：默认 512，仅接受 512/1024 档；在线由房主权威 game_start/快照写入。
+     * 读档/旧存档/预设单位地图/服务端不走此处。
+     */
+    _applyDeploymentInitialGoldForNewGame() {
+        if (this.loadedFromSave || this.isServerMode || this.gameMode !== 'deployment') return false;
+        this.deploymentConfig = (this.deploymentConfig && typeof this.deploymentConfig === 'object') ? this.deploymentConfig : {};
+        if (this.isOnlineMode) return this.deploymentConfig.initialGold != null;
+        const M = (typeof window !== 'undefined' && window.MatchConfig) || null;
+        if (!M) return false;
+        if (this.deploymentConfig.initialGold != null) {
+            this.deploymentConfig.initialGold = M.normalizeInitialGold(this.deploymentConfig.initialGold);
+            return true;
+        }
+        this.deploymentConfig.initialGold = M.consumeLocalInitialGold();
+        return true;
     }
 
     /**

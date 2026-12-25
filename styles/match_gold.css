@@ -1,0 +1,46 @@
+/* match_gold.css — v3.1 初始金币两档（512 默认 / 1024） */
+.initial-gold-panel {
+    display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px 12px;
+    width: min(680px, calc(100vw - 28px)); margin: 8px auto 2px; padding: 8px 12px; box-sizing: border-box;
+    border: 1px solid rgba(206, 164, 92, 0.42); border-radius: 10px;
+    background: linear-gradient(180deg, rgba(28, 20, 13, 0.72), rgba(16, 12, 9, 0.78));
+    color: #f2dfba; font: 13px/1.3 'Segoe UI', 'Microsoft YaHei', sans-serif;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.28), inset 0 0 0 1px rgba(255, 235, 190, 0.05);
+}
+.initial-gold-label { font-weight: 700; letter-spacing: .5px; color: #f1d38e; white-space: nowrap; }
+.initial-gold-label small { margin-left: 4px; font-size: 10px; font-weight: 400; letter-spacing: 0; color: #bfa77c; }
+.initial-gold-segment, .prep-gold-segment, .room-gold-segment { display: inline-flex; align-items: center; gap: 3px; padding: 3px; border-radius: 999px; border: 1px solid rgba(206, 164, 92, 0.48); background: rgba(6, 8, 13, 0.6); }
+.initial-gold-btn, .prep-gold-btn, .room-gold-btn {
+    min-width: 74px; min-height: 30px; padding: 4px 13px; border: 1px solid transparent; border-radius: 999px;
+    background: transparent; color: #d9c49b; font: 700 13px/1.1 'Segoe UI', 'Microsoft YaHei', sans-serif; cursor: pointer;
+    transition: background .15s ease, color .15s ease, border-color .15s ease, box-shadow .15s ease;
+}
+.initial-gold-btn:hover:not(:disabled), .prep-gold-btn:hover:not(:disabled), .room-gold-btn:hover:not(:disabled) { color: #fff0c8; border-color: rgba(238, 201, 127, 0.46); }
+.initial-gold-btn.is-active, .prep-gold-btn.is-active, .room-gold-btn.is-active { color: #241508; border-color: #f1d48c; background: linear-gradient(180deg, #f6df9f, #caa25a); box-shadow: 0 1px 5px rgba(0,0,0,.38); }
+.initial-gold-btn:focus-visible, .prep-gold-btn:focus-visible, .room-gold-btn:focus-visible { outline: 2px solid #ffe3a0; outline-offset: 2px; }
+.initial-gold-btn:disabled, .prep-gold-btn:disabled, .room-gold-btn:disabled { opacity: .48; cursor: not-allowed; }
+.initial-gold-hint { font-size: 11px; color: #bfa77c; white-space: nowrap; }
+.prep-setting-item.prep-setting-gold { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 5px; }
+.prep-setting-item.prep-setting-gold > label { width: 100%; text-align: left; line-height: 1.3; white-space: nowrap; }
+.prep-gold-segment { width: 100%; box-sizing: border-box; flex-wrap: nowrap; gap: 2px; padding: 2px; border-radius: 7px; background: rgba(10, 16, 25, 0.46); }
+.prep-gold-btn { flex: 1 1 0; width: auto; min-width: 0; min-height: 28px; height: 28px; padding: 2px 4px; border-radius: 5px; font-size: 12px; line-height: 1; white-space: nowrap; }
+.prep-gold-legacy { display: inline-block; padding: 3px 8px; border-radius: 6px; border: 1px dashed #b8914e; color: #f0d58f; font: 600 11px/1.3 'Segoe UI','Microsoft YaHei',sans-serif; }
+.prep-gold-legacy[hidden] { display: none !important; }
+html.theme-parchment .prep-gold-segment { background: #ead8b5; border-color: #a17e4f; }
+html.theme-parchment .prep-setting-item.prep-setting-gold > label { color: #ead7b6; }
+html.theme-parchment .prep-gold-btn { color: #55391f; }
+html.theme-parchment .prep-gold-btn:hover:not(:disabled) { color: #2b1608; border-color: #9b2c2c; }
+html.theme-parchment .prep-gold-btn.is-active { color: #fff7e8; border-color: #6f1c1c; background: linear-gradient(180deg, #a43c2e, #7d241d); }
+.online-prep-config { margin: 0 0 7px; padding: 6px 9px; border-radius: 7px; border: 1px solid rgba(230, 192, 109, .38); background: rgba(0,0,0,.22); color: #f2dcae; font: 12px/1.45 'Segoe UI','Microsoft YaHei',sans-serif; text-align: center; }
+.online-prep-config:empty { display: none; }
+/* 创建房间表单（start.html）：暖色羊皮纸/暗金主题兼容 */
+.room-gold-segment { width: fit-content; max-width: 100%; background: rgba(8, 10, 16, 0.65); }
+.room-gold-btn { min-width: 68px; min-height: 28px; padding: 3px 12px; }
+.room-gold-hint { margin-top: 4px; font-size: 10px; line-height: 1.4; color: #b8a27c; }
+.room-gold-btn.is-active { color: #241508; }
+@media (max-width: 620px) {
+    .initial-gold-panel { gap: 6px 8px; padding: 7px 8px; }
+    .initial-gold-label { width: 100%; text-align: center; }
+    .initial-gold-hint { width: 100%; text-align: center; }
+    .initial-gold-btn { min-width: 82px; min-height: 34px; }
+}

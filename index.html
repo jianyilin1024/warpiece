@@ -10,6 +10,7 @@
     <link rel="icon" type="image/jpeg" href="images/ui/emblem.jpg">
     <title>列王征阵 · 战棋策略游戏</title>
     <script src="data/data_loader.js"></script>
+    <script src="utils/match_config.js"></script>
     <link rel="stylesheet" href="styles/variables.css">
     <link rel="stylesheet" href="styles/base.css">
     <link rel="stylesheet" href="styles/layout.css">
@@ -23,6 +24,7 @@
     <link rel="stylesheet" href="styles/training.css">
     <link rel="stylesheet" href="styles/loading.css">
     <link rel="stylesheet" href="styles/random-map.css">
+    <link rel="stylesheet" href="styles/match_gold.css">
     <link rel="stylesheet" href="styles/settings.css">
     <link rel="stylesheet" href="styles/audio_debug.css">
     <link rel="stylesheet" href="styles/controls.css">
@@ -54,6 +56,14 @@
             <h1 class="mode-title">战前选卡</h1>
             <!-- 未读取存档/地图的新对局：随机地图选项（ui/random_map_options.js 生成控件） -->
             <div id="random-map-panel" class="random-map-panel" aria-label="随机地图设置"></div>
+            <div class="initial-gold-panel" id="deployment-gold-choice" role="group" aria-label="初始金币（双方同档）">
+                <span class="initial-gold-label">初始金币 <small>双方同档</small></span>
+                <div class="initial-gold-segment">
+                    <button type="button" class="initial-gold-btn is-active" data-initial-gold="512" aria-pressed="true">512</button>
+                    <button type="button" class="initial-gold-btn" data-initial-gold="1024" aria-pressed="false">1024</button>
+                </div>
+                <span class="initial-gold-hint" id="deployment-gold-hint">默认 512 · 开局后不可改</span>
+            </div>
             <div class="mode-buttons">
                 <button class="mode-button deployment-mode default-mode" id="deployment-mode-btn">
                     <span class="mode-icon" aria-hidden="true">♞</span>
@@ -138,9 +148,13 @@
                         <span class="preparation-phase-player" id="preparation-phase-player">玩家1</span>
                     </div>
                     <div class="preparation-settings">
-                        <div class="prep-setting-item">
+                        <div class="prep-setting-item prep-setting-gold" title="初始金币两档，双方同档">
                             <label>初始金币:</label>
-                            <input type="number" id="deployment-initial-gold" value="1024" min="100" max="99999" step="100">
+                            <div class="prep-gold-segment" id="deployment-initial-gold" role="group" aria-label="初始金币">
+                                <button type="button" class="prep-gold-btn is-active" data-gold="512" aria-pressed="true">512</button>
+                                <button type="button" class="prep-gold-btn" data-gold="1024" aria-pressed="false">1024</button>
+                                <span class="prep-gold-legacy" id="deployment-gold-legacy" hidden></span>
+                            </div>
                         </div>
                         <div class="prep-setting-item">
                             <label>每回合行动点增量:</label>
@@ -156,6 +170,7 @@
                 </div>
                 <div id="online-prep-ready-panel" class="online-prep-ready-panel" style="display: none;">
                     <div class="online-prep-title">在线布阵</div>
+                    <div class="online-prep-config" id="online-prep-config"></div>
                     <div class="online-prep-status" id="online-prep-ready-status">双方同时布阵，点击准备完成</div>
                     <button class="preparation-skip-button" id="online-prep-ready-btn">准备完成</button>
                 </div>

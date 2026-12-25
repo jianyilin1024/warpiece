@@ -19,6 +19,7 @@ const fs = require('fs');
 const path = require('path');
 const { ROOT, createSandbox, globalValue } = require('./sandbox');
 const { loadNameList } = require('./name_list');
+const MatchConfig = require('../../utils/match_config.js');
 
 const MAPS_DIR = path.join(ROOT, 'data', 'maps');
 
@@ -168,6 +169,8 @@ class AuthoritativeMatch {
             game.preparationPhasePlayer = 1;
             game.player1PreparationComplete = false;
             game.player2PreparationComplete = false;
+            // v3.1 在线权威初始金币：房主建房选择的 512/1024 由服务端归一化后写入权威 configuration。
+            game.deploymentConfig = Object.assign({}, game.deploymentConfig || {}, { initialGold: MatchConfig.normalizeRoomGold(this.mode, opts.initialGold) });
         }
         game.initializeGame(true);
 

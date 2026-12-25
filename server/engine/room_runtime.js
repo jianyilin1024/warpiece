@@ -38,6 +38,7 @@ function createRoomRuntime(room, deps, opts) {
             mapName: room.mapName,
             mode: room.mode,
             enforceLoadout: room.mode !== 'standard',
+            initialGold: runtimeOpts.initialGold != null ? runtimeOpts.initialGold : room.initialGold,
             resumeState: runtimeOpts.resumeState || null
         });
     } catch (err) {

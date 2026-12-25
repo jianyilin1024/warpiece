@@ -213,12 +213,16 @@ class Client {
                 if (r) r.checked = true;
                 return true;
             })()`);
+            const picked1024 = await host.eval(`(() => { const b=document.querySelector('#room-gold-choice button[data-initial-gold="1024"]'); if(!b)return false; b.click(); return b.classList.contains('is-active') && b.getAttribute('aria-pressed')==='true'; })()`);
+            assert(picked1024, '房主大厅未能选择1024金币档');
             await host.clickText('创建房间');
             roomId = await waitFor(async () => {
                 const txt = await host.eval('document.getElementById("waiting-room-info").innerText');
                 const m = txt && txt.match(/房间号:\s*([A-Z0-9]+)/i);
                 return m ? m[1] : null;
             }, 15000, '房间号');
+            const waitInfo=await host.eval(`document.getElementById('waiting-room-info').innerText`);
+            assert(/初始金币\s*[:：]\s*1024/.test(waitInfo), '房主等待页未回显初始金币1024: '+waitInfo);
             await guest.eval(`(() => { if (document.getElementById('lobby-room-list-panel')) document.getElementById('lobby-room-list-panel').style.display = 'flex'; return true; })()`);
             const joined = await waitFor(async () => {
                 return await guest.eval(`(() => {
@@ -232,7 +236,11 @@ class Client {
                 const g = await guest.eval('location.pathname');
                 return h === '/index.html' && g === '/index.html';
             }, 30000, '双方进入对局页');
-            return '房间 ' + roomId;
+            await host.waitGame('game.isOnlineMode && game.isPreparationPhase', 'host金币布阵');
+            await guest.waitGame('game.isOnlineMode && game.isPreparationPhase', 'guest金币布阵');
+            const goldStates=await Promise.all([host.eval(`(() => {const bs=[...document.querySelectorAll('#online-prep-config')];return {cfg:game.deploymentConfig.initialGold,g1:game.playerManager.getGold(1),g2:game.playerManager.getGold(2),text:bs.map(x=>x.textContent).join(''),offlineHidden:getComputedStyle(document.getElementById('preparation-phase-ui')).display==='none'};})()`),guest.eval(`(() => {const bs=[...document.querySelectorAll('#online-prep-config')];return {cfg:game.deploymentConfig.initialGold,g1:game.playerManager.getGold(1),g2:game.playerManager.getGold(2),text:bs.map(x=>x.textContent).join(''),offlineHidden:getComputedStyle(document.getElementById('preparation-phase-ui')).display==='none'};})()`)]);
+            for(const [i,gs] of goldStates.entries()){ assert(gs.cfg===1024 && gs.g1===1024 && gs.g2===1024, (i===0?'房主':'客人')+'金币/配置应同档1024: '+q(gs)); assert(/初始金币\s*1024/.test(gs.text) && /只读/.test(gs.text), (i===0?'房主':'客人')+'在线只读金币提示缺失: '+q(gs.text)); assert(gs.offlineHidden,'在线不应出现本地可改准备面板'); }
+            return '房间 ' + roomId+'；房主选1024→等待页回显→双方配置/金币1024→在线只读提示';
         });
 
         await check('O3 双方同时布阵 + 准备 → P1 先手', async () => {

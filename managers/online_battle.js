@@ -7,6 +7,7 @@ class OnlineBattle {
         this.isHost = false;
         this.mapName = null;
         this.mode = null;
+        this.initialGold = null;
         this.game = null;
         this.inGame = false;
         // 服务端权威模式：由服务端结算，本端只发意图
@@ -135,6 +136,7 @@ class OnlineBattle {
         this.isHost = d.playerId === 1;
         if (d.mapName) this.mapName = d.mapName;
         if (d.mode) this.mode = d.mode;
+        if (d.initialGold != null) this.initialGold = Number(d.initialGold);
     }
 
     _handleMessage(msg) {
@@ -175,7 +177,8 @@ class OnlineBattle {
                     resumed: !!d.resumed,
                     resumeId: d.resumeId || null,
                     resumeMeta: d.resumeMeta || null,
-                    previousRoomId: d.previousRoomId || null
+                    previousRoomId: d.previousRoomId || null,
+                    initialGold: d.initialGold != null ? Number(d.initialGold) : this.initialGold
                 });
                 break;
 
@@ -348,8 +351,11 @@ class OnlineBattle {
         } catch (_) { return 0; }
     }
 
-    createRoom(mapName, mode) {
-        this._send({ type: 'create_room', mapName, mode });
+    createRoom(mapName, mode, options) {
+        const payload = { type: 'create_room', mapName, mode };
+        // v3.1：房主开局设置（部署模式初始金币 512/1024）；服务端重新归一化，不信任客户端任意值。
+        if (options && options.initialGold != null) payload.initialGold = Number(options.initialGold);
+        this._send(payload);
     }
 
     joinRoom(roomId) {

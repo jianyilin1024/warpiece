@@ -11,6 +11,7 @@ const fs = require('fs');
 const { WebSocketServer } = require('ws');
 const { createRoomRuntime, getActiveRoomCount, canCreateAuthorityRoom } = require('./server/engine/room_runtime');
 const resumeTicket = require('./server/engine/resume_ticket');
+const MatchConfig = require('./utils/match_config.js');
 const accounts = require('./server/accounts');
 
 const PORT = process.env.PORT || 3000;
@@ -1362,6 +1363,7 @@ function handleResumeClaim(ws, data, account) {
         id: newRoomId,
         mapName: p1.mapName,
         mode: p1.mode === 'deployment' ? 'deployment' : 'standard',
+        initialGold: (chosen.save && chosen.save.deploymentConfig && chosen.save.deploymentConfig.initialGold != null) ? chosen.save.deploymentConfig.initialGold : undefined,
         slots: { 1: s1.ws, 2: s2.ws },
         accounts: {
             1: { accountId: resumePlayers[1].accountId, accountName: resumePlayers[1].displayName },
@@ -1405,6 +1407,7 @@ function handleResumeClaim(ws, data, account) {
         roomId: room.id,
         mapName: room.mapName,
         mode: room.mode,
+        initialGold: room.initialGold,
         mapData,
         resumed: true,
         resumeId,
@@ -1501,12 +1504,15 @@ wss.on('connection', (ws) => {
                     break;
                 }
                 const mode = data && data.mode === 'deployment' ? 'deployment' : 'standard';
+                // v3.1：只有房主建房时可设初始金币；服务端只认 512/1024（部署模式，默认512），不信任任意值。
+                const initialGold = MatchConfig.normalizeRoomGold(mode, data && data.initialGold);
                 removeWsFromPendingResumes(ws, 'self_switched');
                 const displayName = account.displayName || account.username || '玩家1';
                 const room = {
                     id: generateRoomId(),
                     mapName,
                     mode,
+                    initialGold,
                     slots: { 1: ws, 2: null },
                     accounts: { 1: { accountId: String(account.id), accountName: displayName }, 2: null },
                     createdAt: Date.now(),
@@ -1525,7 +1531,7 @@ wss.on('connection', (ws) => {
                 };
                 rooms.set(room.id, room);
                 clients.set(ws, { roomId: room.id, playerId: 1, accountId: account.id, accountName: displayName });
-                send(ws, 'room_created', { roomId: room.id, playerId: 1, mapName, mode });
+                send(ws, 'room_created', { roomId: room.id, playerId: 1, mapName, mode, initialGold });
                 broadcastRoomList();
                 console.log(`[WS] 创建房间 ${room.id}（${mapName} / ${mode}）`);
                 break;
@@ -1599,14 +1605,14 @@ wss.on('connection', (ws) => {
                     room.graceTimer = null;
                 }
 
-                send(ws, 'room_joined', { roomId: room.id, playerId: 2, mapName: room.mapName, mode: room.mode });
+                send(ws, 'room_joined', { roomId: room.id, playerId: 2, mapName: room.mapName, mode: room.mode, initialGold: room.initialGold });
 
                 // 先建权威对局，成功后才发 game_start；失败就拒绝加入，避免退回转发模式
                 room.runtime = createRoomRuntime(room, {
                     send,
                     log: (msg) => console.log(msg),
                     onFinished: (r) => retireResumeId(r && r.resumeId)
-                });
+                }, { initialGold: room.initialGold });
                 if (!room.runtime.enabled) {
                     send(ws, 'error', { message: '该地图暂时无法建立权威对局，请稍后再试' });
                     send(room.slots[1], 'error', { message: '对手加入失败（权威对局创建失败），请重新等待' });
@@ -1638,7 +1644,7 @@ wss.on('connection', (ws) => {
                 }
 
                 const mapData = readMapData(room.mapName);
-                const base = { roomId: room.id, mapName: room.mapName, mode: room.mode, mapData };
+                const base = { roomId: room.id, mapName: room.mapName, mode: room.mode, initialGold: room.initialGold, mapData };
                 send(room.slots[1], 'game_start', { ...base, playerId: 1 });
                 send(room.slots[2], 'game_start', { ...base, playerId: 2 });
                 room.runtime.start();
