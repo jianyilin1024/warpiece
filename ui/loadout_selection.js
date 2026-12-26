@@ -456,13 +456,16 @@
         if (!els.grid) return;
         var kind = state.tab;
         var meta = KIND_META[kind];
-        var list = catalogFor(kind);
+        // 已选卡已飞入上方卡槽，候选区不再保留同一实例/对号；移除槽位后才会回到候选区。
+        var allList = catalogFor(kind);
+        var list = allList.filter(function (e) { return !isSelected(kind, e.id); });
         var keepScroll = els.grid.scrollTop;
         if (els.libTitle) els.libTitle.textContent = meta.title;
         if (els.libSub) els.libSub.textContent = meta.hint;
-        if (els.libCount) els.libCount.textContent = '已选 ' + countOf(kind) + ' / ' + list.length;
-        var html = list.map(function (e, idx) { return cardHtml(kind, e, idx, isSelected(kind, e.id)); });
-        els.grid.innerHTML = html.join('');
+        if (els.libCount) els.libCount.textContent = '已选 ' + countOf(kind) + ' / ' + allList.length + (list.length ? ' · 候选 ' + list.length : ' · 已选完');
+        var html = list.map(function (e, idx) { return cardHtml(kind, e, idx, false); });
+        els.grid.innerHTML = html.join('') || '<div class="loadout-grid-empty">本类已全部飞入卡槽；点击上方已选槽可移回候选区</div>';
+        els.grid.classList.toggle('is-empty-filtered', list.length === 0);
         decorateUnitSprites(els.grid, state.playerId);
         els.grid.scrollTop = keepScroll;
         // 焦点恢复（键盘/点击切换后保持在同一张卡上）

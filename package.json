@@ -1,6 +1,6 @@
 {
   "name": "warpiece",
-  "version": "3.2.0.3",
+  "version": "3.2.0.4",
   "description": "War Piece - 现代化策略游戏 (前后端分离版)",
   "license": "SEE LICENSE IN LICENSE",
   "main": "server.js",

@@ -68,6 +68,8 @@ class AttackManager {
 
         const attackKey = this._makeAttackKey(attacker, targetCells);
         const attackingPlayer = attacker.player;
+        // 同一实体在多格目标列表中只结算一次：多格敌人的多个占格命中不得重复扣血。
+        const hitEntities = new Set();
 
         for (const cell of targetCells) {
             const row = cell.row !== undefined ? cell.row : cell[0];
@@ -88,6 +90,12 @@ class AttackManager {
                 });
                 continue;
             }
+            const hitEntityId = validation.entity && validation.entity.id != null ? String(validation.entity.id) : '';
+            if (hitEntityId && hitEntities.has(hitEntityId)) {
+                results.hits.push({ row, col, entity: validation.entity, entityType: validation.entityType, damage: 0, killed: false, blocked: true, reason: 'duplicate_cell' });
+                continue;
+            }
+            if (hitEntityId) hitEntities.add(hitEntityId);
 
             // ── 命中前回调 ──
             if (onBeforeHit) {

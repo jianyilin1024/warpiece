@@ -1332,3 +1332,6 @@ body.loadout-open { overflow: hidden !important; }
 .loadout-group-slots .loadout-slot.is-empty { flex:0 0 58px; min-width:58px; }
 .loadout-flying-card { opacity:1 !important; filter:brightness(1.08) saturate(1.08); z-index:2147480000 !important; box-shadow:0 16px 34px rgba(46,24,5,.48),0 0 0 2px rgba(255,215,120,.7) !important; }
 @media(max-width:900px){.loadout-slots{flex-wrap:wrap}.loadout-slot-group{flex:1 1 180px}.loadout-slot-group--free{flex:1 1 100%}}
+
+.loadout-grid.is-empty-filtered { display:flex; align-items:center; justify-content:center; }
+.loadout-grid-empty { padding:24px 12px; color:#765b34; font-size:12px; text-align:center; }
