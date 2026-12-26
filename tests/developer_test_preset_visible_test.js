@@ -1,0 +1,45 @@
+#!/usr/bin/env node
+/**
+ * initial_gold_visible_test.js — 真实 Edge：v3.1 本地初始金币 512/1024 两档 UI→布阵→P2只读→旧档回显
+ * 不需登录；临时服务器与临时 Edge 用户目录。
+ */
+'use strict';
+const {spawn}=require('child_process'); const fs=require('fs'),os=require('os'),path=require('path'),net=require('net'); const WebSocket=require('ws');
+const ROOT=path.resolve(__dirname,'..'); const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+function freePort(){return new Promise((res,rej)=>{const s=net.createServer();s.on('error',rej);s.listen(0,'127.0.0.1',()=>{const {port}=s.address();s.close(()=>res(port));});});}
+function findEdge(){return ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe','C:/Program Files/Microsoft/Edge/Application/msedge.exe'].find(p=>fs.existsSync(p));}
+async function waitFor(fn,timeout=25000,label='条件'){const end=Date.now()+timeout;let last;while(Date.now()<end){try{const v=await fn();if(v)return v;}catch(e){last=e;}await sleep(150);}throw new Error('等待超时: '+label+(last?' / '+last.message:''));}
+class CDP{constructor(ws){this.ws=ws;this.id=0;this.pending=new Map();this.listeners=new Map();ws.on('message',raw=>{const m=JSON.parse(String(raw));if(m.id&&this.pending.has(m.id)){const p=this.pending.get(m.id);this.pending.delete(m.id);m.error?p.reject(new Error(m.error.message)):p.resolve(m.result);}else if(m.method)for(const fn of this.listeners.get(m.method)||[])fn(m.params);});}static async connect(url){const ws=new WebSocket(url,{perMessageDeflate:false});await new Promise((r,j)=>{ws.once('open',r);ws.once('error',j);});return new CDP(ws);}send(method,params={}){const id=++this.id;return new Promise((resolve,reject)=>{this.pending.set(id,{resolve,reject});this.ws.send(JSON.stringify({id,method,params}));});}on(method,fn){if(!this.listeners.has(method))this.listeners.set(method,[]);this.listeners.get(method).push(fn);}close(){try{this.ws.close();}catch(_){}}}
+let passed=0,failed=0;const results=[];async function check(name,fn){try{const d=await fn();passed++;results.push({name,ok:true});console.log('  OK    '+name+(d?' — '+d:''));}catch(e){failed++;results.push({name,ok:false,error:e.message});console.log('  FAIL  '+name+' — '+e.message);}}function assert(c,m){if(!c)throw new Error(m||'断言失败');}function q(v){try{return JSON.stringify(v)}catch(_){return String(v)}}
+(async()=>{
+ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'wp-gold-edge-'));const edgePath=findEdge();if(!edgePath)throw new Error('找不到Edge');const port=await freePort(),debugPort=await freePort(),base='http://127.0.0.1:'+port;let server=null,edge=null,cdp=null;const pageErrors=[];
+ try{
+  server=spawn(process.execPath,['server.js'],{cwd:ROOT,env:{...process.env,PORT:String(port),ACCOUNTS_DIR:path.join(tmp,'accounts'),BUGS_DIR:path.join(tmp,'bugs')},stdio:['ignore','ignore','ignore']});
+  await waitFor(async()=>{try{return (await fetch(base+'/api/health')).ok}catch(_){return false}},20000,'server health');
+  edge=spawn(edgePath,['--headless=new','--disable-gpu','--no-first-run','--disable-extensions','--user-data-dir='+path.join(tmp,'edge'),'--remote-debugging-port='+debugPort,'--window-size=1400,1100','about:blank'],{stdio:'ignore'});
+  const target=await waitFor(async()=>{try{const l=await (await fetch('http://127.0.0.1:'+debugPort+'/json/list')).json();return l.find(t=>t.type==='page'&&t.webSocketDebuggerUrl)||null;}catch(_){return null}},20000,'edge target');
+  cdp=await CDP.connect(target.webSocketDebuggerUrl);await cdp.send('Page.enable');await cdp.send('Runtime.enable');cdp.on('Runtime.exceptionThrown',p=>pageErrors.push(String(p.exceptionDetails&&(p.exceptionDetails.exception&&p.exceptionDetails.exception.description||p.exceptionDetails.text))));
+  const evalJS=async expression=>{const r=await cdp.send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw new Error('页面异常: '+(r.exceptionDetails.exception&&r.exceptionDetails.exception.description||r.exceptionDetails.text));return r.result.value;};
+  const goto=async url=>{await cdp.send('Page.navigate',{url});await waitFor(async()=>{try{return await evalJS('document.readyState')==='complete'}catch(_){return false}},25000,'load');await sleep(500);};
+  const clickText=async text=>{const ok=await evalJS(`(() => { const b=[...document.querySelectorAll('button')].find(x=>(x.textContent||'').includes(${q(text)}));if(!b)return false;b.click();return true;})()`);assert(ok,'找不到按钮 '+text);await sleep(350);};
+  async function waitGame(cond,label){await waitFor(async()=>await evalJS(`(() => { try{return typeof game!=='undefined' && !!(${cond});}catch(e){return false;} })()`),25000,label);await sleep(450);}
+  async function passLoadoutHotseat(){
+   const isOpen=async()=>await evalJS(`!!(window.LoadoutSelection && LoadoutSelection.isOpen())`);
+   if(!(await isOpen())){try{await waitFor(isOpen,3000,'选卡界面');}catch(_){await evalJS(`(() => {const b=document.getElementById('deployment-mode-btn');if(b)b.click();return true;})()`);await waitFor(isOpen,15000,'选卡界面');}}
+   await sleep(200);await evalJS(`(() => {LoadoutSelection.applyRecommend();LoadoutSelection.confirmCurrent();return true;})()`);
+   await waitFor(async()=>await evalJS(`!!(window.LoadoutSelection && LoadoutSelection.isOpen())`),15000,'交接后P2选卡');await sleep(250);
+   await evalJS(`(() => {const b=document.getElementById('loadout-handoff-next');if(b)b.click();return true;})()`);await sleep(400);
+   await waitFor(async()=>await evalJS(`!!(window.LoadoutSelection && LoadoutSelection.isOpen())`),10000,'P2选卡界面');await sleep(200);
+   await evalJS(`(() => {LoadoutSelection.applyRecommend();LoadoutSelection.confirmCurrent();return true;})()`);
+   await waitFor(async()=>await evalJS(`(!window.LoadoutSelection) || !LoadoutSelection.isOpen()`),15000,'选卡关闭');await sleep(450);
+  }
+  console.log('\n开发者开局测试预置 Edge\n'+'='.repeat(48));
+  const suffix=Date.now().toString(36);const reg=await (await fetch(base+'/api/accounts/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:'devpreset_'+suffix,password:'pass-123456',displayName:'预置测试开发者'})})).json();assert(reg.ok&&reg.token&&reg.account&&reg.account.isDeveloper===true,'临时库首个账号应为开发者 '+q(reg));
+  await goto(base+'/start.html');await evalJS(`localStorage.setItem('warpiece.account.token',${q(reg.token)});localStorage.setItem('warpiece.account.profile',JSON.stringify(${q(reg.account)}));true`);await goto(base+'/start.html');await waitFor(async()=>await evalJS(`!!(window.AccountPanel&&AccountPanel.isVerified()&&AccountPanel.getAccount()&&AccountPanel.getAccount().isDeveloper)`),12000,'dev verified');await clickText('热座对战');await sleep(250);
+  await check('D1 仅开发者可见开局预置面板：列11锦囊+11公共事件，选择≤3卡并强制事件可保存',async()=>{let r=await evalJS(`(() => {const box=document.getElementById('developer-test-preset');return {shown:getComputedStyle(box).display!=='none',cards:box.querySelectorAll('input[data-dev-card]').length,events:box.querySelectorAll('#dev-preset-event option').length,title:box.textContent.includes('开发者测试预置')};})()`);assert(r.shown&&r.cards===11&&r.events===12&&r.title,'预置面板展示错 '+q(r));await evalJS(`(() => {for(const id of ['astrology','war_spoils','battle_armor']){const el=document.querySelector('input[data-dev-card="'+id+'"]');el.checked=true;el.dispatchEvent(new Event('change',{bubbles:true}));}const ev=document.getElementById('dev-preset-event');ev.value='pray_for_rain';ev.dispatchEvent(new Event('change',{bubbles:true}));return true;})()`);const saved=await evalJS(`JSON.parse(sessionStorage.getItem(DeveloperTestPreset.KEY))`);assert(saved&&q(saved.cards)===q(['battle_armor','war_spoils','astrology'])&&saved.event==='pray_for_rain','预置未保存 '+q(saved));return '开发者面板显示11锦囊收11事件选项(含不指定)；勾3卡+指定求雨写入session ';});
+  await clickText('开始新游戏');await waitFor(async()=>await evalJS(`location.pathname==='/index.html' && !!game && !!document.querySelector('.mode-button')`),30000,'index');await clickText('进入选卡');await passLoadoutHotseat();await waitGame('game.gameMode==="deployment" && game.isPreparationPhase','布阵');
+  await check('D2 新局实装：P1初始手牌被三张预置锦囊完全替换(仍3张上限3)，公共事件队列强制定求雨且不影响普通玩家',async()=>{const r=await evalJS(`(() => {const g=game,cm=g.cardManager,p=g.publicEventManager;return {rules:g.rulesVersion,hand:cm.playerCards[1].slice(),cap:cm.maxCards,forced:p.state.forcedEvent,applied:!!g._developerPresetApplied,pool:cm.playerCardPools[1].slice()};})()`);assert(r.rules==='3.2'&&r.cap===3&&r.hand.length===3&&['astrology','war_spoils','battle_armor'].every(id=>r.hand.includes(id))&&r.forced==='pray_for_rain'&&r.applied,'本地预置应用错 '+q(r));return '手牌='+q(r.hand)+'（三张均为所选项）；forcedEvent='+r.forced+'；上限'+r.cap+'';});
+  await check('D3 全程无未捕获页面异常',async()=>{assert(pageErrors.length===0,'页面异常 '+pageErrors.slice(0,3).join(' | '));return '0 exceptions';});
+ }finally{try{if(cdp)cdp.close();}catch(_){}try{if(edge&&!edge.killed)edge.kill();}catch(_){}try{if(server&&!server.killed)server.kill();}catch(_){}try{fs.rmSync(tmp,{recursive:true,force:true});}catch(_){}}
+ console.log('\n开发者预置 Edge 结果: '+passed+' 通过 / '+failed+' 失败');process.exit(failed?1:0);
+})().catch(e=>{console.error(e&&e.stack||e);process.exit(1);});

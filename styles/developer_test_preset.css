@@ -1,0 +1,8 @@
+#game-mode-screen .developer-test-preset { display:flex; flex-direction:column; gap:7px; width:min(760px,94vw); box-sizing:border-box; margin:6px auto 12px; padding:11px 14px; border:1px solid rgba(137,220,255,.5); border-radius:10px; background:rgba(15,28,43,.86); color:#e5f3ff; font:12px/1.45 'Segoe UI','Microsoft YaHei',sans-serif; text-align:left; max-height:34vh; overflow:auto; }
+#game-mode-screen .developer-test-preset .dev-preset-title { font-weight:800; color:#b9ecff; letter-spacing:.3px; }
+#game-mode-screen .developer-test-preset .dev-preset-title small { font-weight:400; color:#8fb5c9; margin-left:8px; }
+#game-mode-screen .developer-test-preset .dev-preset-row { color:#d0e6f2; }
+#game-mode-screen .developer-test-preset .dev-preset-cards { display:flex; flex-wrap:wrap; gap:5px 9px; }
+#game-mode-screen .developer-test-preset .dev-preset-chip { display:inline-flex; align-items:center; gap:3px; padding:3px 7px; border:1px solid rgba(127,190,220,.28); border-radius:99px; background:rgba(30,52,72,.6); cursor:pointer; white-space:nowrap; }
+#game-mode-screen .developer-test-preset select { max-width:100%; padding:5px 8px; border-radius:6px; background:#14283a; color:#e7f5ff; border:1px solid rgba(127,190,220,.4); }
+#game-mode-screen .developer-test-preset button { align-self:flex-start; padding:4px 10px; border-radius:6px; border:1px solid rgba(127,190,220,.4); background:#21374b; color:#cceeff; cursor:pointer; }

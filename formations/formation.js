@@ -743,6 +743,8 @@ class FormationManager {
             try {
                 const groups = this.game.spearmanManager.findSpearmanWedgeGroups(player);
                 for (const group of groups) {
+                    // 布阵阶段长矛阵只标记不攻击：落位不能提前伤害敌兵（报告 bug）。
+                    if (this.game.isPreparationPhase) continue;
                     // ★ 组攻击门禁：同一楔形每回合 ≤1 次（由 canGroupAttack 保障）
                     if (this.game.spearmanManager.canGroupAttack && !this.game.spearmanManager.canGroupAttack(group.id)) {
                         continue;

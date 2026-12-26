@@ -91,6 +91,7 @@ class AuthoritativeMatch {
         // 3.0 大更新：正式在线房间强制先提交私有 12 卡槽 loadout（测试/旧调用方默认不强制，保持兼容）
         this.hotseatTest = !!opts.hotseatTest;
         this.rulesVersion = opts.rulesVersion === '3.2' ? '3.2' : null;
+        this.developerPreset = opts.developerPreset || null;
         this.enforceLoadout = !!opts.enforceLoadout;
         // 一旦任意一方提交过 loadout，本房间进入“秘密选卡模式”：双方都必须先提交并只能放已选单位
         this.loadoutMode = false;
@@ -192,7 +193,7 @@ class AuthoritativeMatch {
             console.warn('[authority] 初始化阵型/迷雾刷新失败:', err.message);
         }
 
-        if (this.rulesVersion === '3.2') game.rulesVersion = '3.2';
+        if (this.rulesVersion === '3.2') { game.rulesVersion = '3.2'; game._developerTestPreset = this.developerPreset; }
         if (this.hotseatTest) {
             // 热座在线测试沿用热座顺序布阵 UI，但所有结算仍由同一权威 match 完成。
             game.simultaneousPreparation = false;
@@ -1166,6 +1167,7 @@ class AuthoritativeMatch {
             const cm = this.game.cardManager;
             if (cm && typeof cm.applyPlayerLoadout === 'function') cm.applyPlayerLoadout(pid);
             else if (cm && typeof cm.refreshPlayerPool === 'function') cm.refreshPlayerPool(pid);
+            if (this.developerPreset && cfg.loadouts[1] && cfg.loadouts[2] && typeof this.game.applyDeveloperTestPreset === 'function') this.game.applyDeveloperTestPreset();
         } catch (err) {
             if (process.env.AUTH_DEBUG) console.error('[authority] applyPlayerLoadout 失败:', err.message);
         }

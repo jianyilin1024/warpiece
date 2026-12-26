@@ -1502,6 +1502,14 @@ wss.on('connection', (ws) => {
                 // 热座随机地图不在服务器地图目录：客户端上传当前已生成地图（只用于该私有测试房）。
                 const hotseatTest = !!(data && data.hotseatTest === true && mode === 'deployment');
                 const rulesVersion = data && data.rulesVersion === '3.2' ? '3.2' : null;
+                let developerPreset = null;
+                if (account && account.isDeveloper === true && data && data.developerPreset && typeof data.developerPreset === 'object') {
+                    const dc=['battle_armor','battle_medic','quick_action','charge_forward','japanese_apology','armor_piercing_edge','voodoo_doll','fire_attack','transcendent_awakening','war_spoils','astrology'];
+                    const de=['rolling_connection','global_view','eternal_night','sunshine','light_possession','day_night_reversal','reinforcements','pray_for_rain','strong_wind','scorching_sun','duel_of_generals'];
+                    const cards=Array.from(new Set((Array.isArray(data.developerPreset.cards)?data.developerPreset.cards:[]).filter(x=>dc.includes(x)))).slice(0,3);
+                    const event=de.includes(data.developerPreset.event)?data.developerPreset.event:null;
+                    if(cards.length||event) developerPreset={cards,event};
+                }
                 let hotseatMapData = null;
                 if (hotseatTest) {
                     const md = data && data.hotseatMapData;
@@ -1528,6 +1536,7 @@ wss.on('connection', (ws) => {
                     initialGold,
                     hotseatTest,
                     rulesVersion,
+                    developerPreset,
                     hotseatMapData,
                     slots: { 1: ws, 2: null },
                     accounts: { 1: { accountId: String(account.id), accountName: displayName }, 2: null },
@@ -1628,7 +1637,7 @@ wss.on('connection', (ws) => {
                     send,
                     log: (msg) => console.log(msg),
                     onFinished: (r) => retireResumeId(r && r.resumeId)
-                }, { initialGold: room.initialGold, hotseatTest: !!room.hotseatTest, rulesVersion: room.rulesVersion || null });
+                }, { initialGold: room.initialGold, hotseatTest: !!room.hotseatTest, rulesVersion: room.rulesVersion || null, developerPreset: room.developerPreset || null });
                 if (!room.runtime.enabled) {
                     send(ws, 'error', { message: '该地图暂时无法建立权威对局，请稍后再试' });
                     send(room.slots[1], 'error', { message: '对手加入失败（权威对局创建失败），请重新等待' });

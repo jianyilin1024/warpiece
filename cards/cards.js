@@ -1110,6 +1110,22 @@ class CardManager {
         return true;
     }
     
+    /** 开发者测试预置（仅本机校验通过的开发者进入新局）；只影响玩家1初始手牌，不突破上限。 */
+    applyDeveloperTestCards(cardIds) {
+        if (!this._isV32() || !Array.isArray(cardIds) || !cardIds.length) return false;
+        const picked = cardIds.filter(id => this.cardTypes[id] && !this._isPublicCard(id)).slice(0, this.maxCards);
+        if (!picked.length) return false;
+        const old = (this.playerCards[1] || []).slice();
+        const fresh = picked.slice();
+        for (const id of old) if (fresh.length < this.maxCards && !fresh.includes(id)) fresh.push(id);
+        this.playerCards[1] = fresh; this._initialHands[1] = fresh.slice(); this._playerTouched[1] = true;
+        const pool = this.playerCardPools[1] || (this.playerCardPools[1] = []);
+        for (const id of picked) { const i = pool.indexOf(id); if (i >= 0) pool.splice(i, 1); }
+        this.draft = null; this._draftSent = null;
+        try { this.updateCardsDisplay(); } catch (_) {}
+        return true;
+    }
+
     _openCardDraft(playerId) {
         const pid = Number(playerId) === 2 ? 2 : 1; if (this.draft) return false;
         const hand = this.playerCards[pid] || (this.playerCards[pid] = []); if (hand.length >= this.maxCards) return false;

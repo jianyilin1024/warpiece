@@ -425,12 +425,12 @@ class BuildingManager {
         } else {
             const oc = check.cells && check.cells.length ? check.cells : [{ row, col }];
             const minR = Math.min(...oc.map(c => c.row)), minC = Math.min(...oc.map(c => c.col));
-            // 与 DisplayManager.updatePiecePosition 同一 26px 居中/32px pitch 几何。
-            const span = unit.id === 'elephant_warrior' ? 52 : 26; const off = (pitch - span) / 2;
-            const eleLeft = unit.id === 'elephant_warrior' && player === 2 ? (minC - 1) * pitch + (pitch - span) / 2 : minC * pitch + (pitch - span) / 2;
-            g.style.left = eleLeft + 'px'; g.style.top = (minR * pitch + (pitch - span) / 2) + 'px'; g.style.width = span + 'px'; g.style.height = span + 'px';
+            // 大单位按真实棋子 DOM 的尺寸/锚点（不是逻辑中心）：床弩 3×3=94×94，象兵横向61×30。
+            const isBallista = unit.id === 'ballista', isElephant = unit.id === 'elephant_warrior';
+            const gw = isBallista ? 94 : (isElephant ? 61 : 26); const gh = isBallista ? 94 : (isElephant ? 30 : 26);
+            g.style.left = (minC * pitch + 3) + 'px'; g.style.top = (minR * pitch + 3) + 'px'; g.style.width = gw + 'px'; g.style.height = gh + 'px';
             const sprite = document.createElement('span'); sprite.className = 'wp-ghost-sprite'; sprite.style.width = '100%'; sprite.style.height = '100%'; g.appendChild(sprite);
-            try { if (typeof UnitRenderer !== 'undefined' && UnitRenderer && UnitRenderer.render) UnitRenderer.render(sprite, { type: unit.id, direction: dirForGhost(unit.id, player), occupiedCells: null }, player, {}); } catch (_) { sprite.textContent = '◈'; }
+            try { if (typeof UnitRenderer !== 'undefined' && UnitRenderer && UnitRenderer.render) UnitRenderer.render(sprite, { type: unit.id, direction: dirForGhost(unit.id, player), occupiedCells: oc }, player, {}); } catch (_) { sprite.textContent = '◈'; }
             function dirForGhost(id, pid) { return id === 'elephant_warrior' && pid === 2 ? 'left' : 'right'; }
         }
         return true;

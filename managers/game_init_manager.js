@@ -588,6 +588,8 @@ class GameInitManager {
             this.game.fogOfWarManager.updateFog();
         }
         
+        // 开发者选定公共事件：进入战斗第一刻立即翻开，无需等待第3轮或占星。
+        try { const pe=this.game.publicEventManager; if (pe && pe.isV32() && pe.state.forcedEvent && !pe.state.pending) pe.startEvent({source:'developer'}); } catch (_) {}
         eventBus.emit('preparation:complete');
     }
     

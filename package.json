@@ -1,6 +1,6 @@
 {
   "name": "warpiece",
-  "version": "3.2.0.1",
+  "version": "3.2.0.2",
   "description": "War Piece - 现代化策略游戏 (前后端分离版)",
   "license": "SEE LICENSE IN LICENSE",
   "main": "server.js",
@@ -54,7 +54,7 @@
     "test:resume:ui": "node tests/online_resume_ui_test.js",
     "test:centered:ui": "node tests/centered_ui_test.js",
     "test:experience:all": "node tests/cards_lifecycle_test.js && node tests/cards_online_client_test.js && node tests/cards_authority_test.js && node tests/online_resume_store_test.js && node tests/online_resume_ws_test.js && node tests/cards_local_ui_test.js && node tests/cards_online_ui_test.js && node tests/online_resume_ui_test.js && node tests/centered_ui_test.js && node tests/settings_refresh_ui_test.js && node tests/archive_ui_test.js",
-    "test:ui:visible": "node tests/fullstack_visible_test.js && node tests/audio_debug_visible_test.js && node tests/initial_gold_visible_test.js && node tests/loadout_flight_visible_test.js && node tests/m3_placement_ghost_visible_test.js && node tests/v31_cards_visible_test.js && node tests/audio_manager_visible_test.js && node tests/hotseat_online_visible_test.js && node tests/v32_public_events_visible_test.js",
+    "test:ui:visible": "node tests/fullstack_visible_test.js && node tests/audio_debug_visible_test.js && node tests/initial_gold_visible_test.js && node tests/loadout_flight_visible_test.js && node tests/m3_placement_ghost_visible_test.js && node tests/v31_cards_visible_test.js && node tests/audio_manager_visible_test.js && node tests/hotseat_online_visible_test.js && node tests/v32_public_events_visible_test.js && node tests/developer_test_preset_visible_test.js",
     "test:online:visible": "node tests/fullstack_online_visible_test.js",
     "ui:preview": "node tools/ui_preview/capture_ui.js",
     "ui:compare": "python tools/ui_preview/compose_ui.py",

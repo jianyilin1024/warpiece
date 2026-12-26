@@ -473,6 +473,7 @@ class WarPieceGame {
     startGame() {
         // v3.2 新版本：公共事件竞付 + 锦囊三选一。旧存档/旧测试实例不设此标记，保持兼容。
         this.rulesVersion = '3.2';
+        try { this._developerTestPreset = (window.DeveloperTestPreset && window.DeveloperTestPreset.read()) || null; } catch (_) { this._developerTestPreset = null; }
         const modeScreen = document.getElementById('mode-selection-screen');
         const gameArea = document.getElementById('game-area');
         
@@ -547,6 +548,7 @@ class WarPieceGame {
         // 读档 / 导入地图 / 在线不覆盖（已有 loadout 或 legacy 全量）。
         try { this._applyDeploymentLoadoutsForNewGame(); } catch (e) { console.warn('[Loadout] 应用新局选卡失败:', e && e.message); }
         try { if (this.rulesVersion === '3.2' && this.cardManager && typeof this.cardManager.initV32Rules === 'function') this.cardManager.initV32Rules(); } catch (e) { console.warn('[v3.2] 初始化新卡牌循环失败:', e && e.message); }
+        try { this.applyDeveloperTestPreset(); } catch (e) { console.warn('[DevPreset] apply failed', e && e.message); }
         // 选卡在 CardManager 构造之后才确定：在初始化/渲染手牌前按玩家卡池重抽初始牌
         try {
             if (this.cardManager && typeof this.cardManager.applyAllPlayerLoadouts === 'function') {
@@ -1431,6 +1433,16 @@ class WarPieceGame {
     }
 
     /* ───────────────────────── 热座·在线测试（v3.1.0.1）───────────────────────── */
+    /** 开发者测试预置：最多3张指定锦囊替换P1初始手牌；可选强制下一公共事件（进入战斗即开启）。 */
+    applyDeveloperTestPreset() {
+        if (this.rulesVersion !== '3.2' || this._developerPresetApplied) return false;
+        const preset = this._developerTestPreset || (window.DeveloperTestPreset && window.DeveloperTestPreset.read && window.DeveloperTestPreset.read()) || null;
+        if (!preset) return false;
+        let changed = false;
+        if (Array.isArray(preset.cards) && preset.cards.length && this.cardManager) changed = this.cardManager.applyDeveloperTestCards(preset.cards) || changed;
+        if (preset.event && this.publicEventManager && this.publicEventManager.queueForcedEvent(preset.event)) changed = true;
+        this._developerPresetApplied = true; return changed;
+    }
     _hotseatCloudActiveSeat() { return this.isPreparationPhase ? (Number(this.preparationPhasePlayer) === 2 ? 2 : 1) : (Number(this.playerManager && this.playerManager.currentPlayerId) === 2 ? 2 : 1); }
     _syncHotseatOnlineActor() {
         if (!this.hotseatOnlineTest) return;

@@ -352,7 +352,7 @@ class OnlineBattle {
     }
 
     createRoom(mapName, mode, options) {
-        const payload = { type: 'create_room', mapName, mode, rulesVersion: '3.2' };
+        const payload = { type: 'create_room', mapName, mode, rulesVersion: '3.2' }; try { const dp = window.DeveloperTestPreset && window.DeveloperTestPreset.read(); if (dp) payload.developerPreset = dp; } catch (_) {}
         // v3.1：房主开局设置（部署模式初始金币 512/1024）；服务端重新归一化，不信任客户端任意值。
         if (options && options.initialGold != null) payload.initialGold = Number(options.initialGold);
         this._send(payload);

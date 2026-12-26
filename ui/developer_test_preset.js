@@ -1,0 +1,17 @@
+/** 开发者开局测试预置：最多3张锦囊 + 1张立即开启的公共事件。仅前端持有，服务端只接受isDeveloper。 */
+(function(){'use strict';var KEY='warpiece.developer.testPreset.v1';
+ var CARDS=['battle_armor','battle_medic','quick_action','charge_forward','japanese_apology','armor_piercing_edge','voodoo_doll','fire_attack','transcendent_awakening','war_spoils','astrology'];
+ var EVENTS=['rolling_connection','global_view','eternal_night','sunshine','light_possession','day_night_reversal','reinforcements','pray_for_rain','strong_wind','scorching_sun','duel_of_generals'];
+ function isDev(){try{return !!(window.DeveloperAccess&&DeveloperAccess.isDeveloper());}catch(_){return false;}}
+ function name(id){try{var e=window.DeploymentLoadout&&DeploymentLoadout.getEntry('card',id);if(e)return e.icon+' '+e.name;}catch(_){}return id;}
+ function normalize(o){o=o&&typeof o==='object'?o:{};var cards=Array.from(new Set((Array.isArray(o.cards)?o.cards:[]).filter(function(x){return CARDS.indexOf(x)>=0;}))).slice(0,3);var event=EVENTS.indexOf(o.event)>=0?o.event:null;return cards.length||event?{cards:cards,event:event}:null;}
+ function read(){try{return normalize(JSON.parse(sessionStorage.getItem(KEY)||'null'));}catch(_){return null;}}
+ function save(o){var n=normalize(o);try{if(n)sessionStorage.setItem(KEY,JSON.stringify(n));else sessionStorage.removeItem(KEY);}catch(_){}window.dispatchEvent(new CustomEvent('developer-test-preset-change',{detail:n}));}
+ function render(){var box=document.getElementById('developer-test-preset');if(!box)return;if(!isDev()){box.style.display='none';return;}var cur=read()||{cards:[],event:null};var ic=CARDS.map(function(id){return '<label class="dev-preset-chip"><input type="checkbox" data-dev-card="'+id+'" '+(cur.cards.indexOf(id)>=0?'checked':'')+'> '+name(id)+'</label>';}).join('');var ev='<option value="">不指定（正常每3轮随机）</option>'+EVENTS.map(function(id){return '<option value="'+id+'" '+(cur.event===id?'selected':'')+'>'+name(id)+'</option>';}).join('');box.innerHTML='<div class="dev-preset-title">🧪 开发者测试预置 <small>仅开发者 · 新开局生效</small></div><div class="dev-preset-row"><b>玩家1初始锦囊</b>（最多选3张，替换随机手牌）</div><div class="dev-preset-cards">'+ic+'</div><div class="dev-preset-row"><b>立即开启公共事件</b>（进入战斗第一刻竞付；也可再用占星术测）</div><select id="dev-preset-event">'+ev+'</select><button type="button" id="dev-preset-clear">清空测试预置</button>';}
+ document.addEventListener('change',function(e){var box=document.getElementById('developer-test-preset');if(!box||!box.contains(e.target))return;if(e.target.id==='dev-preset-event'){var c=read()||{cards:[],event:null};c.event=e.target.value||null;save(c);return;}if(e.target.dataset&&e.target.dataset.devCard){var picked=Array.from(box.querySelectorAll('input[data-dev-card]:checked')).map(function(el){return el.dataset.devCard;});if(picked.length>3){e.target.checked=false;alert('最多选择3张初始锦囊（手牌上限3）');picked=picked.slice(0,3);}save({cards:picked,event:(document.getElementById('dev-preset-event')||{}).value||null});}});
+ document.addEventListener('click',function(e){if(e.target&&e.target.id==='dev-preset-clear'){save(null);render();}});
+ window.addEventListener('account:change',render);window.addEventListener('developer-test-preset-change',render);
+ function init(){if(!document.getElementById('developer-test-preset'))return;render();}
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
+ window.DeveloperTestPreset={KEY:KEY,CARDS:CARDS,EVENTS:EVENTS,isDeveloper:isDev,normalize:normalize,read:read,save:save};
+})();

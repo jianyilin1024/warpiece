@@ -561,6 +561,7 @@
     <link rel="stylesheet" href="styles/settings.css">
     <script src="utils/ui_theme.js"></script>
 <script src="utils/match_config.js"></script>
+    <link rel="stylesheet" href="styles/developer_test_preset.css">
 </head>
 <body>
     <!-- ═══════════════════════════════════════════════════════════════
@@ -644,6 +645,7 @@
                 <input type="checkbox" id="hotseat-online-test-toggle">
                 <span><b>在线测试</b><small>排兵布阵：双人同窗操作，但每一步都上传云端按在线权威结算并回传（需登录账号）</small></span>
             </label>
+            <div id="developer-test-preset" class="developer-test-preset" data-developer-only></div>
             
             <div class="mode-buttons">
                 <button class="mode-option-btn primary" id="new-game-btn">
@@ -1727,7 +1729,9 @@
     <!-- 账号（右上角登录/注册；本机可无限创建测试账号） -->
     <script src="ui/account_panel.js"></script>
     <!-- 开发者专属入口显隐（服务端同时校验：/campaign_editor、/formation_editor 仅开发者可访问） -->
+    <script src="deployment_loadout.js"></script>
     <script src="ui/developer_access.js"></script>
+    <script src="ui/developer_test_preset.js"></script>
     <!-- BUG 速记（右下角 🐞 / Ctrl+Shift+B），记录存服务端 /api/bugs -->
     <script src="ui/bug_notebook.js"></script>
 </body>

@@ -19,7 +19,7 @@
   _status(text){try{if(this.game.displayManager&&this.game.displayManager.showSyncOverlay)this.game.displayManager.showSyncOverlay(text||'在线测试：等待云端权威…');}catch(_){}}
   _errorText(d){try{if(this.game.displayManager&&this.game.displayManager.showMessage)this.game.displayManager.showMessage('在线测试：'+(d&&d.message||'连接失败'));}catch(_){}}
   connect(url){this.url=url||this.url;if(this.destroyed)return;let ws;try{ws=new WebSocket(this.url);}catch(e){this._errorText({message:'无法连接服务器'});return;}this.hostWs=ws;
-   ws.onopen=()=>{this.hostOpen=true;const g=this.game;const md=g._hotseatCloudMapData||g.pendingMapData||null;if(!md||!Array.isArray(md.cells)){this._errorText({message:'找不到可上传的当前地图'});return;}this._status('在线测试：正在创建云端权威对局…');this._send(ws,{type:'create_room',mapName:g.mapName||'热座测试地图',mode:'deployment',initialGold:Number(g.deploymentConfig&&g.deploymentConfig.initialGold)===1024?1024:512,hotseatTest:true,hotseatMapData:md,rulesVersion:g.rulesVersion||'3.2'});};
+   ws.onopen=()=>{this.hostOpen=true;const g=this.game;const md=g._hotseatCloudMapData||g.pendingMapData||null;if(!md||!Array.isArray(md.cells)){this._errorText({message:'找不到可上传的当前地图'});return;}this._status('在线测试：正在创建云端权威对局…');this._send(ws,{type:'create_room',mapName:g.mapName||'热座测试地图',mode:'deployment',initialGold:Number(g.deploymentConfig&&g.deploymentConfig.initialGold)===1024?1024:512,hotseatTest:true,hotseatMapData:md,rulesVersion:g.rulesVersion||'3.2',developerPreset:g._developerTestPreset||null});};
    ws.onmessage=(ev)=>{let m;try{m=JSON.parse(String(ev.data));}catch(_){return;}this._handle(m,'host');};
    ws.onerror=()=>this._errorText({message:'无法连接服务器'});
    ws.onclose=()=>{if(this.destroyed)return;this.hostOpen=false;this._markDisconnected('在线测试连接已断开');};

@@ -42,6 +42,7 @@ function createRoomRuntime(room, deps, opts) {
             hotseatTest: !!runtimeOpts.hotseatTest || !!room.hotseatTest,
             mapData: room.hotseatTest ? room.hotseatMapData : null,
             rulesVersion: runtimeOpts.rulesVersion || room.rulesVersion || null,
+            developerPreset: runtimeOpts.developerPreset || room.developerPreset || null,
             resumeState: runtimeOpts.resumeState || null
         });
     } catch (err) {
@@ -206,7 +207,7 @@ function createRoomRuntime(room, deps, opts) {
 
         const boundary = intent.type === 'endTurn' || intent.type === 'prepSkip' || intent.type === 'prepReady'
             || intent.type === 'moveGroup' || intent.type === 'rotate' || intent.type === 'surrender'
-            || intent.type === 'drawCard' || intent.type === 'upgradeBase'
+            || intent.type === 'drawCard' || intent.type === 'chooseCardDraft' || intent.type === 'publicEventBid' || intent.type === 'upgradeBase'
             || intent.type === 'recruit' || intent.type === 'placeBuilding' || intent.type === 'playCard'
             || intent.type === 'discardCard'
             || intent.type === 'deletePiece'
