@@ -401,5 +401,5 @@ const V0J1_SNAPSHOT = path.join(ROOT, '.out', 'qa', 'bugs-turn80', 'bug-20261220
     const failed = results.filter(x => !x.ok);
     console.log('\n' + '='.repeat(72));
     console.log(`结果：${results.length - failed.length}/${results.length} 通过` + (failed.length ? '，失败：' + failed.map(x => x.name).join('；') : ''));
-    process.exit(failed.length ? 1 : 0);
+    process.exit(failed.length || process.exitCode ? 1 : 0);
 })();

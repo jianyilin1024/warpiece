@@ -12,7 +12,7 @@ var UNIT_DATA = window.UNIT_DATA || {
     'shield_bearer': { name: '盾兵', damage: 0, armor: 0, penetration: 0, basePrice: 12 },
     'archer': { name: '弓箭手', damage: 6, armor: 0, penetration: 0, basePrice: 6 },
     'crossbowman': { name: '弩手', damage: 6, armor: 0, penetration: 2, basePrice: 6 },
-    'cavalry': { name: '轻骑兵', damage: 12, armor: 0, penetration: 0, basePrice: 16 },
+    'cavalry': { name: '轻骑兵', damage: 8, armor: 0, penetration: 0, basePrice: 16 },
     'knight': { name: '骑士', damage: 16, armor: 5, penetration: 0, basePrice: 36 },
     'knight_apprentice': { name: '骑士学徒', damage: 10, armor: 0, penetration: 0, basePrice: 8 },
     'mage': { name: '魔法师', damage: 6, armor: 0, penetration: 0, basePrice: 32 },

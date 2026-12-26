@@ -120,8 +120,10 @@ function q(v) { try { return JSON.stringify(v); } catch (_) { return String(v); 
             const afterClick = await evalJS(`({ units: game.playerManager.players[1].units.length, gold: game.playerManager.getGold(1), at: !!game.grid[${spot.r}][${spot.c}] })`);
             assert(afterClick.units === beforeDrag.units + 1 && afterClick.at && afterClick.gold < beforeDrag.gold, 'L1 正常点击未放子：' + q({ beforeDrag, afterClick }));
             // 4) 切到 P2 准备 → 再进入放兵模式 → 跳过准备直接开战（模拟玩家离开前仍处于放置模式）
+            await require('./_e2e_prep_helpers').placeOnlineBanner({ eval: evalJS }, 1);
             await evalJS(`document.getElementById('preparation-skip-button').click(); true`);
             await waitFor(async () => await evalJS(`game.isPreparationPhase && game.preparationPhasePlayer === 2`), 5000, 'P2 prep');
+            await require('./_e2e_prep_helpers').placeOnlineBanner({ eval: evalJS }, 2);
             await sleep(150);
             await evalJS(`(() => { if (!game.buildingManager.buildingMode) document.querySelector('#building-panel-content .deploy-unit-button:not(.delete-button)').click(); return true; })()`);
             await sleep(120);

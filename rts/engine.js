@@ -1397,7 +1397,13 @@ class Game {
     }
 
     _relCells(u, cells) {
-        return (cells || []).map(c => [c.row - u.row, c.col - u.col]);
+        // 刚性行军时阵型会保留数帧，描述符存的是成阵时的世界坐标。
+        // 以领队实际位移平移攻击格，不能向成阵前的旧位置出击。
+        const f = u.formation && this.formations.get(u.formation.fid);
+        const lead = f && f.origin && f.descriptor.members.find(m => m.id === f.leaderId);
+        const dr = lead ? lead.row - f.origin.row : 0;
+        const dc = lead ? lead.col - f.origin.col : 0;
+        return (cells || []).map(c => [c.row + dr - u.row, c.col + dc - u.col]);
     }
 
     // 找一个可攻击的敌方目标: 近战=相邻单位/大营/城墙; 远程=主方向射线最近 (规则集 §10)
@@ -1494,7 +1500,7 @@ class Game {
         if (!u.formation) return null;   // 未成阵 (如被水域/死亡解散) — 无攻击区域
         const sf = this._sharedFormation(u);
         if (sf && (sf.kind.endsWith('_traditional'))) {
-            return (sf.formationAttackCells || []).map(c => [c.row, c.col]);
+            return this._relCells(u, sf.formationAttackCells).map(([dr, dc]) => [u.row + dr, u.col + dc]);
         }
         const f = this.formations.get(u.formation.fid);
         if (!f) return null;
@@ -3957,6 +3963,7 @@ class Game {
                 offsets: [[0, 0], ...others.map(m => [m.row - leader.row, m.col - leader.col])],
                 wOffsets: [[0, 0], ...others.map(m => [m.row - leader.row, m.col - leader.col])],
                 diagonal: desc.kind === 'spearman_wedge_diagonal',
+                origin: { row: leader.row, col: leader.col },
                 descriptor: desc
             });
         }

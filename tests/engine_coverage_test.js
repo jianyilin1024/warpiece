@@ -1,14 +1,15 @@
 /**
  * engine_coverage_test.js — 权威引擎「兵种攻击覆盖」体检
  *
- * 目的：把 18 个兵种逐个放进同一套布阵对局里，让服务端执行一次攻击，
+ * 目的：把 19 个兵种逐个放进同一套布阵对局里，让服务端执行一次攻击，
  * 输出「服务端能否完整判定该兵种攻击」的覆盖矩阵。
- * 不支持的兵种记 warning（不判失败），避免把已知缺口当成回归。
+ * 主动攻击、治疗与明确禁止的动作分别校验。意外失败返回非零退出码。
  *
  * 用法：node tests/engine_coverage_test.js
  */
 'use strict';
 
+const { skipPrep } = require('./_prep_helpers');
 const { AuthoritativeMatch, CONTEXT_UNITS } = require('../server/engine/match');
 const { globalValue } = require('../server/engine/sandbox');
 
@@ -78,94 +79,104 @@ const CONDITIONAL = {
     spearman: '未结楔形阵不能攻击',
     strongman: '未结投掷阵不能攻击',
     ballista: '未完成三段装填不能发射',
-    cavalry: '目标不在骑射/冲锋范围内'
+    knight: '仅随移动攻击',
+    knight_apprentice: '仅随移动攻击'
 };
 
 async function probe(type) {
-    const dep = new AuthoritativeMatch({ mapName: '经典山地1.json', mode: 'deployment' });
+    const dep = new AuthoritativeMatch({ mapName: '完全平原.json', mode: 'deployment' });
     const g = dep.game;
 
-    const placed = await dep.applyIntent(1, { type: 'prepPlace', row: 14, col: 6, unitType: type });
-    if (!placed.ok) return { type, ok: false, reason: `无法放置: ${placed.code}` };
-    if (type === 'sword_warrior') {
-        // 剑兵要成对（2x2 对角）才有攻击权，补一个同伴
-        await dep.applyIntent(1, { type: 'prepPlace', row: 13, col: 7, unitType: 'sword_warrior' });
-    }
-    await dep.applyIntent(1, { type: 'prepSkip' });
-    const victim = await dep.applyIntent(2, { type: 'prepPlace', row: 14, col: 30, unitType: 'civilian' });
-    if (!victim.ok) return { type, ok: false, reason: `目标放置失败: ${victim.code}` };
-    await dep.applyIntent(2, { type: 'prepSkip' });
-
-    const attacker = dep.unitById(placed.accepted.pieceId);
-    const target = dep.unitById(victim.accepted.pieceId);
-    if (!attacker || !target) return { type, ok: false, reason: '放子后找不到单位' };
-
-    // 治疗师是「治疗友军」：拿敌方靶子测不出来，单独标注
-    if (type === 'healer') {
-        return { type, ok: true, code: 'needs_ally', reason: '治疗友军，需友方目标', detail: '治疗走友方目标，本体检跳过' };
-    }
-
-    const managerName = (globalValue(dep.sandbox, 'UNIT_TYPE_TO_MANAGER') || {})[type];
-    let cell = null;
-
-    // 剑兵：攻击格来自「成对阵型」的 getAttackPositions(group)，得先把靶子摆到那里
-    if (type === 'sword_warrior') {
-        const mgr = g.swordWarriorManager;
-        const groups = mgr.findSwordWarriorFormationGroups(1) || [];
-        const group = groups.find(gr => (gr.pieces || []).some(p => p.id === attacker.id));
-        if (!group) return { type, ok: false, code: 'no_group', reason: '没找到剑兵成对数组（摆位不满足阵型）' };
-        const positions = (mgr.getAttackPositions(group) || []).filter(p => !g.grid[p.row] || !g.grid[p.row][p.col]);
-        if (!positions.length) return { type, ok: false, code: 'no_legal_cell', reason: '成对后没有可攻击格' };
-        const spot = positions[0];
-        g.grid[target.row][target.col] = null;
-        target.row = spot.row;
-        target.col = spot.col;
-        g.grid[spot.row][spot.col] = target;
-        cell = spot;
-    } else if (managerName && !CONTEXT_UNITS.has(type)) {
-        cell = pickLegalTargetCell(g, attacker, managerName, target);
-        if (!cell) return { type, ok: false, code: 'no_legal_cell', reason: '规则上当前没有可攻击格（可能需要阵型/装填）' };
-    } else {
-        // 无专属管理器的兵种（民夫/盾兵）：攻击走统一伤害管线，任意相邻空格即可
-        // 多格单位（床弩/象兵）周围 3x3 都被自己占着，放宽到距离 2
-        for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1], [2, 0], [-2, 0], [0, 2], [0, -2]]) {
-            const row = attacker.row + dr;
-            const col = attacker.col + dc;
-            if (row < 0 || row >= g.gridSizeY || col < 0 || col >= g.gridSizeX) continue;
-            if (g.grid[row][col]) continue;
-            g.grid[target.row][target.col] = null;
-            target.row = row;
-            target.col = col;
-            g.grid[row][col] = target;
-            cell = { row, col };
-            break;
+    try {
+        const placed = await dep.applyIntent(1, { type: 'prepPlace', row: 14, col: 6, unitType: type, direction: 'right' });
+        if (!placed.ok) return { type, ok: false, reason: `无法放置: ${placed.code}` };
+        if (type === 'sword_warrior') {
+            // 剑兵要成对（2x2 对角）才有攻击权，补一个同伴
+            await dep.applyIntent(1, { type: 'prepPlace', row: 13, col: 7, unitType: 'sword_warrior' });
         }
-        if (!cell) return { type, ok: false, code: 'no_legal_cell', reason: '周围没有空格' };
-    }
+        if (type === 'thrower_civilian') {
+            for (const [row,col] of [[14,7],[16,6],[16,7]]) {
+                if (!(await dep.applyIntent(1, {type:'prepPlace',row,col,unitType:type})).ok) throw new Error('投掷者组阵失败');
+            }
+        }
+        const ally = type === 'healer' && await dep.applyIntent(1, { type:'prepPlace',row:14,col:7,unitType:'civilian' });
+        if (!(await skipPrep(dep, 1)).ok) throw new Error('P1 未能结束准备');
+        const victim = await dep.applyIntent(2, { type: 'prepPlace', row: 14, col: 30, unitType: 'civilian' });
+        if (!victim.ok) return { type, ok: false, reason: `目标放置失败: ${victim.code}` };
+        if (!(await skipPrep(dep, 2)).ok) throw new Error('P2 未能结束准备');
 
-    const hpBefore = target.health;
-    const apBefore = g.playerManager.getActionPoints(1);
-    const res = await dep.applyIntent(1, {
-        type: 'attack',
-        from: { row: attacker.row, col: attacker.col },
-        target: { row: target.row, col: target.col }
-    });
-    const damaged = target.health < hpBefore;
-    const apSpent = g.playerManager.getActionPoints(1) < apBefore;
-    const ok = res.ok && (damaged || apSpent);
+        const attacker = dep.unitById(placed.accepted.pieceId);
+        const target = dep.unitById((ally || victim).accepted.pieceId);
+        if (!attacker || !target) return { type, ok: false, reason: '放子后找不到单位' };
 
-    // 有前置条件的兵种被拒 = 规则正确，不算服务端缺口
-    if (!ok && CONDITIONAL[type]) {
-        return { type, ok: true, code: 'conditional', reason: '', detail: `规则正确拒绝：${CONDITIONAL[type]}` };
-    }
+        const managerName = (globalValue(dep.sandbox, 'UNIT_TYPE_TO_MANAGER') || {})[type];
+        let cell = null;
 
-    return {
-        type,
-        ok,
-        code: res.ok ? 'ok' : res.code,
-        reason: res.ok ? '' : res.error,
-        detail: ok ? `HP ${hpBefore}→${target.health}，AP ${apBefore}→${g.playerManager.getActionPoints(1)}` : ''
-    };
+        // 剑兵：攻击格来自「成对阵型」的 getAttackPositions(group)，得先把靶子摆到那里
+        if (type === 'healer') {
+            target.health = 1;
+        } else if (type === 'thrower_civilian' || type === 'cavalry') {
+            g.grid[target.row][target.col] = null;
+            target.row = type === 'cavalry' ? 14 : 15;
+            target.col = type === 'cavalry' ? 7 : 10;
+            g.grid[target.row][target.col] = target;
+        } else if (type === 'sword_warrior') {
+            const mgr = g.swordWarriorManager;
+            const groups = mgr.findSwordWarriorFormationGroups(1) || [];
+            const group = groups.find(gr => (gr.pieces || []).some(p => p.id === attacker.id));
+            if (!group) return { type, ok: false, code: 'no_group', reason: '没找到剑兵成对数组（摆位不满足阵型）' };
+            const positions = (mgr.getAttackPositions(group) || []).filter(p => !g.grid[p.row] || !g.grid[p.row][p.col]);
+            if (!positions.length) return { type, ok: false, code: 'no_legal_cell', reason: '成对后没有可攻击格' };
+            const spot = positions[0];
+            g.grid[target.row][target.col] = null;
+            target.row = spot.row;
+            target.col = spot.col;
+            g.grid[spot.row][spot.col] = target;
+            cell = spot;
+        } else if (managerName && !CONTEXT_UNITS.has(type)) {
+            cell = pickLegalTargetCell(g, attacker, managerName, target);
+            if (!cell) return { type, ok: false, code: 'no_legal_cell', reason: '规则上当前没有可攻击格（可能需要阵型/装填）' };
+        } else {
+            // 无专属管理器的兵种（民夫/盾兵）：攻击走统一伤害管线，任意相邻空格即可
+            // 多格单位（床弩/象兵）周围 3x3 都被自己占着，放宽到距离 2
+            for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1], [2, 0], [-2, 0], [0, 2], [0, -2]]) {
+                const row = attacker.row + dr;
+                const col = attacker.col + dc;
+                if (row < 0 || row >= g.gridSizeY || col < 0 || col >= g.gridSizeX) continue;
+                if (g.grid[row][col]) continue;
+                g.grid[target.row][target.col] = null;
+                target.row = row;
+                target.col = col;
+                g.grid[row][col] = target;
+                cell = { row, col };
+                break;
+            }
+            if (!cell) return { type, ok: false, code: 'no_legal_cell', reason: '周围没有空格' };
+        }
+
+        const hpBefore = target.health;
+        const apBefore = g.playerManager.getActionPoints(1);
+        const res = await dep.applyIntent(1, {
+            type: 'attack',
+            from: { row: attacker.row, col: attacker.col },
+            target: { row: target.row, col: target.col }
+        });
+        const gained = target.health - hpBefore;
+        const apSpent = apBefore - g.playerManager.getActionPoints(1);
+        if (CONDITIONAL[type]) {
+            const rejected = !res.ok && res.code === 'illegal_attack' && gained === 0 && apSpent === 0;
+            return { type, ok: rejected, code: res.code, reason: '预期拒绝且不扣血、不扣 AP', detail: '规则正确拒绝：' + CONDITIONAL[type] };
+        }
+        const ok = res.ok && (type === 'healer' ? gained === 6 && apSpent === 1 : gained < 0);
+
+        return {
+            type,
+            ok,
+            code: res.ok ? 'ok' : res.code,
+            reason: res.ok ? '未按预期改变生命值' : res.error,
+            detail: ok ? `HP ${hpBefore}→${target.health}，AP ${apBefore}→${g.playerManager.getActionPoints(1)}` : ''
+        };
+    } finally { dep.dispose(); }
 }
 
 async function main() {
@@ -189,13 +200,11 @@ async function main() {
     }
 
     console.log('\n' + '─'.repeat(52));
-    console.log(`服务端可直接判定的兵种: ${supported} / ${UNIT_TYPES.length}`);
+    console.log(`预期结算或明确拒绝的兵种: ${supported} / ${UNIT_TYPES.length}`);
     if (unsupported > 0) {
         console.log(`待补兵种: ${rows.filter(r => !r.ok).map(r => r.type).join('、')}`);
     }
-    // 体检只报告、不判红：兵种特化仍在补齐（见 CHANGELOG「已知缺口」）
-    console.log('\n（本体检只输出覆盖情况，不计入 npm test 失败判定）');
-    process.exitCode = 0;
+    process.exitCode = unsupported > 0 ? 1 : 0;
 }
 
 main().catch((err) => {

@@ -223,6 +223,10 @@ const GEOM = `(() => {
                 enemy.health = enemy.maxHealth = 90;
                 g.grid[targetCell.row][targetCell.col] = enemy;
                 g.formationManager.checkAllFormations(1);
+                if (!g.isPreparationPhase || enemy.health !== 90 || center.autoAttackRangeLock) return { error: '布阵阶段不应自动攻击或锁定' };
+                g.isPreparationPhase = false;
+                try { g.formationManager.checkAllFormations(1); }
+                finally { g.isPreparationPhase = true; }
                 const lock = center.autoAttackRangeLock;
                 g.spearmanManager.showAttackIndicators([center]);
                 const ind2 = readInd();

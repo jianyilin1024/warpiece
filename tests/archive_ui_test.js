@@ -172,9 +172,9 @@ function uniqueQuery(prefix) { return prefix + '_' + Date.now().toString(36) + M
             await useMapFromArchive('完全平原', '排兵布阵模式');
             await saveViaUI('共用图-存档B');
             await returnToStart();
-            await useMapFromArchive('经典山地1', '经营模式');
+            await useMapFromArchive('经典山地1', '排兵布阵模式');
             const g3 = await evalJS(`({ mode: game.gameMode, mapName: game.mapName, prep: game.isPreparationPhase })`);
-            assert(g3.mode === 'standard' && g3.mapName === '经典山地1', '经典山地1 经营模式开局不对：' + q(g3));
+            assert(g3.mode === 'deployment' && g3.prep === true && g3.mapName === '经典山地1', '经典山地1 排兵布阵模式开局不对：' + q(g3));
             await saveViaUI('山地-存档C');
             await returnToStart();
             const saves = await getLocalSaves();
@@ -198,7 +198,7 @@ function uniqueQuery(prefix) { return prefix + '_' + Date.now().toString(36) + M
                 assert(/读取/.test(s.actions[0].text) && /\.warpiece\.json/.test(s.actions[1].title), '存档按钮文字/导出提示不对：' + q(s.actions));
             }
             const fMtn = folderByName(a, '经典山地1');
-            assert(fMtn && fMtn.source === 'server' && q(fMtn.saves.map(s => s.name)) === q(['山地-存档C']) && /回合 1 · 经营模式/.test(fMtn.saves[0].detail), '经典山地1 文件夹/存档不对：' + q(fMtn));
+            assert(fMtn && fMtn.source === 'server' && q(fMtn.saves.map(s => s.name)) === q(['山地-存档C']) && /回合 1 · 排兵布阵模式/.test(fMtn.saves[0].detail), '经典山地1 文件夹/存档不对：' + q(fMtn));
             assert(!a.folders.some(f => /^共用地图/.test(f.name)), '已有公共地图时不应另起“共用地图”重复文件夹：' + q(a.folders.map(f => f.name)));
             await shot('archive-02-folders.png');
             // 从存档库读取其中一个存档（第一条 .modal-item-btn 就是读取），确认能继续对局

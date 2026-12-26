@@ -255,7 +255,7 @@ class Unit {
         shield_bearer:      { hp: 16, atk: 0,  spd: 2, range: 1 },
         archer:             { hp: 6,  atk: 6,  spd: 2, range: 12 },
         crossbowman:        { hp: 6,  atk: 6,  spd: 2, range: 16 },
-        cavalry:            { hp: 12, atk: 12, spd: 6, range: 1 },
+        cavalry:            { hp: 12, atk: 8, spd: 6, range: 1 },
         knight:             { hp: 16, atk: 16, spd: 5, range: 1 },
         knight_apprentice:  { hp: 10, atk: 10, spd: 5, range: 1 },
         mage:               { hp: 6,  atk: 6,  spd: 3, range: 20 },

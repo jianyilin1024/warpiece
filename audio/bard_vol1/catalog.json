@@ -1,7 +1,7 @@
 {
-  "title": "War Piece · 羊皮纸与青铜战阵",
-  "version": "1.1",
-  "license": "Produced locally with Stable Audio 3 (Medium + Small-SFX). Stability AI Community License applies to the model weights; review before public/commercial distribution.",
+  "title": "War Piece · 金戈与风雷",
+  "version": "2.0",
+  "license": "Music unchanged. Original music production notes: Produced locally with Stable Audio 3 (Medium + Small-SFX). Stability AI Community License applies to the model weights; review before public/commercial distribution. SFX replaced with original Sound foley, synthesis and editing for War Piece.",
   "assetBase": "audio/bard_vol1/",
   "music": [
     {
@@ -94,7 +94,7 @@
     {
       "id": "crossbow_bolt",
       "label": "弩箭离弦",
-      "use": "弩手发射（旧版复合音）",
+      "use": "弩机释放与弦振",
       "duration": 0.654,
       "file": "sfx/sfx_crossbow_bolt.ogg"
     },
@@ -184,7 +184,7 @@
       "id": "ballista_wind",
       "label": "床弩上弦",
       "use": "床弩逐段拉弦 / 绞盘",
-      "duration": 3,
+      "duration": 0.56,
       "file": "sfx/sfx_ballista_wind.ogg",
       "round2": true
     },
@@ -265,6 +265,9 @@
     "card:use.eternal_night": "night_curse (×0.85)",
     "card:use.sunshine": "sun_blessing (×0.8)",
     "card:use.light_possession": "sun_blessing (×0.5)",
-    "audio:cue": "arrow_hit / melee_hit / bow_release / arrow_whoosh / crossbow_wind / ballista_wind / ballista_fire / ballista_pierce / mage_cast / heal_spell / meteor_impact / building_place / banner_plant (AudioDebug.emitCue)"
+    "audio:cue": "arrow_hit / melee_hit / bow_release / arrow_whoosh / crossbow_wind / ballista_wind / ballista_fire / ballista_pierce / mage_cast / heal_spell / meteor_impact / building_place / banner_plant (AudioDebug.emitCue)",
+    "public:event": "effective only: weather, duel, reinforcements, day/night, global events",
+    "piece:select.cavalry": "armor_step (faster)",
+    "card:use.war_spoils": "gold_coins"
   }
 }

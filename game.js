@@ -472,7 +472,7 @@ class WarPieceGame {
     
     startGame() {
         // v3.2 新版本：公共事件竞付 + 锦囊三选一。旧存档/旧测试实例不设此标记，保持兼容。
-        this.rulesVersion = '3.2';
+        this.rulesVersion = this.gameMode === 'deployment' ? '3.2' : null;
         try { this._developerTestPreset = (window.DeveloperTestPreset && window.DeveloperTestPreset.read()) || null; } catch (_) { this._developerTestPreset = null; }
         const modeScreen = document.getElementById('mode-selection-screen');
         const gameArea = document.getElementById('game-area');
@@ -1485,22 +1485,27 @@ class WarPieceGame {
         if (!this._hotseatCloudMapData || !Array.isArray(this._hotseatCloudMapData.cells) || this._hotseatCloudMapData.cells.length !== this._hotseatCloudMapData.height) { this._setHotseatOnlineStatus('缺少地图数据','error'); if (this.displayManager) this.displayManager.showMessage('在线测试无法取得当前随机地图数据，已按普通热座继续'); return false; }
         this.hotseatOnlineTest = true; this.isOnlineMode = true; this.authorityMode = true; this.simultaneousPreparation = false;
         this._syncHotseatOnlineActor(); this._setHotseatOnlineStatus('连接云端权威…','connecting'); this._showSyncOverlay('在线测试：正在上传地图/选卡，等待云端权威…');
+        this._hotseatRejectedSeq = null;
         const c = new HotseatAuthorityClient(this); this.hotseatAuthorityClient = c; this.onlineBattle = c; this.onlineSync = new OnlineSyncManager(this);
         c.on('onAuthorityReady', () => { this.authorityMode = true; this._setHotseatOnlineStatus('校验选卡与初始状态…','connecting'); });
         c.on('onAuthoritySnapshot', (payload) => {
             this.authorityMode = true; this._applyHotseatCloudSnapshot(payload);
             if (!this.hotseatOnlineTestReady) { this.hotseatOnlineTestReady = true; this.displayManager.showMessage('在线测试：云端权威已接管，双方操作均由服务器结算'); }
-            if (!(this._hotseatLastRejectAt && Date.now() - this._hotseatLastRejectAt < 650)) this._setHotseatOnlineStatus('云端权威','synced');
+            // 同序号的回滚快照不代表又有操作成功。等新操作得到权威确认再清除拒绝提示。
+            if (this._hotseatRejectedSeq == null || c.authoritySeq > this._hotseatRejectedSeq) {
+                this._hotseatRejectedSeq = null;
+                this._setHotseatOnlineStatus('云端权威','synced');
+            }
         });
         c.on('onIntentAck', (p) => {
-            if (p && p.intentType === 'endTurn') { this._waitingForTurnAck = false; this._hideSyncOverlay(); this._setHotseatOnlineStatus('云端权威','synced'); }
+            if (p && p.intentType === 'endTurn') { this._waitingForTurnAck = false; this._hideSyncOverlay(); if (this._hotseatRejectedSeq == null) this._setHotseatOnlineStatus('云端权威','synced'); }
             if (p && p.intentType === 'playCard' && p.accepted && p.accepted.message) this.displayManager.showMessage(p.accepted.message);
             if (p && p.intentType === 'drawCard' && p.accepted && p.accepted.message) this.displayManager.showMessage(p.accepted.message);
             if (p && p.intentType === 'chooseCardDraft' && p.accepted && p.accepted.message) this.displayManager.showMessage(p.accepted.message);
             if (p && p.intentType === 'discardCard' && p.accepted) this.displayManager.showMessage('已弃掉：' + (p.accepted.cardName || '一张卡牌'));
         });
         c.on('onIntentRejected', (payload) => {
-            this._hotseatLastRejectAt = Date.now();
+            this._hotseatRejectedSeq = Number(payload && payload.seq) || c.authoritySeq;
             const msg = (payload && payload.error) || '云端判定操作不合法'; try { console.warn('[HotseatOnlineTest] 云端拒绝:', msg, payload && payload.code); } catch (_) {}
             if (payload && payload.snapshot) this._applyHotseatCloudSnapshot({ snapshot: payload.snapshot });
             this._waitingForTurnAck = false; this._hideSyncOverlay(); this._setHotseatOnlineStatus('云端拒绝 · 已回滚','rejected'); this.displayManager.showMessage('在线测试 · 云端拒绝：' + msg);

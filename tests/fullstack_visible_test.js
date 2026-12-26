@@ -1481,7 +1481,7 @@ function q(v) { return JSON.stringify(v); }
                 buttons: [...document.querySelectorAll('[data-developer-only]')].map(b => ({ id: b.id, display: getComputedStyle(b).display, w: b.offsetWidth }))
             }))()`);
             assert(!guest.devClass, '游客不应带 developer-account 类');
-            assert(guest.buttons.length === 2 && guest.buttons.every(b => b.display === 'none' && b.w === 0),
+            assert(['campaign-editor-btn','formation-editor-btn','developer-test-preset'].every(id => guest.buttons.some(b => b.id === id)) && guest.buttons.every(b => b.display === 'none' && b.w === 0),
                 '游客仍能看到开发者入口：' + q(guest.buttons));
 
             // 2) 游客直接访问开发者页面 → 403 引导页
@@ -1509,7 +1509,7 @@ function q(v) { return JSON.stringify(v); }
                 buttons: [...document.querySelectorAll('[data-developer-only]')].map(b => ({ id: b.id, display: getComputedStyle(b).display, w: b.offsetWidth }))
             }))()`);
             assert(devView.account && devView.account.username === firstUiAccount && devView.account.isDeveloper === true, '开发者账号状态不对');
-            assert(devView.buttons.length === 2 && devView.buttons.every(b => b.display !== 'none' && b.w > 0), '开发者看不到入口：' + q(devView.buttons));
+            assert(['campaign-editor-btn','formation-editor-btn','developer-test-preset'].every(id => devView.buttons.some(b => b.id === id)) && devView.buttons.every(b => b.display !== 'none' && (b.id === 'developer-test-preset' || b.w > 0)), '开发者看不到入口：' + q(devView.buttons));
 
             // 4) 账号面板 → 开发者管理：列出账号并授权/取消普通成员
             await evalJS(`window.AccountPanel.open(); true`);

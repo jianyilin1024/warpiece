@@ -90,7 +90,7 @@ class AuthoritativeMatch {
         this._busy = false;
         // 3.0 大更新：正式在线房间强制先提交私有 12 卡槽 loadout（测试/旧调用方默认不强制，保持兼容）
         this.hotseatTest = !!opts.hotseatTest;
-        this.rulesVersion = opts.rulesVersion === '3.2' ? '3.2' : null;
+        this.rulesVersion = this.mode === 'deployment' && opts.rulesVersion === '3.2' ? '3.2' : null;
         this.developerPreset = opts.developerPreset || null;
         this.enforceLoadout = !!opts.enforceLoadout;
         // 一旦任意一方提交过 loadout，本房间进入“秘密选卡模式”：双方都必须先提交并只能放已选单位
@@ -653,7 +653,27 @@ class AuthoritativeMatch {
             return { code: 'illegal_move', error: '轻骑兵无法进入山脉格' };
         }
         this.game.movementManager.movePiece(from.row, from.col, to.row, to.col);
-        return { pieceId: piece.id, fromRow: from.row, fromCol: from.col };
+        return this._movementResult(piece, from);
+    }
+
+    // 反击可在 movePiece 返回前将阵亡单位移出 registry。只信服务器上的实体及其实际落点。
+    _movementResult(piece, from) {
+        const result = { pieceId: piece.id, fromRow: from.row, fromCol: from.col };
+        if ((piece.isDead || piece.health <= 0) && (piece.row !== from.row || piece.col !== from.col)) {
+            result.fallenAt = { row: piece.row, col: piece.col };
+        }
+        return result;
+    }
+
+    _acceptedMove(before, result) {
+        if (!result) return null;
+        const pieceId = result.pieceId;
+        const b = before.units.get(pieceId);
+        const end = result.fallenAt || this.unitById(pieceId);
+        if (!b || b.isDead || !end || (b.row === end.row && b.col === end.col)) return null;
+        const move = { pieceId, from: { row:b.row, col:b.col }, to: { row:end.row, col:end.col } };
+        if (result.fallenAt) move.fallen = true;
+        return move;
     }
 
     /**
@@ -707,10 +727,7 @@ class AuthoritativeMatch {
         try {
             this.game.selectedPieces = pieces;
             this.game.movementManager.batchMovePieces(dr, dc);
-            moves = parsed.filter(m => {
-                const p = this.unitById(m.pieceId);
-                return p && (p.row !== m.from.row || p.col !== m.from.col);
-            });
+            moves = parsed.map((m, i) => this._movementResult(pieces[i], m.from));
         } finally {
             this.game.selectedPieces = oldSelected;
         }
@@ -1029,13 +1046,11 @@ class AuthoritativeMatch {
 
             // 治疗师：只对友方、且要能治；否则不算合法攻击
             case 'healer':
-                if (mgr && targetPiece && targetPiece.player === piece.player) {
-                    if (typeof mgr.executeAttack === 'function') {
-                        mgr.executeAttack(piece, [targetInfo]);
-                        return true;
-                    }
-                }
-                return false;
+                if (!mgr || !targetPiece || targetPiece.player !== piece.player || !mgr.canAttack(piece)) return false;
+                // 客户端只提供锚点，治疗名单、距离、上限和冷却均重新计算。
+                const allies = mgr.getHealerTargets(piece);
+                if (!allies.some(t => t.piece === targetPiece)) return false;
+                return mgr.executeAttack(piece, allies);
 
             default:
                 break;
@@ -1823,27 +1838,17 @@ class AuthoritativeMatch {
         const produced = this.events.length > 0;
         switch (intent.type) {
             case 'move': {
-                const piece = outcome && outcome.pieceId ? this.unitById(outcome.pieceId) : null;
-                if (!before.pieceId || !piece) return { ok: false, code: 'no_piece', error: '该格没有你的单位' };
-                const b = before.units.get(piece.id);
-                if (!b || (b.row === piece.row && b.col === piece.col)) {
-                    return { ok: false, code: 'illegal_move', error: '规则不允许这次移动' };
-                }
-                return { ok: true, accepted: { pieceId: piece.id, from: { row: b.row, col: b.col }, to: { row: piece.row, col: piece.col }, ap: after.ap } };
+                if (!before.pieceId || !outcome || before.pieceId !== outcome.pieceId) return { ok: false, code: 'no_piece', error: '该格没有你的单位' };
+                const move = this._acceptedMove(before, outcome);
+                if (!move) return { ok: false, code: 'illegal_move', error: '规则不允许这次移动' };
+                return { ok: true, accepted: { ...move, ap: after.ap } };
             }
             case 'moveGroup': {
                 const moves = (outcome && Array.isArray(outcome.moves)) ? outcome.moves : [];
                 if (moves.length === 0) {
                     return { ok: false, code: 'illegal_move', error: '规则不允许这次批量移动' };
                 }
-                const acceptedMoves = [];
-                for (const m of moves) {
-                    const piece = this.unitById(m.pieceId);
-                    const b = piece && before.units.get(piece.id);
-                    if (piece && b && (b.row !== piece.row || b.col !== piece.col)) {
-                        acceptedMoves.push({ pieceId: piece.id, from: { row: b.row, col: b.col }, to: { row: piece.row, col: piece.col } });
-                    }
-                }
+                const acceptedMoves = moves.map(m => this._acceptedMove(before, m)).filter(Boolean);
                 if (acceptedMoves.length === 0) {
                     return { ok: false, code: 'illegal_move', error: '规则不允许这次批量移动' };
                 }

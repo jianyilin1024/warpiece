@@ -8,8 +8,7 @@ class HealerManager extends UnitManager {
     executeSpace(piece) {
         const targets = this.getHealerTargets(piece);
         if (!targets || targets.length === 0) return false;
-        this.executeAttack(piece, targets);
-        return true;
+        return this.executeAttack(piece, targets);
     }
 
     constructor(game) {
@@ -64,7 +63,7 @@ class HealerManager extends UnitManager {
         const maxRange = piece.attackRange || 12;
         
         const targets = [];
-        
+        const nearest = new Map();
         for (let row = 0; row < this.game.gridSizeY; row++) {
             for (let col = 0; col < this.game.gridSizeX; col++) {
                 if (row === piece.row && col === piece.col) continue;
@@ -78,9 +77,10 @@ class HealerManager extends UnitManager {
                 const targetPiece = this.game.grid[row][col];
                 if (!targetPiece || targetPiece.player !== piece.player) continue;
 
-                if (targetPiece.isDead || targetPiece.health <= 0) continue;
-                
-                targets.push({
+                if (targetPiece.isDead || targetPiece.health <= 0 || targetPiece.isStructure || targetPiece === piece) continue;
+                const previous = nearest.get(targetPiece);
+                if (previous && previous.distance <= geometricDistance) continue;
+                nearest.set(targetPiece, {
                     row: row,
                     col: col,
                     piece: targetPiece,
@@ -89,6 +89,7 @@ class HealerManager extends UnitManager {
             }
         }
         
+        targets.push(...nearest.values());
         targets.sort((a, b) => a.distance - b.distance);
         
         return targets.slice(0, 3);
@@ -106,10 +107,23 @@ class HealerManager extends UnitManager {
     }
     
     executeAttack(attacker, targets) {
+        if (!targets || !targets.length || !this.canAttack(attacker)) return false;
+        const g = this.game;
+        if (g.isOnlineMode && g.authorityMode && !g.isServerMode) {
+            const ob = g.onlineBattle, first = targets[0];
+            if (!ob || !ob.connected || typeof ob.sendIntent !== 'function') return false;
+            // 动画异步回调不能在权威快照之后再加血，客户端只发送一次治疗意图。
+            const sent = ob.sendIntent({ type:'attack', from:{row:attacker.row,col:attacker.col},
+                target:{row:first.row,col:first.col} });
+            if (sent === false) return false;
+            if (typeof wpAudioCue === 'function') wpAudioCue('heal_spell');
+            for (const t of targets) this.playHealerAttackAnimation(attacker, t.row, t.col, () => {});
+            return true;
+        }
         // 先扣行动点再写状态：不足时不能把治疗师标记成「本回合已用」
         const actionPointsConsumed = this.game.playerManager.consumeActionPoints(attacker.player, 1);
         if (!actionPointsConsumed) {
-            return;
+            return false;
         }
         
         const pieceId = attacker.id;
@@ -132,6 +146,14 @@ class HealerManager extends UnitManager {
             return true;
         });
         
+        // 权威快照必须包含全部目标。服务器没有 DOM，也不能延后 200ms 逐个回血。
+        if (g.isServerMode) {
+            for (const t of uniqueTargets) {
+                this.applyHeal(t.piece, 6, attacker);
+                t.piece.lastCombatRound = currentRound;
+            }
+            return true;
+        }
         let attackIndex = 0;
         
         const executeNextAttack = () => {
@@ -165,6 +187,7 @@ class HealerManager extends UnitManager {
         });
         
         this.game.checkGameEnd();
+        return true;
     }
     
     applyHeal(target, healAmount, attacker) {
@@ -173,6 +196,7 @@ class HealerManager extends UnitManager {
         
         if (actualHeal > 0) {
             target.health += actualHeal;
+            if (this.game.isServerMode) return;
             
             this.updatePieceHealthBar(target);
             
@@ -361,8 +385,7 @@ class HealerManager extends UnitManager {
         const targets = this.getHealerTargets(piece);
         if (targets.length === 0) return false;
         
-        this.executeAttack(piece, targets);
-        return true;
+        return this.executeAttack(piece, targets);
     }
 }
 

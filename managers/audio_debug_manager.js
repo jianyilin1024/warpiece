@@ -56,7 +56,7 @@
         { id: 'building_place', label: '建筑放置', use: '篝火 / 城墙 / 箭塔放置', duration: 0.945, file: 'sfx/sfx_building_place.ogg' },
         { id: 'fire_burn', label: '火攻 · 燃烧蔓延', use: '火攻后的持续燃烧 / 噼啪', duration: 2.615, file: 'sfx/sfx_fire_burning.ogg' },
     ];
-    var EVENT_NAMES = ['card:draw', 'card:use', 'card:discard', 'turn:start', 'preparation:complete', 'piece:select', 'piece:place', 'piece:death', 'audio:cue'];
+    var EVENT_NAMES = ['card:draw', 'card:use', 'card:discard', 'turn:start', 'preparation:complete', 'piece:select', 'piece:place', 'piece:death', 'public:event', 'audio:cue'];
     // v3.1.1 音频细化：由战斗/施法/部署代码在真实动作发生时调 AudioDebug.emitCue(cue)。
     var CUE_RULES = {
         crossbow_bolt: { id: 'crossbow_bolt', volumeScale: 0.8, throttleMs: 120 },
@@ -97,7 +97,19 @@
     function resolveEventSfx(eventName, data) {
         data = data || {};
         if (eventName === 'audio:cue') return resolveCueSfx(data.cue);
-        if (eventName === 'card:use') {
+        if (eventName === 'public:event' && data.effective !== true) return null;
+        if (eventName === 'card:use' || eventName === 'public:event') {
+            var extra = {
+                pray_for_rain: ['rain_spell', 0.7], strong_wind: ['wind_gust', 0.65],
+                scorching_sun: ['sun_blessing', 0.76], day_night_reversal: ['night_curse', 0.72],
+                duel_of_generals: ['swords_clash', 0.83], reinforcements: ['war_drum_horn', 0.75],
+                global_view: ['mage_cast', 0.58], rolling_connection: ['wind_gust', 0.48],
+                war_spoils: ['gold_coins', 0.64]
+            };
+            if (hasOwn(extra, data.cardId)) {
+                var pair = extra[data.cardId];
+                return { id: pair[0], volumeScale: pair[1], throttleMs: 160 };
+            }
             if (data.cardId === 'fire_attack') return { id: 'fire_burn', volumeScale: 0.8, throttleMs: 120 };
             if (data.cardId === 'eternal_night') return { id: 'night_curse', volumeScale: 0.85, throttleMs: 120 };
             if (data.cardId === 'sunshine') return { id: 'sun_blessing', volumeScale: 0.8, throttleMs: 120 };
@@ -108,7 +120,7 @@
         if (eventName === 'card:discard') return { id: 'card_draw', volumeScale: 0.45, throttleMs: 100 };
         if (eventName === 'turn:start') return { id: 'war_drum_horn', volumeScale: 0.45, throttleMs: 500 };
         if (eventName === 'preparation:complete') return { id: 'war_drum_horn', volumeScale: 0.8, throttleMs: 250 };
-        if (eventName === 'piece:select') return { id: 'armor_step', volumeScale: 0.32, throttleMs: 180 };
+        if (eventName === 'piece:select') return { id: 'armor_step', volumeScale: 0.32, throttleMs: 180, rate: data.type === 'cavalry' ? 1.16 : 1 };
         if (eventName === 'piece:place') return { id: 'unit_deploy', volumeScale: 0.8, throttleMs: 80 };
         if (eventName === 'piece:death') return { id: 'swords_clash', volumeScale: 0.6, throttleMs: 140 };
         return null;

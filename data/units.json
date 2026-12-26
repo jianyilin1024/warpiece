@@ -12,7 +12,7 @@
   "shield_bearer":     { "name": "盾兵",     "damage": 0,  "armor": 0, "penetration": 0, "basePrice": 12, "hp": 16, "speed": 2, "range": 1, "properties": { "armorValue": 6, "armorDurability": 10 } },
   "archer":            { "name": "弓箭手",   "damage": 6,  "armor": 0, "penetration": 0, "basePrice": 6,  "hp": 6,  "speed": 2, "range": 12 },
   "crossbowman":       { "name": "弩手",     "damage": 6,  "armor": 0, "penetration": 2, "basePrice": 6,  "hp": 6,  "speed": 2, "range": 16 },
-  "cavalry":           { "name": "轻骑兵",   "damage": 12, "armor": 0, "penetration": 0, "basePrice": 16, "hp": 12, "speed": 6, "range": 1, "properties": { "armorValue": 4, "armorDurability": 18, "armorPenetration": 4, "cavalryMode": "melee" } },
+  "cavalry":           { "name": "轻骑兵",   "damage": 8, "armor": 0, "penetration": 0, "basePrice": 16, "hp": 12, "speed": 6, "range": 1, "properties": { "armorValue": 4, "armorDurability": 18, "armorPenetration": 4, "cavalryMode": "melee" } },
   "knight":            { "name": "骑士",     "damage": 16, "armor": 5, "penetration": 0, "basePrice": 36, "hp": 16, "speed": 5, "range": 1, "properties": { "armorValue": 6, "armorDurability": 18, "autoAttack": true } },
   "knight_apprentice": { "name": "骑士学徒", "damage": 10, "armor": 0, "penetration": 0, "basePrice": 8,  "hp": 10, "speed": 5, "range": 1, "properties": { "armorValue": 4, "armorDurability": 12, "requiresFormation": true } },
   "mage":              { "name": "魔法师",   "damage": 6,  "armor": 0, "penetration": 0, "basePrice": 32, "hp": 6,  "speed": 3, "range": 20, "properties": { "attackCooldown": 3 } },

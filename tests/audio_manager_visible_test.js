@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * initial_gold_visible_test.js — 真实 Edge：v3.1 本地初始金币 512/1024 两档 UI→布阵→P2只读→旧档回显
+ * audio_manager_visible_test.js — 正式音频与 25 个本地资源的浏览器实测
  * 不需登录；临时服务器与临时 Edge 用户目录。
  */
 'use strict';
@@ -39,6 +39,53 @@ let passed=0,failed=0;const results=[];async function check(name,fn){try{const d
   await goto(base+'/start.html');await clickText('热座对战');await sleep(250);await clickText('开始新游戏');await waitFor(async()=>await evalJS('location.pathname')==='/index.html',25000,'index');await waitUntilAudio();
   await check('A1 普通玩家未登录：加载后0 Audio、设置区显示普通音频控件，默认启用但待手势',async()=>{const r=await evalJS(`({created:window.__audioCreated.length,st:AudioManager.singleton.getState(),section:!!document.getElementById('audio-settings-section'),checked:document.getElementById('audio-formal-enabled').checked,bgm:document.getElementById('audio-formal-bgm').value,sfx:document.getElementById('audio-formal-sfx').value})`);assert(r.created===0&&r.st.unlocked===false&&r.st.settings.enabled===true&&r.section&&r.checked&&r.bgm==='35'&&r.sfx==='60','加载态错(自动播/控件缺): '+q(r));return '0 Audio；普通音频区存在；默认启用/音乐35%/音效60%待手势';});
   await check('A2 首次真实鼠标手势解锁：创建并播放循环 dawn_loop，正式 wpAudioCue→melee_hit 真实池播',async()=>{const p=await evalJS(`(() => {const b=document.getElementById('deployment-mode-btn').getBoundingClientRect();return {x:b.left+b.width/2,y:b.top+b.height/2};})()`);await cdp.send('Input.dispatchMouseEvent',{type:'mousePressed',x:p.x,y:p.y,button:'left',buttons:1,clickCount:1});await cdp.send('Input.dispatchMouseEvent',{type:'mouseReleased',x:p.x,y:p.y,button:'left',buttons:0,clickCount:1});await waitFor(async()=>await evalJS(`AudioManager.singleton.getState().unlocked && window.__audioCreated.length>=1`),5000,'unlock');const r=await evalJS(`(() => {const s=AudioManager.singleton.getState(),a=window.__audioCreated[0];const cue=window.wpAudioCue('melee_hit');const last=window.__audioCreated[window.__audioCreated.length-1];return {s,a:{src:a.src,paused:a.paused,loop:a.loop,vol:a.volume},cue,n:window.__audioCreated.length,last:{src:last.src,paused:last.paused,vol:last.volume}};})()`);assert(r.s.unlocked&&r.s.bgm==='dawn_loop'&&r.a.paused===false&&r.a.loop===true&&/03_dawn_muster_loop\.ogg$/.test(r.a.src)&&Math.abs(r.a.vol-.35)<1e-6,'BGM解锁错: '+q(r));assert(r.cue===true&&r.last.paused===false&&/sfx_melee_hit\.ogg$/.test(r.last.src)&&Math.abs(r.last.vol-.6*.8)<1e-6,'正式cue播放错: '+q(r));return '真实手势→dawn_loop循环×35%；wpAudioCue→melee_hit真实Audio×48%';});
+  await check('A2a 全部 25 个音效均能从服务器按新字节读取并在浏览器解码', async()=>{
+   const audioDir=path.join(ROOT,'audio','bard_vol1');
+   const manifest=JSON.parse(fs.readFileSync(path.join(audioDir,'catalog.json'),'utf8')).sfx;
+   const hashes=manifest.map(s=>require('node:crypto').createHash('sha256').update(fs.readFileSync(path.join(audioDir,s.file))).digest('hex'));
+   assert(manifest.length===25 && new Set(hashes).size===25,'资源数量或重复文件错误');
+   const out=await evalJS(`(async()=>{
+    const ac=new AudioContext({sampleRate:44100}), out=[];
+    try {
+     for(const s of AudioDebug.SFX){
+      const res=await fetch('audio/bard_vol1/'+s.file);
+      if(!res.ok)throw new Error('音频不可读 '+s.id);
+      const data=await res.arrayBuffer();
+      const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)),b=>b.toString(16).padStart(2,'0')).join('');
+      const decoded=await ac.decodeAudioData(data);
+      let peak=0;
+      for(const v of decoded.getChannelData(0))peak=Math.max(peak,Math.abs(v));
+      out.push({id:s.id,hash,duration:decoded.duration,peak});
+     }
+    } finally {await ac.close();}
+    return out;
+   })()`);
+   assert(out.length===manifest.length,'浏览器目录长度不符');
+   for (const [i,x] of out.entries()) {
+    assert(x.id===manifest[i].id && x.hash===hashes[i],'读到旧音频或路径错误 '+x.id);
+    assert(Math.abs(x.duration-manifest[i].duration)<0.03 && x.peak>0.05 && x.peak<1,'静音、削波或时长异常 '+q(x));
+   }
+   return out.length+' 个不同文件，浏览器 SHA-256、解码、峰值及长度正常';
+  });
+  await check('A2b 事件缩放、节流、零音量、长音实时静音',async()=>{
+   const r=await evalJS(`(() => {
+    const m=AudioManager.singleton;
+    const skipped=m.handleEvent('public:event',{cardId:'pray_for_rain',effective:false});
+    const zero=m.playSfx('rain_spell',0);
+    eventBus.emit('public:event',{cardId:'pray_for_rain',effective:true});
+    const rain=window.__audioCreated.find(a=>a.src.includes('sfx_rain_spell.ogg'));
+    if(!rain)return {missing:true};
+    const first=rain.volume;
+    const repeated=m.handleEvent('public:event',{cardId:'pray_for_rain',effective:true});
+    m.setVolumes(null,.25);const second=rain.volume;
+    const en=document.getElementById('audio-formal-enabled');en.click();
+    const muted=rain.paused;
+    en.click();m.setVolumes(null,.6);
+    return {skipped,zero,first,second,muted,repeated};
+   })()`);
+   assert(!r.skipped&&!r.zero&&!r.repeated&&r.muted&&Math.abs(r.first-.42)<.001&&Math.abs(r.second-.175)<.001,'混音异常 '+q(r));
+   return '雨声 .42→.175，静音立即暂停，未通过的表决和同帧重复事件不出声';
+  });
   await check('A3 静音/音量/持久化：调50%/80%实时写local；静音暂停且不播声，取消静音恢复；reload后设置保留仍待手势',async()=>{await evalJS(`(() => {for(const [id,v] of [['audio-formal-bgm','50'],['audio-formal-sfx','80']]){const e=document.getElementById(id);e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));}return true;})()`);await sleep(80);let r=await evalJS(`(() => {const s=AudioManager.singleton.getState(),a=window.__audioCreated[0],st=JSON.parse(localStorage.getItem(AudioManager.STORAGE_KEY));return {s,a:a.volume,st};})()`);assert(r.s.settings.bgmVolume===.5&&r.s.settings.sfxVolume===.8&&Math.abs(r.a-.5)<1e-6&&r.st.bgmVolume===.5&&r.st.sfxVolume===.8,'音量实时/持久化错: '+q(r));await evalJS(`document.getElementById('audio-formal-enabled').click();true`);await sleep(100);r=await evalJS(`({s:AudioManager.singleton.getState(),paused:window.__audioCreated[0].paused,cue:window.wpAudioCue('melee_hit')})`);assert(r.s.settings.enabled===false&&r.paused===true&&r.cue===false,'静音未停BGM/未拦cue: '+q(r));await evalJS(`document.getElementById('audio-formal-enabled').click();true`);await sleep(130);assert(await evalJS(`AudioManager.singleton.getState().settings.enabled===true && window.__audioCreated[0].paused===false`),'取消静音未恢复');await cdp.send('Page.reload');await waitFor(async()=>{try{return await evalJS(`document.readyState==='complete' && !!AudioManager.singleton && AudioManager.singleton.getState().settings.sfxVolume===0.8`)}catch(_){return false}},25000,'reload audio');await sleep(300);const after=await evalJS(`({created:window.__audioCreated.length,st:AudioManager.singleton.getState(),b:document.getElementById('audio-formal-bgm').value,s:document.getElementById('audio-formal-sfx').value})`);assert(after.created===0&&after.st.unlocked===false&&after.st.settings.bgmVolume===.5&&after.st.settings.sfxVolume===.8&&after.b==='50'&&after.s==='80','reload持久化/仍待手势错: '+q(after));return '50%/80%实时+localStorage；静音pause/拦声，恢复播放；刷新保留且0 Audio等手势';});
   await check('A4 全程无未捕获页面异常',async()=>{assert(pageErrors.length===0,'页面异常: '+pageErrors.slice(0,3).join(' | '));return '0 page exceptions';});
  }finally{try{if(cdp)cdp.close();}catch(_){}try{if(edge&&!edge.killed)edge.kill();}catch(_){}try{if(server&&!server.killed)server.kill();}catch(_){}try{fs.rmSync(tmp,{recursive:true,force:true});}catch(_){}}

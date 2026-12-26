@@ -151,6 +151,7 @@ function q(v) { try { return JSON.stringify(v); } catch (_) { return String(v); 
 
         await check('UI 全程无未捕获页面异常', () => { assert(pageErrors.length === 0, pageErrors.slice(0, 4).join(' | ')); return '0 errors'; });
 
+        fs.mkdirSync(path.join(ROOT, '.out', 'qa', 'bugs-turn91'), { recursive: true });
         fs.writeFileSync(path.join(ROOT, '.out', 'qa', 'bugs-turn91', 'bugfix-online-ui-resume-results.json'), JSON.stringify({ at: new Date().toISOString(), failed, results, pageErrors }, null, 2));
         console.log('\n结果：' + (results.length - failed) + ' 通过 / ' + failed + ' 失败；页面异常 ' + pageErrors.length);
     } catch (e) {

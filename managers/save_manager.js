@@ -509,6 +509,8 @@ class SaveManager {
     applySaveData(saveData) {
         this.game.loadedFromSave = true;
         this.game.gameMode = saveData.gameMode || 'standard';
+        // 先按存档恢复规则，再反序列化牌池，避免上一局的三选一状态污染旧存档。
+        this.game.rulesVersion = this.game.gameMode === 'deployment' && saveData.runtime?.rulesVersion === '3.2' ? '3.2' : null;
         // 恢复对局模式（人机/双AI/热座）：否则从主菜单读一个 AI 存档会变成两个人类
         if (saveData.gameModeType && !this.game.isOnlineMode) {
             this.game.gameModeType = saveData.gameModeType;
@@ -1001,6 +1003,7 @@ class SaveManager {
         
         if (piece.type === 'cavalry') {
             piece.cavalryMode = pieceData.cavalryMode || 'melee';
+            if (piece.cavalryMode === 'melee' && piece.attackPower === 12) piece.attackPower = 8;
         }
         
         if (piece.type === 'ballista') {
@@ -1179,7 +1182,10 @@ class SaveManager {
         });
         restoreMgr('elephant', (s) => { g.elephantWarriorManager.attackingElephants = asSet(s.attackingElephants); });
         try { if (g.persistentEffectManager && rt.persistentEffects) g.persistentEffectManager.applySaveData(rt.persistentEffects); } catch (_) {}
-        try { if (rt.rulesVersion) g.rulesVersion = rt.rulesVersion; if (g.publicEventManager && rt.publicEvents) g.publicEventManager.applySaveData(rt.publicEvents); if (g.publicEventManager) g.publicEventManager.refresh(); } catch (_) {}
+        if (g.publicEventManager) {
+            if (g.rulesVersion === '3.2' && rt.publicEvents) g.publicEventManager.applySaveData(rt.publicEvents);
+            else g.publicEventManager.reset();
+        }
         restoreMgr('fortification', (s) => {
             if (g.fortificationManager && typeof g.fortificationManager.applySaveData === 'function') {
                 // 单位/阵型恢复之后：重建“单位站在墙/塔上”的关系，并补回空格的占位对象
