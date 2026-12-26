@@ -600,7 +600,7 @@ class WarPieceGame {
         try { if (typeof window !== 'undefined' && window.AudioManager && typeof window.AudioManager.create === 'function') window.AudioManager.create({ window }); } catch (e) { console.warn('[AudioManager] 初始化失败:', e && e.message); }
         // 本机热座/人机：挂载刷新自动续玩（在线由服务器断线续玩处理，不参与）
         try {
-            if (!this.isOnlineMode && !this.isServerMode && typeof window !== 'undefined' &&
+            if (!this.isOnlineMode && !this.isServerMode && typeof window !== 'undefined' && sessionStorage.getItem('hotseat_online_test') !== '1' &&
                 window.LocalAutoResume && typeof window.LocalAutoResume.attach === 'function') {
                 window.LocalAutoResume.attach(this);
             }
@@ -608,11 +608,13 @@ class WarPieceGame {
 
         // 在线排兵布阵：权威快照里没有本地玩家 loadout 时，弹出同款选卡界面（选完即开始布阵）。
         // 已有 loadout（重连/续玩/root 已同步）则跳过；标准模式/预置单位地图不弹。
-        if (this.isOnlineMode && this.gameMode === 'deployment') {
+        if (this.isOnlineMode && this.gameMode === 'deployment' && !this.hotseatOnlineTest) {
             setTimeout(() => {
                 try { this.maybeShowOnlineLoadoutSelection(); } catch (e) { console.warn('[Loadout] 在线选卡触发失败:', e && e.message); }
             }, 200);
         }
+        // 热座·在线测试：本地热座已完成初始化后，再挂双座位上云；普通热座默认不进入。
+        try { this._startHotseatOnlineTestIfNeeded(); } catch (e) { console.warn('[HotseatOnlineTest] 启动失败:', e && e.message); }
     }
 
     /* ───────────────────────── 12 卡槽选卡：新局应用 / 在线 hook ───────────────────────── */
@@ -1425,6 +1427,74 @@ class WarPieceGame {
         }
     }
 
+    /* ───────────────────────── 热座·在线测试（v3.1.0.1）───────────────────────── */
+    _hotseatCloudActiveSeat() { return this.isPreparationPhase ? (Number(this.preparationPhasePlayer) === 2 ? 2 : 1) : (Number(this.playerManager && this.playerManager.currentPlayerId) === 2 ? 2 : 1); }
+    _syncHotseatOnlineActor() {
+        if (!this.hotseatOnlineTest) return;
+        const seat = this._hotseatCloudActiveSeat(); this.onlinePlayerId = seat;
+        try { if (this.hotseatAuthorityClient) { this.hotseatAuthorityClient.playerId = seat; } } catch (_) {}
+        try { const p1 = document.querySelector('.player-info.player1 .player-label'), p2 = document.querySelector('.player-info.player2 .player-label'); if (p1) p1.textContent = '玩家1' + (seat === 1 ? ' · 当前操作' : ''); if (p2) p2.textContent = '玩家2' + (seat === 2 ? ' · 当前操作' : ''); } catch (_) {}
+    }
+    _setHotseatOnlineStatus(text,state) {
+        try {
+            const center = document.querySelector('.center-controls'); let badge = document.getElementById('hotseat-online-badge');
+            if (!badge && center) { badge = document.createElement('div'); badge.id = 'hotseat-online-badge'; badge.className = 'hotseat-online-badge'; center.insertBefore(badge, center.firstChild); }
+            if (badge) { badge.dataset.state = state || 'connecting'; badge.textContent = '在线测试 · ' + (text || '连接云端权威'); }
+            document.body.classList.toggle('hotseat-online-test-mode', !!this.hotseatOnlineTest);
+            document.body.dataset.hotseatCloud = state || 'connecting';
+        } catch (_) {}
+    }
+    _applyHotseatCloudSnapshot(payload) {
+        this.authorityMode = true; this.applyAuthoritySnapshot(payload);
+        if (this.hotseatOnlineTest) {
+            this.simultaneousPreparation = false;
+            if (this.isPreparationPhase) { try { this.gameInitManager.showPreparationPhaseUI(this.preparationPhasePlayer || 1); this.gameInitManager.syncInitialGoldButtons && this.gameInitManager.syncInitialGoldButtons(); } catch (_) {} }
+            this._syncHotseatOnlineActor();
+        }
+    }
+    _startHotseatOnlineTestIfNeeded() {
+        if (this.isServerMode || this.isOnlineMode || this.hotseatOnlineTest || this.loadedFromSave) return false;
+        let wanted = false; try { wanted = sessionStorage.getItem('hotseat_online_test') === '1'; } catch (_) {}
+        if (!wanted) return false;
+        if (this.gameModeType !== 'hotseat' || this.aiPlayerId || this.aiVersusAi || this.gameMode !== 'deployment') { this._setHotseatOnlineStatus('仅热座排兵布阵可用','error'); if (this.displayManager) this.displayManager.showMessage('热座·在线测试仅支持热座排兵布阵新局'); return false; }
+        if (typeof HotseatAuthorityClient !== 'function') { this._setHotseatOnlineStatus('客户端脚本缺失','error'); return false; }
+        let token = ''; try { token = (window.AccountPanel && window.AccountPanel.getToken && window.AccountPanel.getToken()) || localStorage.getItem('warpiece.account.token') || ''; } catch (_) {}
+        if (!token) { this._setHotseatOnlineStatus('需登录账号','error'); if (this.displayManager) this.displayManager.showMessage('在线测试需要登录账号（与在线对战一致）；已按普通热座开局'); return false; }
+        // 热座随机地图是本地即时生成、不会落 pendingMapData；从已初始化格数据导出同一张地形图上传。
+        if (!this._hotseatCloudMapData) {
+            try { this._hotseatCloudMapData = { width: Number(this.gridSizeX), height: Number(this.gridSizeY), cells: this.cellData.map(row => row.map(c => ({ terrainType: c.terrainType, height: c.height, states: Array.isArray(c.states) ? c.states.slice() : [] }))) }; } catch (_) { this._hotseatCloudMapData = null; }
+        }
+        if (!this._hotseatCloudMapData || !Array.isArray(this._hotseatCloudMapData.cells) || this._hotseatCloudMapData.cells.length !== this._hotseatCloudMapData.height) { this._setHotseatOnlineStatus('缺少地图数据','error'); if (this.displayManager) this.displayManager.showMessage('在线测试无法取得当前随机地图数据，已按普通热座继续'); return false; }
+        this.hotseatOnlineTest = true; this.isOnlineMode = true; this.authorityMode = true; this.simultaneousPreparation = false;
+        this._syncHotseatOnlineActor(); this._setHotseatOnlineStatus('连接云端权威…','connecting'); this._showSyncOverlay('在线测试：正在上传地图/选卡，等待云端权威…');
+        const c = new HotseatAuthorityClient(this); this.hotseatAuthorityClient = c; this.onlineBattle = c; this.onlineSync = new OnlineSyncManager(this);
+        c.on('onAuthorityReady', () => { this.authorityMode = true; this._setHotseatOnlineStatus('校验选卡与初始状态…','connecting'); });
+        c.on('onAuthoritySnapshot', (payload) => {
+            this.authorityMode = true; this._applyHotseatCloudSnapshot(payload);
+            if (!this.hotseatOnlineTestReady) { this.hotseatOnlineTestReady = true; this.displayManager.showMessage('在线测试：云端权威已接管，双方操作均由服务器结算'); }
+            if (!(this._hotseatLastRejectAt && Date.now() - this._hotseatLastRejectAt < 650)) this._setHotseatOnlineStatus('云端权威','synced');
+        });
+        c.on('onIntentAck', (p) => {
+            if (p && p.intentType === 'endTurn') { this._waitingForTurnAck = false; this._hideSyncOverlay(); this._setHotseatOnlineStatus('云端权威','synced'); }
+            if (p && p.intentType === 'playCard' && p.accepted && p.accepted.message) this.displayManager.showMessage(p.accepted.message);
+            if (p && p.intentType === 'drawCard' && p.accepted && p.accepted.message) this.displayManager.showMessage(p.accepted.message);
+            if (p && p.intentType === 'discardCard' && p.accepted) this.displayManager.showMessage('已弃掉：' + (p.accepted.cardName || '一张卡牌'));
+        });
+        c.on('onIntentRejected', (payload) => {
+            this._hotseatLastRejectAt = Date.now();
+            const msg = (payload && payload.error) || '云端判定操作不合法'; try { console.warn('[HotseatOnlineTest] 云端拒绝:', msg, payload && payload.code); } catch (_) {}
+            if (payload && payload.snapshot) this._applyHotseatCloudSnapshot({ snapshot: payload.snapshot });
+            this._waitingForTurnAck = false; this._hideSyncOverlay(); this._setHotseatOnlineStatus('云端拒绝 · 已回滚','rejected'); this.displayManager.showMessage('在线测试 · 云端拒绝：' + msg);
+        });
+        c.on('onConnectionChange', (ok) => {
+            if (ok) { this.hotseatOnlineTestReady = true; this.authorityMode = true; this._waitingForTurnAck = false; this._hideSyncOverlay(); this._syncHotseatOnlineActor(); this._setHotseatOnlineStatus('云端权威','synced'); }
+            else if (!c.destroyed) { this._setHotseatOnlineStatus('连接已断开','disconnected'); this.displayManager.showMessage('在线测试：与云端连接已断开，请重新开局'); }
+        });
+        c.on('onGameOver', (data) => { this._setHotseatOnlineStatus('对局已结算','finished'); this.handleRemoteGameOver(data && data.winner); });
+        c.on('onError', (d) => { this._setHotseatOnlineStatus((d && d.message) || '连接错误','error'); if (d && d.message) this.displayManager.showMessage('在线测试：' + d.message); });
+        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'; c.connect(`${protocol}//${window.location.host}`); return true;
+    }
+
     setupOnlineBattle() {
         const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
         const wsUrl = `${protocol}//${window.location.host}`;
@@ -1787,7 +1857,7 @@ class WarPieceGame {
                     }
                 } catch (_) { /* ignore */ }
             }
-            this.updateOnlinePlayerLabels();
+            if (!this.hotseatOnlineTest) this.updateOnlinePlayerLabels();
             if (this.playerManager) this.playerManager.updatePlayerUI();
             if (this.displayManager) {
                 this.displayManager.updateGameInfo();
@@ -2064,7 +2134,7 @@ class WarPieceGame {
         } catch (_) { /* ignore */ }
         this.gameActive = false;
         const isMe = winner === this.onlinePlayerId;
-        const text = isMe ? '你赢了！' : '你输了...';
+        const text = this.hotseatOnlineTest ? ('在线测试结算：玩家' + (Number(winner) === 2 ? '2' : '1') + '获胜！') : (isMe ? '你赢了！' : '你输了...');
         this.displayManager.showVictoryScreen(text);
         if (this._victoryReturnTimer) clearTimeout(this._victoryReturnTimer);
         this._victoryReturnTimer = setTimeout(() => {

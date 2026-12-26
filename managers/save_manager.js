@@ -774,7 +774,7 @@ class SaveManager {
         // 布阵阶段（尤其是联机权威快照）恢复“P”滑轨和部署中线；否则快照会把它们覆盖成回合 1/无中线
         if (this.game.isPreparationPhase) {
             // 在线布阵：准备阶段玩家字段可能仍是 1，但双方都应该能操作自己的半场
-            if (this.game.isOnlineMode && this.game.gameMode === 'deployment') {
+            if (this.game.isOnlineMode && this.game.gameMode === 'deployment' && !this.game.hotseatOnlineTest) {
                 this.game.simultaneousPreparation = true;
             }
             const prepPlayer = (this.game.isOnlineMode && this.game.simultaneousPreparation)

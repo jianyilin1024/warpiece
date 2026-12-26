@@ -7,6 +7,7 @@
     <title>列王征阵</title>
     <link rel="stylesheet" href="styles/start-screen.css">
 <link rel="stylesheet" href="styles/match_gold.css">
+<link rel="stylesheet" href="styles/hotseat_online_test.css">
     <link rel="stylesheet" href="styles/archive.css">
     <style>
         /* 屏幕切换基础样式 */
@@ -639,6 +640,10 @@
         <div class="mode-screen-content">
             <h2 class="mode-screen-title" id="mode-screen-title">热座对战</h2>
             <p class="mode-screen-subtitle">选择游戏方式</p>
+            <label class="hotseat-online-test-row" id="hotseat-online-test-row" hidden>
+                <input type="checkbox" id="hotseat-online-test-toggle">
+                <span><b>在线测试</b><small>排兵布阵：双人同窗操作，但每一步都上传云端按在线权威结算并回传（需登录账号）</small></span>
+            </label>
             
             <div class="mode-buttons">
                 <button class="mode-option-btn primary" id="new-game-btn">
@@ -950,6 +955,7 @@
         document.getElementById('hotseat-btn').addEventListener('click', () => {
             currentGameMode = GameMode.HOTSEAT;
             document.getElementById('mode-screen-title').textContent = modeNames[GameMode.HOTSEAT];
+            const _otRow=document.getElementById('hotseat-online-test-row'); if(_otRow) _otRow.hidden=false;
             showScreen('gameMode');
         });
         
@@ -957,6 +963,7 @@
         document.getElementById('ai-battle-btn').addEventListener('click', () => {
             currentGameMode = GameMode.AI;
             document.getElementById('mode-screen-title').textContent = modeNames[GameMode.AI];
+            const _otRowAi=document.getElementById('hotseat-online-test-row'); if(_otRowAi) _otRowAi.hidden=true;
             showScreen('gameMode');
         });
         
@@ -1022,7 +1029,16 @@
                 sessionStorage.setItem('ai_player', '2');
             // 2026-12-20：人机新局同样先进入“随机地图设置 + 模式选择”，由玩家决定长宽/权重及排兵布阵/经营
                 sessionStorage.removeItem('game_start_mode');
+                sessionStorage.removeItem('hotseat_online_test');
             } else {
+                const _ot=document.getElementById('hotseat-online-test-toggle');
+                const _onlineTest=!!(currentGameMode===GameMode.HOTSEAT && _ot && _ot.checked);
+                if(_onlineTest && !(window.AccountPanel && window.AccountPanel.getToken && window.AccountPanel.getToken())){
+                    alert('在线测试会把热座数据上传云端结算，需要先登录账号（与在线对战相同）。');
+                    if(window.AccountPanel) window.AccountPanel.open();
+                    return;
+                }
+                if(_onlineTest) sessionStorage.setItem('hotseat_online_test','1'); else sessionStorage.removeItem('hotseat_online_test');
                 sessionStorage.setItem('game_mode', 'hotseat');
                 sessionStorage.removeItem('ai_player');
                 sessionStorage.removeItem('game_start_mode');
@@ -1254,6 +1270,7 @@
                 sessionStorage.setItem('online_map_mode', data.mode === 'deployment' ? 'deployment' : 'standard');
                 if (Number.isFinite(Number(data.initialGold))) sessionStorage.setItem('online_initial_gold', String(Number(data.initialGold))); else sessionStorage.removeItem('online_initial_gold');
                 sessionStorage.setItem('online_battle_active', 'true');
+                sessionStorage.removeItem('hotseat_online_test');
                 // 清掉单机/AI 残留设置，避免进了联机对局还跑 AI 回合
                 sessionStorage.removeItem('game_mode');
                 sessionStorage.removeItem('ai_player');

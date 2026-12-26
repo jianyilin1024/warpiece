@@ -1003,7 +1003,7 @@ function opponentOf(room, playerId) {
 function roomListSnapshot() {
     const list = [];
     for (const room of rooms.values()) {
-        if (room.finished || room.started) continue;
+        if (room.finished || room.started || room.hotseatTest) continue;
         const count = roomPlayers(room);
         if (count === 0 || room.slots[2]) continue;
         list.push({
@@ -1497,13 +1497,25 @@ wss.on('connection', (ws) => {
                     break;
                 }
                 const requested = data && data.mapName;
-                let mapName = resolveMapPath(requested) ? path.basename(String(requested)) : null;
+                const mode = data && data.mode === 'deployment' ? 'deployment' : 'standard';
+                // 热座·在线测试：单账号双内部连接，仅排兵布阵；房间不进入公共大厅列表。
+                // 热座随机地图不在服务器地图目录：客户端上传当前已生成地图（只用于该私有测试房）。
+                const hotseatTest = !!(data && data.hotseatTest === true && mode === 'deployment');
+                let hotseatMapData = null;
+                if (hotseatTest) {
+                    const md = data && data.hotseatMapData;
+                    if (!md || typeof md !== 'object' || !Number.isInteger(md.width) || !Number.isInteger(md.height) || !Array.isArray(md.cells) || md.width < 1 || md.height < 1 || md.cells.length !== md.height || md.cells.some(row => !Array.isArray(row) || row.length !== md.width) || md.width * md.height > 20000) {
+                        send(ws, 'error', { message: '热座在线测试地图数据无效' });
+                        break;
+                    }
+                    hotseatMapData = md;
+                }
+                let mapName = hotseatTest ? String(requested || '热座测试地图') : (resolveMapPath(requested) ? path.basename(String(requested)) : null);
                 if (!mapName) mapName = listMapFiles()[0] || null;
                 if (!mapName) {
                     send(ws, 'error', { message: '服务器上没有可用地图' });
                     break;
                 }
-                const mode = data && data.mode === 'deployment' ? 'deployment' : 'standard';
                 // v3.1：只有房主建房时可设初始金币；服务端只认 512/1024（部署模式，默认512），不信任任意值。
                 const initialGold = MatchConfig.normalizeRoomGold(mode, data && data.initialGold);
                 removeWsFromPendingResumes(ws, 'self_switched');
@@ -1513,6 +1525,8 @@ wss.on('connection', (ws) => {
                     mapName,
                     mode,
                     initialGold,
+                    hotseatTest,
+                    hotseatMapData,
                     slots: { 1: ws, 2: null },
                     accounts: { 1: { accountId: String(account.id), accountName: displayName }, 2: null },
                     createdAt: Date.now(),
@@ -1531,7 +1545,7 @@ wss.on('connection', (ws) => {
                 };
                 rooms.set(room.id, room);
                 clients.set(ws, { roomId: room.id, playerId: 1, accountId: account.id, accountName: displayName });
-                send(ws, 'room_created', { roomId: room.id, playerId: 1, mapName, mode, initialGold });
+                send(ws, 'room_created', { roomId: room.id, playerId: 1, mapName, mode, initialGold, hotseatTest });
                 broadcastRoomList();
                 console.log(`[WS] 创建房间 ${room.id}（${mapName} / ${mode}）`);
                 break;
@@ -1605,14 +1619,14 @@ wss.on('connection', (ws) => {
                     room.graceTimer = null;
                 }
 
-                send(ws, 'room_joined', { roomId: room.id, playerId: 2, mapName: room.mapName, mode: room.mode, initialGold: room.initialGold });
+                send(ws, 'room_joined', { roomId: room.id, playerId: 2, mapName: room.mapName, mode: room.mode, initialGold: room.initialGold, hotseatTest: !!room.hotseatTest });
 
                 // 先建权威对局，成功后才发 game_start；失败就拒绝加入，避免退回转发模式
                 room.runtime = createRoomRuntime(room, {
                     send,
                     log: (msg) => console.log(msg),
                     onFinished: (r) => retireResumeId(r && r.resumeId)
-                }, { initialGold: room.initialGold });
+                }, { initialGold: room.initialGold, hotseatTest: !!room.hotseatTest });
                 if (!room.runtime.enabled) {
                     send(ws, 'error', { message: '该地图暂时无法建立权威对局，请稍后再试' });
                     send(room.slots[1], 'error', { message: '对手加入失败（权威对局创建失败），请重新等待' });
@@ -1643,8 +1657,8 @@ wss.on('connection', (ws) => {
                     }
                 }
 
-                const mapData = readMapData(room.mapName);
-                const base = { roomId: room.id, mapName: room.mapName, mode: room.mode, initialGold: room.initialGold, mapData };
+                const mapData = room.hotseatTest ? room.hotseatMapData : readMapData(room.mapName);
+                const base = { roomId: room.id, mapName: room.mapName, mode: room.mode, initialGold: room.initialGold, mapData, hotseatTest: !!room.hotseatTest };
                 send(room.slots[1], 'game_start', { ...base, playerId: 1 });
                 send(room.slots[2], 'game_start', { ...base, playerId: 2 });
                 room.runtime.start();
@@ -1656,6 +1670,15 @@ wss.on('connection', (ws) => {
 
             case 'leave_room': {
                 detachClient(ws, 'leave');
+                break;
+            }
+
+            /* ── 热座在线测试：双座位 loadout 注入后请云端回传完整权威快照 ── */
+            case 'hotseat_test_resync': {
+                const info = clients.get(ws);
+                const room = info && rooms.get(info.roomId);
+                if (!room || !room.hotseatTest || info.playerId !== 1 || !room.runtime || !room.runtime.enabled) { send(ws, 'error', { message: '仅热座在线测试房可请求同步' }); break; }
+                room.runtime.sendSnapshot('hotseat_seed');
                 break;
             }
 

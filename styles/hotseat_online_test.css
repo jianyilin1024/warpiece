@@ -1,0 +1,10 @@
+/* 热座·在线测试入口与云端权威状态标识 */
+#game-mode-screen .hotseat-online-test-row { display:flex; align-items:flex-start; gap:10px; width:min(520px,100%); margin:10px auto 14px; padding:11px 13px; box-sizing:border-box; border:1px solid rgba(240,190,92,.55); border-radius:9px; background:rgba(20,16,12,.52); color:#f4e1b2; text-align:left; cursor:pointer; font:13px/1.4 'Segoe UI','Microsoft YaHei',sans-serif; }
+#game-mode-screen .hotseat-online-test-row[hidden] { display:none !important; }
+#game-mode-screen .hotseat-online-test-row input { width:18px; height:18px; accent-color:#d99b3f; flex:none; margin-top:1px; }
+#game-mode-screen .hotseat-online-test-row b { display:block; font-size:15px; color:#ffd985; letter-spacing:.4px; }
+#game-mode-screen .hotseat-online-test-row small { display:block; color:#d7c499; font-size:11px; line-height:1.45; }
+#hotseat-online-badge { pointer-events:none; padding:3px 9px; border-radius:999px; border:1px solid rgba(246,201,100,.78); background:rgba(25,20,12,.9); color:#ffe09a; font:700 11px/1.3 'Segoe UI','Microsoft YaHei',sans-serif; white-space:nowrap; }
+#hotseat-online-badge[data-state="synced"] { border-color:#8be2a2; color:#c9ffd6; box-shadow:0 0 7px rgba(80,230,130,.32); }
+#hotseat-online-badge[data-state="rejected"], #hotseat-online-badge[data-state="error"], #hotseat-online-badge[data-state="disconnected"] { border-color:#ff8f83; color:#ffd0cb; }
+body.hotseat-online-test-mode .turn-slider::after { content:'云端权威'; }

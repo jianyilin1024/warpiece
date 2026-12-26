@@ -75,10 +75,11 @@ class AuthoritativeMatch {
      */
     constructor(opts = {}) {
         const requested = path.basename(String(opts.mapName || ''));
-        const mapPath = resolveMapPath(requested || listMapFiles()[0] || '');
-        if (!mapPath) throw new Error(`地图不存在: ${opts.mapName}`);
+        const customMap = (opts.mapData && typeof opts.mapData === 'object' && Number.isInteger(opts.mapData.width) && Number.isInteger(opts.mapData.height) && Array.isArray(opts.mapData.cells)) ? opts.mapData : null;
+        const mapPath = customMap ? null : resolveMapPath(requested || listMapFiles()[0] || '');
+        if (!mapPath && !customMap) throw new Error(`地图不存在: ${opts.mapName}`);
 
-        this.mapName = path.basename(mapPath);
+        this.mapName = customMap ? String(opts.mapName || '热座测试地图') : path.basename(mapPath);
         this.mode = opts.mode === 'deployment' ? 'deployment' : 'standard';
         this.events = [];
         this.finished = false;
@@ -88,6 +89,7 @@ class AuthoritativeMatch {
         this.seq = 0;
         this._busy = false;
         // 3.0 大更新：正式在线房间强制先提交私有 12 卡槽 loadout（测试/旧调用方默认不强制，保持兼容）
+        this.hotseatTest = !!opts.hotseatTest;
         this.enforceLoadout = !!opts.enforceLoadout;
         // 一旦任意一方提交过 loadout，本房间进入“秘密选卡模式”：双方都必须先提交并只能放已选单位
         this.loadoutMode = false;
@@ -156,8 +158,8 @@ class AuthoritativeMatch {
         };
 
         // ── 地图 ──
-        const raw = fs.readFileSync(mapPath, 'utf8');
-        const map = SaveCodec.decode(raw, SaveCodec.detectFormat(raw));
+        const raw = customMap ? null : fs.readFileSync(mapPath, 'utf8');
+        const map = customMap || SaveCodec.decode(raw, SaveCodec.detectFormat(raw));
         game.gridSizeX = map.width;
         game.gridSizeY = map.height;
         game.gridManager.setGridData(map.cells);
@@ -189,6 +191,11 @@ class AuthoritativeMatch {
             console.warn('[authority] 初始化阵型/迷雾刷新失败:', err.message);
         }
 
+        if (this.hotseatTest) {
+            // 热座在线测试沿用热座顺序布阵 UI，但所有结算仍由同一权威 match 完成。
+            game.simultaneousPreparation = false;
+            game.hotseatOnlineTest = true;
+        }
         this.game = game;
 
         // 服务端不做动画：把「播动画 → 回调里结算」的链条直接短路，意图立即落定
@@ -551,6 +558,8 @@ class AuthoritativeMatch {
         // 投降在任意阶段/回合都可以发起
         if (intent.type === 'surrender') return { ok: true };
         if (this.isPreparationPhase) {
+            // 热座在线测试：两位玩家依次布阵，但两个座位的私有 loadout 都必须在开局前注入。
+            if (this.hotseatTest && intent.type === 'setLoadout') return { ok: true };
             if (this.game.simultaneousPreparation) {
                 // 在线排兵布阵：双方同时放置；各自点准备，双方都准备后开战
                 if (intent.type === 'setLoadout' || intent.type === 'prepPlace' || intent.type === 'prepPlaceBuilding' || intent.type === 'deletePiece' ||

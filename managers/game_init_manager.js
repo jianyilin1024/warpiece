@@ -324,7 +324,7 @@ class GameInitManager {
         // 没有任何 JS 把它显示出来，导致布阵/读档布阵时玩家看不到“跳过准备阶段”和设置。
         const prepUI = document.getElementById('preparation-phase-ui');
         if (prepUI) {
-            const online = !!this.game.isOnlineMode;
+            const online = !!this.game.isOnlineMode && !this.game.hotseatOnlineTest;
             prepUI.style.display = online ? 'none' : 'block';
             if (!online) {
                 const prepLabel = document.getElementById('preparation-phase-player');

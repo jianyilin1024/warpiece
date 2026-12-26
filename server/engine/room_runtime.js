@@ -39,6 +39,8 @@ function createRoomRuntime(room, deps, opts) {
             mode: room.mode,
             enforceLoadout: room.mode !== 'standard',
             initialGold: runtimeOpts.initialGold != null ? runtimeOpts.initialGold : room.initialGold,
+            hotseatTest: !!runtimeOpts.hotseatTest || !!room.hotseatTest,
+            mapData: room.hotseatTest ? room.hotseatMapData : null,
             resumeState: runtimeOpts.resumeState || null
         });
     } catch (err) {
@@ -58,7 +60,7 @@ function createRoomRuntime(room, deps, opts) {
 
     function broadcast(type, data) {
         send(playerAt(1), type, data);
-        send(playerAt(2), type, data);
+        if (!room.hotseatTest) send(playerAt(2), type, data);
     }
 
     function sendSnapshot(reason) {
@@ -68,6 +70,11 @@ function createRoomRuntime(room, deps, opts) {
         const snap2 = match.snapshotFor(2);
         if (!snap1 || !snap1.save || !snap2 || !snap2.save) return;
         room.lastSnapshotSeq = match.seq;
+        if (room.hotseatTest) {
+            // 同机热座测试：同一浏览器同时验证两位，回传完整权威状态（不进入公开在线、不泄露给第三账号）。
+            send(playerAt(1), 'hotseat_snapshot', { snapshot: match.snapshot(), seq: match.seq, reason: reason || 'turn' });
+            return;
+        }
         send(playerAt(1), 'authority_snapshot', {
             snapshot: snap1,
             seq: match.seq,
@@ -85,7 +92,7 @@ function createRoomRuntime(room, deps, opts) {
      * 客户端只拿到密文 + 自己的续玩票据并同步存入本机 localStorage。
      */
     function sendResumeCheckpoint(reason) {
-        if (!match || match.finished) return;
+        if (!match || match.finished || room.hotseatTest) return;
         const resumeId = room.resumeId;
         if (!resumeId || !room.resumeTokens || !room.resumePlayers) return;
         try {
@@ -159,7 +166,7 @@ function createRoomRuntime(room, deps, opts) {
         const result = await match.applyIntent(pid, intent);
 
         if (!result.ok) {
-            const rejectSnapshot = match.snapshotFor(pid);
+            const rejectSnapshot = room.hotseatTest ? match.snapshot() : match.snapshotFor(pid);
             send(target, 'intent_rejected', {
                 seq: result.meta ? result.meta.seq : match.seq,
                 code: result.code,
@@ -188,7 +195,7 @@ function createRoomRuntime(room, deps, opts) {
         const visibleEvents = match.filterEventsForPlayer
             ? match.filterEventsForPlayer(opponentPid, events)
             : events;
-        if (visibleEvents.length) {
+        if (visibleEvents.length && !room.hotseatTest) {
             send(opponentAt(pid), 'authority_events', {
                 seq: result.seq,
                 fromPlayer: pid,
