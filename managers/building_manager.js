@@ -430,7 +430,7 @@ class BuildingManager {
             const gw = isBallista ? 94 : (isElephant ? 61 : 26); const gh = isBallista ? 94 : (isElephant ? 30 : 26);
             g.style.left = (minC * pitch + 3) + 'px'; g.style.top = (minR * pitch + 3) + 'px'; g.style.width = gw + 'px'; g.style.height = gh + 'px';
             const sprite = document.createElement('span'); sprite.className = 'wp-ghost-sprite'; sprite.style.width = '100%'; sprite.style.height = '100%'; g.appendChild(sprite);
-            try { if (typeof UnitRenderer !== 'undefined' && UnitRenderer && UnitRenderer.render) UnitRenderer.render(sprite, { type: unit.id, direction: dirForGhost(unit.id, player), occupiedCells: oc }, player, {}); } catch (_) { sprite.textContent = '◈'; }
+            try { if (typeof UnitRenderer !== 'undefined' && UnitRenderer && UnitRenderer.render) UnitRenderer.render(sprite, { type: unit.id, direction: dirForGhost(unit.id, player), occupiedCells: oc }, player, {}); if (isElephant) { const gi=sprite.querySelector('img'); if(gi){ gi.style.transformOrigin='center center'; gi.style.transform = player === 1 ? 'scaleX(-1)' : 'scaleX(1)'; } } } catch (_) { sprite.textContent = '◈'; }
             function dirForGhost(id, pid) { return id === 'elephant_warrior' && pid === 2 ? 'left' : 'right'; }
         }
         return true;

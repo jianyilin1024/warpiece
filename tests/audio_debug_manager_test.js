@@ -143,7 +143,7 @@ check('A10 新战斗/动作 cue 全量：15条规则均指向有效SFX；emitCue
 });
 
 check('A11 新音效目录字段：时长与生成定稿一致、火攻/抽牌替换指向新文件、部署映射 unit_deploy',()=>{
-    const want={arrow_hit:0.183,melee_hit:0.578,bow_release:0.796,arrow_whoosh:0.625,crossbow_wind:1.424,ballista_wind:3.0,ballista_fire:0.928,ballista_pierce:1.001,mage_cast:1.297,heal_spell:1.855,meteor_impact:2.231,unit_deploy:0.856,building_place:0.945,fire_burn:2.615,card_draw:1.006};
+    const want={arrow_hit:0.183,melee_hit:0.578,bow_release:0.796,arrow_whoosh:0.625,crossbow_wind:1.424,ballista_wind:0.56,ballista_fire:0.928,ballista_pierce:1.001,mage_cast:1.297,heal_spell:1.855,meteor_impact:2.231,unit_deploy:0.856,building_place:0.945,fire_burn:2.615,card_draw:1.006};
     for(const [id,d] of Object.entries(want)){ const def=AudioDebug.SFX.find(x=>x.id===id); assert(def,'新目录缺 '+id); assert(Math.abs(def.duration-d)<0.002,'时长不一致 '+id+' '+def.duration+' vs '+d); }
     assert(AudioDebug.SFX.find(x=>x.id==='card_draw').file==='sfx/sfx_card_draw_soft.ogg','抽牌未指向柔声新版');
     assert(AudioDebug.SFX.find(x=>x.id==='fire_burn').file==='sfx/sfx_fire_burning.ogg','火攻未指向燃烧新版');

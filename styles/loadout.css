@@ -1316,3 +1316,19 @@ body.loadout-open { overflow: hidden !important; }
 .loadout-flying-card { pointer-events: none !important; will-change: transform; animation: none !important; transition: none !important; }
 .loadout-flight-target-hidden, .loadout-flight-source-hidden { visibility: hidden !important; }
 @media (prefers-reduced-motion: reduce) { .loadout-flying-card { display: none !important; } }
+
+/* v3.2.0.3 选卡槽按单位/建筑/锦囊分组；共享单位建筑配额仍为6。 */
+.loadout-slots { display:flex !important; align-items:flex-start; gap:10px; overflow-x:auto; padding:8px 9px 10px; border:1px solid rgba(120,83,34,.28); border-radius:14px; background:linear-gradient(180deg,rgba(255,244,211,.68),rgba(231,205,154,.44)); }
+.loadout-slot-group { display:flex; flex-direction:column; gap:5px; min-width:0; padding:6px 8px 8px; border-radius:11px; border:1px solid rgba(125,92,45,.3); background:rgba(255,248,227,.44); }
+.loadout-slot-group--units { flex:1.5 1 190px; border-top:3px solid #2e83c7; }
+.loadout-slot-group--buildings { flex:1 1 120px; border-top:3px solid #a76b2d; }
+.loadout-slot-group--cards { flex:1.4 1 190px; border-top:3px solid #8a54c7; }
+.loadout-slot-group--free { flex:.8 1 105px; border-top:3px solid #8a7a5c; opacity:.82; }
+.loadout-slot-group-head { display:flex; align-items:baseline; justify-content:space-between; gap:5px; flex-wrap:wrap; color:#4f3211; }
+.loadout-slot-group-head b { font-size:12px; letter-spacing:.5px; }
+.loadout-slot-group-head span { font-size:9px; color:#765b34; }
+.loadout-group-slots { display:flex; gap:5px; min-width:0; overflow-x:auto; padding-bottom:2px; }
+.loadout-group-slots .loadout-slot { flex:1 1 76px; min-width:72px; max-width:122px; }
+.loadout-group-slots .loadout-slot.is-empty { flex:0 0 58px; min-width:58px; }
+.loadout-flying-card { opacity:1 !important; filter:brightness(1.08) saturate(1.08); z-index:2147480000 !important; box-shadow:0 16px 34px rgba(46,24,5,.48),0 0 0 2px rgba(255,215,120,.7) !important; }
+@media(max-width:900px){.loadout-slots{flex-wrap:wrap}.loadout-slot-group{flex:1 1 180px}.loadout-slot-group--free{flex:1 1 100%}}

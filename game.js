@@ -1460,7 +1460,10 @@ class WarPieceGame {
         } catch (_) {}
     }
     _applyHotseatCloudSnapshot(payload) {
-        this.authorityMode = true; this.applyAuthoritySnapshot(payload);
+        this.authorityMode = true;
+        // 快照中的迷雾/探索按当前实际座位解释：先切与本地预测一致的座位，再套完整快照。
+        if (this.hotseatOnlineTest) this._syncHotseatOnlineActor();
+        this.applyAuthoritySnapshot(payload);
         if (this.hotseatOnlineTest) {
             this.simultaneousPreparation = false;
             if (this.isPreparationPhase) { try { this.gameInitManager.showPreparationPhaseUI(this.preparationPhasePlayer || 1); this.gameInitManager.syncInitialGoldButtons && this.gameInitManager.syncInitialGoldButtons(); } catch (_) {} }

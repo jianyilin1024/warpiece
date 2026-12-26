@@ -6,3 +6,7 @@
 .piece.duel-bound { box-shadow: 0 0 0 2px #ffe08a, 0 0 12px 5px rgba(255, 128, 55, .86), 3px 3px 0 rgba(0,0,0,.5) !important; border-radius: 6px; }
 .piece.duel-bound::before { content: '⚔'; position: absolute; top: -15px; left: 50%; transform: translateX(-50%); color: #ffe08a; font-size: 12px; line-height: 1; text-shadow: 0 0 3px #9c2a0a, 0 1px 1px #000; pointer-events: none; z-index: 40; }
 @media (prefers-reduced-motion: reduce) { #map-container.effect-rain::after { animation: none; } }
+
+/* 斗将引导：持久目标名牌+整局倒计时 */
+.piece.duel-bound::after { content: attr(data-duel-label); position: absolute; top: -30px; left: 50%; transform: translateX(-50%); padding: 2px 6px; border-radius: 4px; border: 1px solid rgba(255,224,138,.8); background: rgba(35,18,8,.94); color: #ffe7a0; font: 800 10px/1.25 'Segoe UI','Microsoft YaHei',sans-serif; white-space: nowrap; pointer-events: none; z-index: 45; box-shadow: 0 2px 7px rgba(0,0,0,.55); }
+#duel-guidance-hud { position: fixed; top: 104px; left: 50%; transform: translateX(-50%); z-index: 59001; display: none; max-width: calc(100vw - 28px); padding: 7px 14px; border-radius: 9px; pointer-events: none; background: linear-gradient(135deg,rgba(58,25,12,.96),rgba(28,17,10,.96)); border: 1px solid rgba(255,190,94,.78); color: #ffe4a3; font: 700 12px/1.45 'Segoe UI','Microsoft YaHei',sans-serif; text-align: center; box-shadow: 0 5px 20px rgba(0,0,0,.55), 0 0 18px rgba(255,136,54,.16); }

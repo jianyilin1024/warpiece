@@ -1981,11 +1981,9 @@ class MovementManager {
     }
     
     moveElephantWarrior(fromRow, fromCol, toRow, toCol, piece) {
-        const centerRow = piece.row;
-        const centerCol = piece.col;
-        
-        const rowDiff = toRow - centerRow;
-        const colDiff = toCol - centerCol;
+        // 两格任意可见格（锚点或头格）都可作为拖动起点；位移相对该起点，锚点同步同位移。
+        const rowDiff = toRow - fromRow;
+        const colDiff = toCol - fromCol;
         
         if (Math.abs(rowDiff) > 1 || Math.abs(colDiff) > 1) {
             return false;
@@ -2038,7 +2036,8 @@ class MovementManager {
             return false;
         }
         
-        const newOccupiedCells = this.game.elephantWarriorManager.calculateOccupiedCells(toRow, toCol, targetDirection);
+        const newAnchorRow=piece.row+rowDiff, newAnchorCol=piece.col+colDiff;
+        const newOccupiedCells = this.game.elephantWarriorManager.calculateOccupiedCells(newAnchorRow, newAnchorCol, targetDirection);
         const currentOccupiedSet = new Set(
             (piece.occupiedCells || []).map(c => `${c.row},${c.col}`)
         );
@@ -2072,8 +2071,8 @@ class MovementManager {
         
         this.game.elephantWarriorManager.clearGridCells(piece);
         
-        piece.row = toRow;
-        piece.col = toCol;
+        piece.row = newAnchorRow;
+        piece.col = newAnchorCol;
         piece.direction = targetDirection;
         piece.occupiedCells = newOccupiedCells;
         

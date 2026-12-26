@@ -88,60 +88,57 @@ function putUnit(game, type, player, row, col) {
         return '3 格/HP100/半区/水域/重叠/每方一面';
     });
 
-    await check('F2 城墙：8 金、4×1、HP32、四向与入口端/金币不足', () => {
+    await check('F2 城墙：8 金、4×1、HP32、四向与长边入口面/金币不足', () => {
         const g = makeGame(14, 12); const fm = g.fortificationManager;
         const r = fm.placeDeploymentBuilding('wall', 3, 1, 1, 'right');
         assert(r.ok && r.cost === 8 && g.gold() === 1016, '墙应扣 8 金：' + q(r) + ' gold=' + g.gold());
         const w = r.structure;
         assert(w.cells.length === 4 && w.health === 32 && w.maxHealth === 32, '墙 4 格/HP32 不对');
-        assert(fm._wallEntry(w).side === 'left' && fm._wallEntry(w).outside.col === 0, 'right 方向入口应在左端');
-        for (const [dir, side, minRow, minCol] of [['left', 'right', 5, 8], ['down', 'top', 1, 8], ['up', 'bottom', 1, 12]]) {
+        assert(q(Array.from(new Set(fm._wallEntries(w).map(e => e.side))).sort()) === q(['bottom','top']) && fm._wallEntries(w).length === 8, '横墙入口应为上下两条长边各4格');
+        for (const [dir, sides, minRow, minCol] of [['left', ['bottom','top'], 5, 8], ['down', ['left','right'], 1, 8], ['up', ['left','right'], 1, 12]]) {
             const rr = fm.placeDeploymentBuilding('wall', minRow, minCol, 2, dir);
             assert(rr.ok, `P2 wall ${dir} 应成功: ` + q(rr));
-            assert(fm._wallEntry(rr.structure).side === side, `${dir} 入口面应为 ${side}`);
+            assert(q(Array.from(new Set(fm._wallEntries(rr.structure).map(e => e.side))).sort()) === q(sides), `${dir} 入口面应为 ${sides}`);
         }
         const g2 = makeGame(12, 12); g2.playerManager.players; g2.playerManager.getGold = () => 5;
         const fail = g2.fortificationManager.placeDeploymentBuilding('wall', 2, 1, 1, 'right');
         assert(!fail.ok && fail.reason === 'not_enough_gold', '金币不足应拒且不扣费');
         assert(!g2.fortificationManager.placeDeploymentBuilding('wall', 2, 9, 1, 'right').ok, 'P1 不可放右半');
-        return '4 向/入口端/8金/HP32/金币不足';
+        return '4 向/上下或左右整条长边/8金/HP32/金币不足';
     });
 
-    await check('F3 城墙入口规则：只能从入口端进入/离开，沿墙可移动，其他面不可', () => {
+    await check('F3 城墙入口规则：可从上下长边任意墙格进入/离开，沿墙可移动，短边端头不可', () => {
         const g = makeGame(14, 12); const fm = g.fortificationManager;
-        const w = fm.placeDeploymentBuilding('wall', 4, 2, 1, 'right').structure; // (4,2..5), entry left at (4,2), outside (4,1)
+        const w = fm.placeDeploymentBuilding('wall', 4, 2, 1, 'right').structure;
         const u = putUnit(g, 'axe_warrior', 1, 4, 1);
-        assert(fm.canUnitMove(u, 4, 1, 4, 2), '应从左端入口进入');
-        assert(!fm.canUnitMove(u, 3, 2, 4, 2), '不应从上方进入');
-        assert(!fm.canUnitMove(u, 4, 6, 4, 5), '不应从右端（非入口）进入');
-        // 模拟真实移动：从 (4,1) 进 (4,2)
-        g.grid[4][1] = null; g.grid[4][2] = u; u.row = 4; u.col = 2; fm.onUnitMoved(u, 4, 1, 4, 2);
-        assert(fm.isUnitOnStructure(u) && g.grid[4][3] === w, '进入后应记录在墙上，其它格仍为墙占位');
-        assert(fm.canUnitMove(u, 4, 2, 4, 3), '沿墙向右走应允许');
-        // 到最右端 (4,5)，不能从右端离开；沿墙向左可走
-        g.grid[4][2] = w; g.grid[4][3] = w; g.grid[4][4] = w; g.grid[4][5] = u; u.col = 5;
-        fm.unitOn.set(u.id, { structureId: w.id, row: 4, col: 5 });
-        assert(!fm.canUnitMove(u, 4, 5, 4, 6), '最右端不能向右离开（非入口）');
-        assert(fm.canUnitMove(u, 4, 5, 4, 4), '沿墙向左走应允许');
-        // 从入口端离开
-        g.grid[4][3] = w; g.grid[4][2] = u; u.col = 2; fm.unitOn.set(u.id, { structureId: w.id, row: 4, col: 2 });
-        assert(fm.canUnitMove(u, 4, 2, 4, 1), '应从入口端左侧离开');
-        assert(!fm.canUnitMove(u, 4, 2, 3, 2), '不能从入口端上方离开（只从入口那一面）');
-        return '入口进入/沿墙/入口离开；非入口面全拒';
+        assert(fm.canUnitMove(u, 3, 3, 4, 3), '应从上方长边任意墙格进入');
+        assert(fm.canUnitMove(u, 5, 4, 4, 4), '应从下方长边任意墙格进入');
+        assert(!fm.canUnitMove(u, 4, 1, 4, 2), '不应从左侧短端进入');
+        assert(!fm.canUnitMove(u, 4, 6, 4, 5), '不应从右侧短端进入');
+        g.grid[3][3] = null; g.grid[4][3] = u; u.row = 4; u.col = 3; fm.onUnitMoved(u, 3, 3, 4, 3);
+        assert(fm.isUnitOnStructure(u) && g.grid[4][2] === w, '进入后应记录在墙上，其它格仍为墙占位');
+        assert(fm.canUnitMove(u, 4, 3, 4, 4), '沿墙向右走应允许');
+        assert(fm.canUnitMove(u, 4, 3, 4, 2), '沿墙向左走应允许');
+        assert(fm.canUnitMove(u, 4, 3, 3, 3), '可从所在墙格上侧长边离开');
+        assert(fm.canUnitMove(u, 4, 3, 5, 3), '可从所在墙格下侧长边离开');
+        assert(!fm.canUnitMove(u, 4, 3, 4, 1), '不能跨格从短端离开');
+        return '横墙上/下长边各4格均可进出；短边端头拒；沿墙任意移动';
     });
 
-    await check('F4 城墙入口翻转（left）/纵向（down/up）方向', () => {
+    await check('F4 城墙长边不受朝向限制：left/right横墙上下，down/up竖墙左右', () => {
         const g = makeGame(14, 12); const fm = g.fortificationManager;
-        const w = fm.placeDeploymentBuilding('wall', 4, 2, 1, 'left').structure; // 横墙入口右端：cell (4,5) 外侧 (4,6)
+        const w = fm.placeDeploymentBuilding('wall', 4, 2, 1, 'left').structure;
         const u = putUnit(g, 'axe_warrior', 1, 4, 6);
-        assert(fm.canUnitMove(u, 4, 6, 4, 5), 'left 朝向应从右端进入');
-        assert(!fm.canUnitMove(u, 4, 1, 4, 2), 'left 朝向不应从左端进入');
-        const wv = fm.placeDeploymentBuilding('wall', 6, 4, 1, 'down').structure; // 纵墙 (6..9,4) 入口上端 (6,4) 外侧 (5,4)
-        const u2 = putUnit(g, 'axe_warrior', 1, 5, 4);
-        assert(fm.canUnitMove(u2, 5, 4, 6, 4), 'down 朝向应从上方进入');
-        assert(!fm.canUnitMove(u2, 10, 4, 9, 4), 'down 朝向不应从下方进入');
-        assert(fm.placeDeploymentBuilding('wall', 1, 10, 2, 'up').ok, 'up 纵墙可放（P2）');
-        return 'right/left/down/up 入口面正确';
+        assert(fm.canUnitMove(u, 3, 2, 4, 2), 'left 横墙也应从上方进入');
+        assert(fm.canUnitMove(u, 5, 5, 4, 5), 'left 横墙也应从下方进入');
+        assert(!fm.canUnitMove(u, 4, 6, 4, 5), 'left 朝向仍不得从短端进入');
+        const wv = fm.placeDeploymentBuilding('wall', 6, 4, 1, 'down').structure;
+        const u2 = putUnit(g, 'axe_warrior', 1, 6, 3);
+        assert(fm.canUnitMove(u2, 6, 3, 6, 4), 'down 竖墙应从左侧长边进入');
+        assert(fm.canUnitMove(u2, 8, 5, 8, 4), 'down 竖墙应从右侧长边进入');
+        assert(!fm.canUnitMove(u2, 10, 4, 9, 4), 'down 竖墙不得从下端头进入');
+        assert(fm.placeDeploymentBuilding('wall', 1, 10, 2, 'up').ok, 'up 竖墙可放（P2）');
+        return '横墙 left/right 均上下长边；竖墙 down/up 均左右长边';
     });
 
     await check('F5 箭塔：2×2、HP40、驻塔单位灵活射击+高度+3，离开恢复', () => {

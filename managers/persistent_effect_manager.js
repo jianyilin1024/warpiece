@@ -64,7 +64,9 @@ class PersistentEffectManager {
         if (this.isDuelActive()) return false;
         if (!Array.isArray(pairIds) || pairIds.length !== 2 || pairIds[0] === pairIds[1]) return false;
         this.state.duel = { active:true, pairIds:[String(pairIds[0]),String(pairIds[1])], startedRound: startedRound != null ? Number(startedRound) : this.currentRound };
-        this.refreshVisuals(); return true;
+        this.refreshVisuals();
+        try{if(this.game.displayManager){const s=this.getDuelGuidance();if(s)this.game.displayManager.showMessage('斗将：'+s.short+' — 五轮内只可互伤；每回合未动受罚，'+s.remaining+'轮后未决将强制移师并解除');}}catch(_){}
+        return true;
     }
 
     normalizeDirection(dir) {
@@ -142,7 +144,10 @@ class PersistentEffectManager {
     }
     onFullRoundAdvance(newRound) {
         this.expireForRound(newRound);
-        if (this.isDuelActive() && newRound >= this.state.duel.startedRound + 5) { this._teleportDuelPair(); this.state.duel = { active:false, pairIds:[], startedRound:null }; }
+        if (this.isDuelActive() && newRound >= this.state.duel.startedRound + 5) {
+            const moved=this._teleportDuelPair(); this.state.duel = { active:false, pairIds:[], startedRound:null };
+            try{if(this.game.displayManager)this.game.displayManager.showMessage(moved?'斗将期满：五轮未决，双方已移师中线两侧并解除绑定':'斗将期满：无合法落点，双方留在原地并解除绑定');}catch(_){}
+        }
         this.refreshVisuals();
     }
     _canTeleportCell(row,col) {
@@ -211,7 +216,7 @@ class PersistentEffectManager {
     onPieceDeath(data) {
         if(!data || !data.piece) return; const piece=data.piece; if(piece.isStructure || !piece.type) return;
         // 斗将：任一方死亡立即解绑
-        if(this.isDuelActive()){ const pair=this.state.duel.pairIds; if(pair.indexOf(String(piece.id))!==-1){ this.state.duel={active:false,pairIds:[],startedRound:null}; } }
+        if(this.isDuelActive()){ const pair=this.state.duel.pairIds; if(pair.indexOf(String(piece.id))!==-1){ const otherId=pair.find(id=>id!==String(piece.id)); const other=this.game.unitRegistry&&this.game.unitRegistry.getById?this.game.unitRegistry.getById(otherId):null; const loser=this._unitDisplayName(piece); const winner=other?this._unitDisplayName(other):'对手'; this.state.duel={active:false,pairIds:[],startedRound:null}; try{if(this.game.displayManager)this.game.displayManager.showMessage('斗将结束：'+winner+'胜出，'+loser+'阵亡，绑定解除');}catch(_){} this.refreshVisuals(); } }
         const key=String(piece.id||''); if(!key||this._spoilsProcessed.has(key)) return;
         this._spoilsProcessed.add(key);
         const now=this.currentRound; const dataCost=(typeof UNIT_DATA!=='undefined'&&UNIT_DATA[piece.type])?Number(UNIT_DATA[piece.type].basePrice)||0:0; const gain=Math.floor(dataCost/2); if(gain<=0) return;
@@ -221,6 +226,15 @@ class PersistentEffectManager {
     }
 
     /* ── 纯视觉（不进逻辑/不写存档） ── */
+    _unitDisplayName(unit) {
+        if(!unit)return '未知单位'; const def=(typeof UNIT_DATA!=='undefined'&&UNIT_DATA[unit.type])||{}; return '玩家'+(Number(unit.player)===2?2:1)+' '+(def.name||unit.type||'单位');
+    }
+    getDuelGuidance() {
+        if(!this.isDuelActive()||!this.game.unitRegistry||!this.game.unitRegistry.getById)return null; const d=this.state.duel; const a=this.game.unitRegistry.getById(d.pairIds[0]),b=this.game.unitRegistry.getById(d.pairIds[1]); if(!a||!b)return null; const started=Number(d.startedRound)||this.currentRound; const deadline=started+5; const remaining=Math.max(0,deadline-this.currentRound); const names=[this._unitDisplayName(a),this._unitDisplayName(b)]; return {pairIds:[a.id,b.id],startedRound:started,deadline,remaining,short:names.join(' ⚔ '),detail:'斗将绑定：'+names.join(' ⚔ ')+' · 只可彼此造成/承受伤害 · 每回合己方绑定单位未移动受罚 · 距强制移师还剩 '+remaining+' 大轮（第'+deadline+'轮开始）'};
+    }
+    _applyDuelGuidance() {
+        if(typeof document==='undefined'||!document.body)return; const g=this.game; const s=this.isDuelActive()?this.getDuelGuidance():null; let hud=document.getElementById('duel-guidance-hud'); if(s){ if(!hud){hud=document.createElement('div');hud.id='duel-guidance-hud';hud.setAttribute('aria-live','polite');document.body.appendChild(hud);} hud.textContent='⚔ '+s.detail; hud.style.display='block'; } else if(hud){hud.style.display='none';hud.textContent='';} if(g&&g.unitRegistry){ for(const p of g.unitRegistry.getAll()){ const el=g.getPieceElement?g.getPieceElement(p.row,p.col):null; if(!el)continue; const bound=!!(s&&s.pairIds.indexOf(String(p.id))!==-1); el.classList.toggle('duel-bound',bound); if(bound)el.dataset.duelLabel=this._unitDisplayName(p); else delete el.dataset.duelLabel; } }
+    }
     refreshVisuals() {
         if(typeof document==='undefined' || !document.body) return;
         try{
@@ -231,5 +245,6 @@ class PersistentEffectManager {
             let hud=document.getElementById('persistent-effects-hud'); if(!hud && (this.isRainActive()||this.isWindActive()||this.isScorchingSunActive()||this.isReinforcementsActive()||this.isDuelActive()||this.isDayNightReversed())){ hud=document.createElement('div'); hud.id='persistent-effects-hud'; hud.setAttribute('aria-live','polite'); document.body.appendChild(hud); }
             if(hud){ const tags=[]; if(this.isRainActive())tags.push('🌧️ 求雨 至第'+this.state.rain.expiresRound+'轮'); if(this.isWindActive())tags.push('🌬️ 烈风 '+this.state.wind.direction+' 至第'+this.state.wind.expiresRound+'轮'); if(this.isScorchingSunActive())tags.push('🌞 烈日 至第'+this.state.scorchingSun.expiresRound+'轮'); if(this.isReinforcementsActive())tags.push('🚩 整军待援 至第'+this.state.reinforce.expiresRound+'轮'); if(this.isDuelActive())tags.push('⚔️ 斗将 '+this.state.duel.pairIds.length); if(this.isDayNightReversed())tags.push('🌗 日月倒悬'); hud.textContent=tags.join(' · '); hud.style.display=tags.length?'block':'none'; }
         }catch(_){/* 纯视觉失败不影响规则 */}
+        try { this._applyDuelGuidance(); } catch (_) {}
     }
 }

@@ -46,7 +46,7 @@
         { id: 'bow_release', label: '弓弦放箭', use: '弓手 / 骑射放箭', duration: 0.796, file: 'sfx/sfx_bow_release.ogg' },
         { id: 'arrow_whoosh', label: '箭矢破空', use: '箭矢飞行 / 破空声', duration: 0.625, file: 'sfx/sfx_arrow_whoosh.ogg' },
         { id: 'crossbow_wind', label: '弩手上弦', use: '弩手装填 / 棘轮上弦', duration: 1.424, file: 'sfx/sfx_crossbow_wind.ogg' },
-        { id: 'ballista_wind', label: '床弩上弦', use: '床弩逐段拉弦 / 绞盘', duration: 3, file: 'sfx/sfx_ballista_wind.ogg' },
+        { id: 'ballista_wind', label: '床弩上弦', use: '床弩逐段拉弦 / 绞盘（与7帧拉弦动画同步）', duration: 0.56, file: 'sfx/sfx_ballista_wind.ogg' },
         { id: 'ballista_fire', label: '床弩发射', use: '床弩满弦发射 / 后坐', duration: 0.928, file: 'sfx/sfx_ballista_fire.ogg' },
         { id: 'ballista_pierce', label: '床弩贯穿', use: '床弩贯穿护甲 / 木盾', duration: 1.001, file: 'sfx/sfx_ballista_pierce.ogg' },
         { id: 'mage_cast', label: '法师施法', use: '魔法师发射奥术法术', duration: 1.297, file: 'sfx/sfx_mage_cast.ogg' },

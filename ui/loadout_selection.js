@@ -130,8 +130,8 @@
             });
         };
         push('unit', n.units);
-        push('card', Array.isArray(n.tactics) ? n.tactics : n.cards);
         push('building', n.buildings);
+        push('card', Array.isArray(n.tactics) ? n.tactics : n.cards);
         // 若不足 12（外部传入不完整 loadout），保持原样，不自动补齐
         state.order = order;
     }
@@ -330,7 +330,7 @@
         if (typeof document === 'undefined' || !els.slots) return false;
         var reduced = false;
         try { reduced = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (_) {}
-        if (reduced || typeof proxy.animate !== 'function') return false;
+        if (typeof proxy.animate !== 'function') return false;
         var target = els.slots.querySelector('.loadout-slot[data-slot="' + targetIndex + '"]');
         if (!target) return false;
         target.classList.add('loadout-flight-target-hidden');
@@ -349,18 +349,24 @@
         var dx = tr.left - sourceRect.left, dy = tr.top - sourceRect.top;
         var sx = tr.width / sourceRect.width, sy = tr.height / sourceRect.height;
         var anim;
+        var flyMs = reduced ? 220 : 480;
         try {
-            anim = proxy.animate([
-                { transform: 'translate3d(0px, 0px, 0) scale(1, 1)' },
-                { transform: 'translate3d(' + dx + 'px, ' + dy + 'px, 0) scale(' + sx + ', ' + sy + ')' }
-            ], { duration: 340, easing: 'cubic-bezier(0.22, 0.82, 0.24, 1)', fill: 'both' });
+            var frames = reduced ? [
+                { transform: 'translate3d(0px, 0px, 0) scale(1, 1)', opacity: 1 },
+                { transform: 'translate3d(' + dx + 'px, ' + dy + 'px, 0) scale(' + sx + ', ' + sy + ')', opacity: 1 }
+            ] : [
+                { transform: 'translate3d(0px, 0px, 0) scale(1, 1) rotate(0deg)', opacity: 1, boxShadow: '0 6px 16px rgba(0,0,0,.35)' },
+                { transform: 'translate3d(' + (dx * 0.55) + 'px, ' + (dy * 0.8 - 24) + 'px, 0) scale(' + (1 + (sx - 1) * 0.62 + 0.06) + ',' + (1 + (sy - 1) * 0.62 + 0.06) + ') rotate(-2deg)', opacity: 1, boxShadow: '0 18px 32px rgba(255,190,80,.5)', offset: 0.56 },
+                { transform: 'translate3d(' + dx + 'px, ' + dy + 'px, 0) scale(' + sx + ', ' + sy + ') rotate(0deg)', opacity: 1 }
+            ];
+            anim = proxy.animate(frames, { duration: flyMs, easing: 'cubic-bezier(0.22, 0.82, 0.24, 1)', fill: 'both' });
         } catch (_) { try { layer.removeChild(proxy); } catch (_) {} target.classList.remove('loadout-flight-target-hidden'); return false; }
         var sourceCard = null;
         try { if (els.grid && proxy.getAttribute('data-kind')) sourceCard = els.grid.querySelector('.loadout-card[data-kind="' + proxy.getAttribute('data-kind') + '"][data-id="' + proxy.getAttribute('data-id') + '"]'); } catch (_) {}
         if (sourceCard) sourceCard.classList.add('loadout-flight-source-hidden');
         flight = { clone: proxy, anim: anim, targetSlot: target, sourceCard: sourceCard, timer: null };
         // 兜底：隐藏标签/窗口失焦或 WAAPI 不派发 finish 时也按时收尾，绝不能留代理/隐藏槽。
-        flight.timer = setTimeout(function () { if (flight && flight.anim === anim) finishFlight(); }, 380);
+        flight.timer = setTimeout(function () { if (flight && flight.anim === anim) finishFlight(); }, flyMs + 40);
         flightSeq += 1; state.flightActive = true; state.flightCount = 1; state.flightSeq = flightSeq;
         anim.onfinish = function () { if (flight && flight.anim === anim) finishFlight(); };
         anim.oncancel = function () { if (flight && flight.anim === anim) finishFlight(); };
@@ -369,8 +375,7 @@
 
     function cloneSourceForFlight(node, sourceRect) {
         if (!node || !sourceRect || !(sourceRect.width > 0) || !(sourceRect.height > 0)) return null;
-        var reduced = false; try { reduced = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (_) {}
-        if (reduced || typeof node.animate !== 'function') return null;
+        if (typeof node.animate !== 'function') return null;
         var clone = node.cloneNode(true); try { decorateUnitSprites(clone, state.playerId); } catch (_) {} return clone;
     }
 
@@ -386,36 +391,19 @@
     function renderTray() {
         if (!els.slots) return;
         var keepScroll = els.slots.scrollLeft;
-        var html = [];
-        for (var i = 0; i < SLOT_COUNT; i++) {
-            var item = state.order[i];
-            if (!item) {
-                html.push(
-                    '<div class="loadout-slot is-empty" data-slot="' + i + '" aria-hidden="true">' +
-                    '<span class="loadout-slot-index">' + pad2(i + 1) + '</span>' +
-                    '<span class="loadout-slot-plus">＋</span>' +
-                    '</div>'
-                );
-                continue;
-            }
-            var e = entryFor(item.kind, item.id);
-            if (!e) continue;
-            var art = item.kind === 'unit'
-                ? '<span class="loadout-slot-art loadout-unit-sprite" data-unit-sprite="' + e.id + '" aria-hidden="true"></span>'
-                : '<span class="loadout-slot-art loadout-slot-art--emoji"><span class="loadout-slot-emoji" aria-hidden="true">' + e.icon + '</span></span>';
-            html.push(
-                '<button type="button" class="loadout-slot is-filled loadout-slot--' + item.kind + '" data-kind="' + item.kind + '" data-id="' + e.id + '" data-slot="' + i + '"' +
-                ' title="点击移出卡槽：' + e.name + '" aria-label="移出 ' + e.name + '（' + KIND_META[item.kind].label + '）">' +
-                '<span class="loadout-slot-band" aria-hidden="true"></span>' +
-                '<span class="loadout-slot-index">' + pad2(i + 1) + '</span>' +
-                art +
-                '<span class="loadout-slot-name">' + e.name + '</span>' +
-                '<span class="loadout-slot-cost"><b>' + e.cost + '</b><i>' + (item.kind === 'card' ? '费' : '金') + '</i></span>' +
-                '<span class="loadout-slot-remove" aria-hidden="true">×</span>' +
-                '</button>'
-            );
+        function filledSlot(item, i) { var e = entryFor(item.kind, item.id); if (!e) return '';
+            var art = item.kind === 'unit' ? '<span class="loadout-slot-art loadout-unit-sprite" data-unit-sprite="' + e.id + '" aria-hidden="true"></span>' : '<span class="loadout-slot-art loadout-slot-art--emoji"><span class="loadout-slot-emoji" aria-hidden="true">' + e.icon + '</span></span>';
+            return '<button type="button" class="loadout-slot is-filled loadout-slot--' + item.kind + '" data-kind="' + item.kind + '" data-id="' + e.id + '" data-slot="' + i + '" title="点击移出卡槽：' + e.name + '" aria-label="移出 ' + e.name + '（' + KIND_META[item.kind].label + '）"><span class="loadout-slot-band" aria-hidden="true"></span><span class="loadout-slot-index">' + pad2(i + 1) + '</span>' + art + '<span class="loadout-slot-name">' + e.name + '</span><span class="loadout-slot-cost"><b>' + e.cost + '</b><i>' + (item.kind === 'card' ? '费' : '金') + '</i></span><span class="loadout-slot-remove" aria-hidden="true">×</span></button>';
         }
-        els.slots.innerHTML = html.join('');
+        function emptySlots(n) { var out = ''; for (var z = 0; z < n; z++) out += '<div class="loadout-slot is-empty" aria-hidden="true"><span class="loadout-slot-plus">＋</span></div>'; return out; }
+        var units = [], buildings = [], cards = [];
+        state.order.forEach(function (item, i) { if (item.kind === 'unit') units.push(filledSlot(item, i)); else if (item.kind === 'building') buildings.push(filledSlot(item, i)); else if (item.kind === 'card') cards.push(filledSlot(item, i)); });
+        var ubUsed = units.length + buildings.length, tacUsed = cards.length, ubFree = Math.max(0, UB_SLOT_COUNT - ubUsed), tacFree = Math.max(0, TACTIC_SLOT_COUNT - tacUsed);
+        els.slots.innerHTML =
+            '<section class="loadout-slot-group loadout-slot-group--units" data-slot-group="unit"><div class="loadout-slot-group-head"><b>单位卡槽</b><span>已选 ' + units.length + ' · 与建筑共用 ' + UB_SLOT_COUNT + ' 槽</span></div><div class="loadout-group-slots">' + units.join('') + '</div></section>' +
+            '<section class="loadout-slot-group loadout-slot-group--buildings" data-slot-group="building"><div class="loadout-slot-group-head"><b>建筑卡槽</b><span>已选 ' + buildings.length + ' · 与单位共用配额</span></div><div class="loadout-group-slots">' + buildings.join('') + '</div></section>' +
+            '<section class="loadout-slot-group loadout-slot-group--cards" data-slot-group="card"><div class="loadout-slot-group-head"><b>锦囊卡槽</b><span>已选 ' + tacUsed + ' / ' + TACTIC_SLOT_COUNT + '（独立）</span></div><div class="loadout-group-slots">' + cards.join('') + emptySlots(tacFree) + '</div></section>' +
+            '<section class="loadout-slot-group loadout-slot-group--free" data-slot-group="shared-empty"><div class="loadout-slot-group-head"><b>空余单位 / 建筑槽</b><span>' + ubFree + ' 格可任选单位或建筑</span></div><div class="loadout-group-slots">' + emptySlots(Math.min(ubFree, 6)) + '</div></section>';
         decorateUnitSprites(els.slots, state.playerId);
         els.slots.scrollLeft = keepScroll;
     }
@@ -557,11 +545,12 @@
             shakeTray();
             return false;
         }
-        var targetIndex = state.order.length;
+        // 固定分组顺序：单位 → 建筑 → 锦囊；新卡插入所属分组末尾，飞行目标即该分组新槽。
+        var targetIndex = kind === 'unit' ? countOf('unit') : (kind === 'building' ? countOf('unit') + countOf('building') : state.order.length);
         var src = sourceNode || (els.grid && els.grid.querySelector('.loadout-card[data-kind="' + kind + '"][data-id="' + id + '"]'));
         var srcRect = null; try { srcRect = src && src.getBoundingClientRect ? src.getBoundingClientRect() : null; } catch (_) {}
         var proxy = cloneSourceForFlight(src, srcRect);
-        state.order.push({ kind: kind, id: id });
+        state.order.splice(targetIndex, 0, { kind: kind, id: id });
         renderAll();
         if (proxy) startFlight(proxy, srcRect, targetIndex);
         return true;

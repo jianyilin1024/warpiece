@@ -124,22 +124,28 @@
             return [];
         }
 
-        _wallEntry(structure) {
-            if (!structure || structure.type !== 'wall') return null;
-            const cells = structure.cells || [];
-            if (!cells.length) return null;
-            const minR = Math.min(...cells.map(c => c.row));
-            const maxR = Math.max(...cells.map(c => c.row));
-            const minC = Math.min(...cells.map(c => c.col));
-            const maxC = Math.max(...cells.map(c => c.col));
-            if (structure.direction === 'left') return { side: 'right', cell: { row: minR, col: maxC }, outside: { row: minR, col: maxC + 1 } };
-            if (structure.direction === 'down' || structure.direction === 'up') {
-                if (structure.direction === 'down') return { side: 'top', cell: { row: minR, col: minC }, outside: { row: minR - 1, col: minC } };
-                return { side: 'bottom', cell: { row: maxR, col: minC }, outside: { row: maxR + 1, col: minC } };
+        /** 城墙只能从长边上下：竖墙左右两侧任意墙格，横墙上下两侧任意墙格。 */
+        _wallEntries(structure) {
+            if (!structure || structure.type !== 'wall') return [];
+            const cells = Array.isArray(structure.cells) ? structure.cells.slice() : [];
+            if (!cells.length) return [];
+            const minR = Math.min(...cells.map(c => c.row)), maxR = Math.max(...cells.map(c => c.row));
+            const minC = Math.min(...cells.map(c => c.col)), maxC = Math.max(...cells.map(c => c.col));
+            const out = [];
+            if (minC === maxC) {
+                for (let r = minR; r <= maxR; r++) {
+                    out.push({ side: 'left', cell: { row: r, col: minC }, outside: { row: r, col: minC - 1 } });
+                    out.push({ side: 'right', cell: { row: r, col: maxC }, outside: { row: r, col: maxC + 1 } });
+                }
+            } else {
+                for (let c = minC; c <= maxC; c++) {
+                    out.push({ side: 'top', cell: { row: minR, col: c }, outside: { row: minR - 1, col: c } });
+                    out.push({ side: 'bottom', cell: { row: maxR, col: c }, outside: { row: maxR + 1, col: c } });
+                }
             }
-            // right（默认）：横墙，入口在左端
-            return { side: 'left', cell: { row: minR, col: minC }, outside: { row: minR, col: minC - 1 } };
+            return out;
         }
+        _wallEntry(structure) { return this._wallEntries(structure)[0] || null; }
 
         // ───────────────────────── 放置 ─────────────────────────
 
@@ -344,6 +350,7 @@
                     if (this.cellStruct.get(key) === real) this.cellStruct.delete(key);
                     if (this.game.grid[c.row] && this.game.grid[c.row][c.col] === real) this.game.grid[c.row][c.col] = null;
                 }
+                real.isDestroyed = true; real.health = 0;
                 // 站在其上的单位：保留在原格（墙/塔碎了，人仍在格上），仅解绑
                 for (const [pid, info] of Array.from(this.unitOn.entries())) {
                     if (info.structureId === id) this.unitOn.delete(pid);
@@ -424,9 +431,7 @@
                 const st = this.structures.get(cur.structureId);
                 if (!st) return true;
                 if (st.type === 'wall') {
-                    const entry = this._wallEntry(st);
-                    return !!(entry && entry.cell.row === fromRow && entry.cell.col === fromCol &&
-                        entry.outside.row === toRow && entry.outside.col === toCol);
+                    return this._wallEntries(st).some(entry => entry.cell.row === fromRow && entry.cell.col === fromCol && entry.outside.row === toRow && entry.outside.col === toCol);
                 }
                 return true; // arrow_tower
             }
@@ -438,9 +443,7 @@
                 }
                 // 从地面进入：城墙只能从入口外侧进入入口端格；箭塔任意相邻（含斜向）可登塔
                 if (targetStruct.type === 'wall') {
-                    const entry = this._wallEntry(targetStruct);
-                    return !!(entry && entry.outside.row === fromRow && entry.outside.col === fromCol &&
-                        entry.cell.row === toRow && entry.cell.col === toCol);
+                    return this._wallEntries(targetStruct).some(entry => entry.outside.row === fromRow && entry.outside.col === fromCol && entry.cell.row === toRow && entry.cell.col === toCol);
                 }
                 if (targetStruct.type === 'arrow_tower') {
                     return Math.max(Math.abs(toRow - fromRow), Math.abs(toCol - fromCol)) === 1;
@@ -622,8 +625,9 @@
             } else if (s.type === 'arrow_tower') {
                 img = 'images/structures/arrow_tower.png';
             }
-            const entry = s.type === 'wall' ? this._wallEntry(s) : null;
-            const entryHtml = entry ? `<span class="fort-entry fort-entry-${entry.side}" title="唯一入口（可从此面进入/离开）">⇥</span>` : '';
+            const entries = s.type === 'wall' ? this._wallEntries(s) : [];
+            const sides = Array.from(new Set(entries.map(e => e.side)));
+            const entryHtml = sides.map(side => `<span class="fort-entry fort-entry-${side}" title="长边可进入/离开（整面任意墙格）">⇥</span>`).join('');
             el.innerHTML = `<img class="fort-img" src="${img}" alt="${s.type}" draggable="false">${entryHtml}` +
                 `<div class="fort-hp" title="HP"><div class="fort-hp-fill" style="width:${Math.max(0, Math.min(100, s.health / s.maxHealth * 100))}%"></div></div>`;
             el.dataset.hp = String(s.health);
@@ -675,6 +679,7 @@
         getSaveData() {
             const list = [];
             for (const s of this.structures.values()) {
+                if (s.isDestroyed || Number(s.health) <= 0) continue;
                 list.push({
                     id: s.id, type: s.type, player: s.player, row: s.row, col: s.col, direction: s.direction,
                     health: s.health, maxHealth: s.maxHealth, cost: s.cost || 0,
@@ -690,6 +695,7 @@
             this.bannerDestroyed = { 1: !!(data.bannerDestroyed && data.bannerDestroyed[1]), 2: !!(data.bannerDestroyed && data.bannerDestroyed[2]) };
             for (const raw of (data.structures || [])) {
                 if (!raw || !['banner', 'wall', 'arrow_tower'].includes(raw.type)) continue;
+                if (raw.isDestroyed || Number(raw.health) <= 0) continue;
                 const s = {
                     id: raw.id || `${raw.type}_${raw.player}_${++this._seq}`,
                     type: raw.type, player: Number(raw.player) === 2 ? 2 : 1,
