@@ -90,6 +90,7 @@ class AuthoritativeMatch {
         this._busy = false;
         // 3.0 大更新：正式在线房间强制先提交私有 12 卡槽 loadout（测试/旧调用方默认不强制，保持兼容）
         this.hotseatTest = !!opts.hotseatTest;
+        this.rulesVersion = opts.rulesVersion === '3.2' ? '3.2' : null;
         this.enforceLoadout = !!opts.enforceLoadout;
         // 一旦任意一方提交过 loadout，本房间进入“秘密选卡模式”：双方都必须先提交并只能放已选单位
         this.loadoutMode = false;
@@ -191,6 +192,7 @@ class AuthoritativeMatch {
             console.warn('[authority] 初始化阵型/迷雾刷新失败:', err.message);
         }
 
+        if (this.rulesVersion === '3.2') game.rulesVersion = '3.2';
         if (this.hotseatTest) {
             // 热座在线测试沿用热座顺序布阵 UI，但所有结算仍由同一权威 match 完成。
             game.simultaneousPreparation = false;
@@ -423,6 +425,7 @@ class AuthoritativeMatch {
         if (save.cardStates && save.cardStates.temporaryCards && typeof save.cardStates.temporaryCards === 'object') {
             save.cardStates.temporaryCards[other] = [];
         }
+        if (save.cardStates && save.cardStates.draft && Number(save.cardStates.draft.owner) !== pid) save.cardStates.draft = null;
         // v3.1：对手的锦囊剩余池属隐藏信息，不下发；公共共享池 save.cardPool 可保留。
         if (save.cardStates && save.cardStates.tacticPools && typeof save.cardStates.tacticPools === 'object') {
             save.cardStates.tacticPools[other] = [];
@@ -543,6 +546,8 @@ class AuthoritativeMatch {
             case 'toggleShield': return this._doToggleShield(pid, intent);
             case 'toggleCavalry': return this._doToggleCavalry(pid, intent);
             case 'drawCard': return this._doDrawCard(pid);
+            case 'chooseCardDraft': return this._doChooseCardDraft(pid, intent);
+            case 'publicEventBid': return this._doPublicEventBid(pid, intent);
             case 'upgradeBase': return this._doUpgradeBase(pid);
             case 'recruit': return this._doRecruit(pid, intent);
             case 'placeBuilding': return this._doPlaceBuilding(pid, intent);
@@ -583,6 +588,18 @@ class AuthoritativeMatch {
         if (intent.type === 'deletePiece' && this.mode === 'deployment') {
             return { ok: false, code: 'bad_phase', error: '布阵模式的删除只能在准备阶段使用' };
         }
+        // v3.2 公共事件竞付窗口：双方均可决定；窗口结束前禁止行动。
+        const pemBid = this.game.publicEventManager;
+        if (pemBid && pemBid.isAwaitingBids()) {
+            if (intent.type === 'publicEventBid') return { ok: true };
+            return { ok: false, code: 'awaiting_event_bid', error: '公共事件等待双方决定支付，尚未进入行动阶段' };
+        }
+        if (intent.type === 'publicEventBid') return { ok: false, code: 'no_event', error: '当前没有待决定的公共事件' };
+        if (this.game.cardManager && this.game.cardManager.draft) {
+            if (intent.type === 'chooseCardDraft' && this.game.cardManager.draft.owner === pid) return { ok: true };
+            return { ok: false, code: 'awaiting_draft_choice', error: '请先从三张锦囊中选择一张' };
+        }
+        if (intent.type === 'chooseCardDraft') return { ok: false, code: 'no_draft', error: '当前没有待选锦囊' };
         if (this.currentPlayerId !== pid) {
             return { ok: false, code: 'not_your_turn', error: '现在不是你的回合' };
         }
@@ -1705,15 +1722,18 @@ class AuthoritativeMatch {
             }
         } catch (_) { /* ignore */ }
         if (this.game.hasDrawnCard) return { code: 'already_drawn', error: '本回合已经抽过卡' };
-        const ok = this.game.cardManager && this.game.cardManager.drawCard(pid);
-        if (!ok) return { code: 'cannot_draw', error: '当前不能抽卡（手牌已满或卡池为空）' };
+        const cm = this.game.cardManager;
+        const ok = cm && cm.drawCard(pid);
+        if (!ok) return { code: 'cannot_draw', error: '当前不能抽卡（手牌已满或可选锦囊不足）' };
         this.game.hasDrawnCard = true;
-        this.game.cardManager.updateCardsDisplay && this.game.cardManager.updateCardsDisplay();
+        cm.updateCardsDisplay && cm.updateCardsDisplay();
         this._pushEvent({ op: 'draw_card', data: { player: pid } });
-        const cards = this.game.cardManager.playerCards
-            ? (this.game.cardManager.playerCards[pid] || []) : [];
+        const cards = cm.playerCards ? (cm.playerCards[pid] || []) : [];
+        if (cm._isV32 && cm._isV32()) {
+            return { player: pid, handSize: cards.length, drawnCardId: null, draft: cm.draft ? { owner: cm.draft.owner, count: cm.draft.options.length } : null, message: '翻开三张锦囊，请选择一张加入手牌' };
+        }
         const drawnCardId = cards[cards.length - 1] || null;
-        const drawnCard = drawnCardId && this.game.cardManager.cardTypes ? this.game.cardManager.cardTypes[drawnCardId] : null;
+        const drawnCard = drawnCardId && cm.cardTypes ? cm.cardTypes[drawnCardId] : null;
         return {
             player: pid,
             handSize: cards.length,
@@ -1721,6 +1741,9 @@ class AuthoritativeMatch {
             message: drawnCard ? ('抽到了「' + drawnCard.name + '」') : '抽了一张卡牌'
         };
     }
+
+    _doChooseCardDraft(pid, intent) { const cm=this.game.cardManager; if(!cm||typeof cm.resolveCardDraft!=='function')return {code:'no_card_manager',error:'卡牌模块不可用'}; const id=String(intent.cardId||''); if(!cm.draft)return {code:'no_draft',error:'当前没有待选锦囊'}; if(cm.draft.owner!==pid)return {code:'not_your_draft',error:'这不是你的选牌'}; if(!cm.resolveCardDraft(pid,id))return {code:'cannot_choose_draft',error:'该锦囊不在本次三张候选中，或手牌已满'}; this._pushEvent({op:'choose_card_draft',data:{player:pid,cardId:id}}); return {player:pid,cardId:id,cardName:cm.cardTypes[id]&&cm.cardTypes[id].name||id,handSize:(cm.playerCards[pid]||[]).length,message:'选取了「'+(cm.cardTypes[id]&&cm.cardTypes[id].name||id)+'」加入手牌'}; }
+    _doPublicEventBid(pid, intent) { const pem=this.game.publicEventManager; if(!pem)return {code:'no_event_manager',error:'公共事件模块不可用'}; const out=pem.submitBid(pid,intent.choice); if(!out||!out.ok)return {code:(out&&out.code)||'bid_rejected',error:(out&&out.error)||'支付决定未被接受'}; return {player:pid,choice:intent.choice,pending:pem.isAwaitingBids(),result:pem.state.pending?null:(pem.state.lastResult||null)}; }
 
     _doUpgradeBase(pid) {
         if (this.game.playerManager.players && this.game.playerManager.players[pid] &&
@@ -1960,8 +1983,23 @@ class AuthoritativeMatch {
             }
             case 'drawCard': {
                 if (!outcome || outcome.code) return { ok: false, code: (outcome && outcome.code) || 'cannot_draw', error: (outcome && outcome.error) || '抽卡没有生效' };
+                const cm=this.game.cardManager;
+                if (cm && cm._isV32 && cm._isV32()) {
+                    if (!cm.draft || cm.draft.owner !== outcome.player || !Array.isArray(cm.draft.options) || !cm.draft.options.length || !after.hasDrawnCard) return { ok: false, code: 'illegal_draw', error: '三选一锦囊没有正确开启' };
+                    return { ok: true, accepted: outcome };
+                }
                 const grew = (after.hand ? after.hand.length : 0) === (before.hand ? before.hand.length : 0) + 1;
                 if (!grew || !after.hasDrawnCard) return { ok: false, code: 'illegal_draw', error: '抽卡没有生效' };
+                return { ok: true, accepted: outcome };
+            }
+            case 'chooseCardDraft': {
+                if (!outcome || outcome.code) return { ok: false, code: (outcome && outcome.code) || 'cannot_choose_draft', error: (outcome && outcome.error) || '选锦囊没有生效' };
+                const cm=this.game.cardManager;
+                if (!cm || cm.draft || !Array.isArray(cm.playerCards[outcome.player]) || !cm.playerCards[outcome.player].includes(outcome.cardId)) return { ok: false, code: 'illegal_draft_choice', error: '锦囊未正确加入手牌' };
+                return { ok: true, accepted: outcome };
+            }
+            case 'publicEventBid': {
+                if (!outcome || outcome.code) return { ok: false, code: (outcome && outcome.code) || 'bid_rejected', error: (outcome && outcome.error) || '公共事件支付决定没有生效' };
                 return { ok: true, accepted: outcome };
             }
             case 'upgradeBase': {

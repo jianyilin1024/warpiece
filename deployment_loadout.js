@@ -85,6 +85,9 @@
         { id: 'duel_of_generals', name: '斗将', icon: '⚔️', cost: 4, stock: 4, pool: 'public', cardType: 'map', implemented: true, desc: '双方价值最高的非床弩单位绑定决斗；5大轮未决胜则传至红线两侧' },
         { id: 'war_spoils', name: '以战养战', icon: '💰', cost: 8, stock: 2, pool: 'tactic', cardType: 'instant', implemented: true, desc: '3大轮内任何单位死亡且其3格内有己方单位，己方获得其基础价一半金币（向下取整）' }
     ];
+    var V32_TACTIC_CARDS = [
+        { id: 'astrology', name: '占星术', icon: '🔭', cost: 4, stock: 2, pool: 'tactic', cardType: 'instant', implemented: true, desc: '消耗4行动点，立即开启一次公共事件：双方决定不支付/支付一半/超额支付' }
+    ];
 
     /* ───────────────────────── 建筑目录（3，军旗不占卡槽） ───────────────────────── */
     var buildings = [
@@ -101,11 +104,12 @@
 
     // 卡池分类：公共五张（人人可抽、不占锦囊槽）+ 旧有锦囊九张。
     var PUBLIC_CARD_IDS = ['rolling_connection', 'global_view', 'eternal_night', 'sunshine', 'light_possession', 'day_night_reversal', 'reinforcements', 'pray_for_rain', 'strong_wind', 'scorching_sun', 'duel_of_generals'];
-    var TACTIC_CARD_IDS = ['battle_armor', 'battle_medic', 'quick_action', 'charge_forward', 'japanese_apology', 'armor_piercing_edge', 'voodoo_doll', 'fire_attack', 'transcendent_awakening', 'war_spoils'];
+    var TACTIC_CARD_IDS = ['battle_armor', 'battle_medic', 'quick_action', 'charge_forward', 'japanese_apology', 'armor_piercing_edge', 'voodoo_doll', 'fire_attack', 'transcendent_awakening', 'war_spoils', 'astrology'];
     var TACTIC_IDS = TACTIC_CARD_IDS.slice();
 
     // M4–M6：7张新卡效果已实装，加入正式目录/可选池与库存。
     PLANNED_V31_CARDS.forEach(function (c) { if (c.implemented !== false) { c.implemented = true; cards.push(c); } });
+    V32_TACTIC_CARDS.forEach(function (c) { cards.push(c); });
 
     // 给每条目录补上统一的 kind / cost / pool / implemented 字段，UI 与校验共用。
     units.forEach(function (u) { u.kind = 'unit'; u.cost = u.basePrice; u.implemented = true; });

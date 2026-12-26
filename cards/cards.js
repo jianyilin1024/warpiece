@@ -26,7 +26,8 @@ class CardManager {
             'strong_wind': new StrongWindCard(),
             'scorching_sun': new ScorchingSunCard(),
             'duel_of_generals': new DuelOfGeneralsCard(),
-            'war_spoils': new WarSpoilsCard()
+            'war_spoils': new WarSpoilsCard(),
+            'astrology': new AstrologyCard()
         };
         // 稳定的临时卡类型 id：存档/权威快照只存 id，不能再用 Date.now() 动态 id
         // （读档/在线快照恢复后 cardTypes 里找不到动态 id，手牌会变成空白/不可用）。
@@ -42,7 +43,12 @@ class CardManager {
             2: []
         };
         
+        // v3.2 手牌上限保留 3（用户 2026-12-26 明确确认）；不再抽取公共牌。
         this.maxCards = 3;
+        this.draft = null;
+        this._draftSerial = 0;
+        this._v32Initialized = false;
+        this._draftSent = null;
         this.usingCard = null;
         this.currentCardIndex = null;
         this.temporaryCards = {
@@ -73,7 +79,8 @@ class CardManager {
             'strong_wind': 3,
             'scorching_sun': 3,
             'duel_of_generals': 4,
-            'war_spoils': 2
+            'war_spoils': 2,
+            'astrology': 2
         };
         
         // ── v3.1 卡池：v2=共享公共池(cardPool)+玩家独立锦囊池(playerCardPools)；
@@ -661,6 +668,7 @@ class CardManager {
     }
     
     updateCardsDisplay() {
+        try { this.renderDraftUI(); } catch (_) {}
         this.hideCardTooltip();
         
         let tooltip = document.getElementById('card-tooltip');
@@ -832,9 +840,22 @@ class CardManager {
         return Object.keys(this.baseCardPoolConfig).filter(id => !this._isPublicCard(id));
     }
 
+    _isV32() { return !!(this.game && this.game.rulesVersion === '3.2'); }
+    /** v3.2 新局：公共牌不再进手牌；双方只拿各自4锦囊的库存，初始随机3张锦囊、上限3。 */
+    initV32Rules() {
+        if (!this._isV32() || this._v32Initialized) return false;
+        this.maxCards = 3; this.cardPool = []; this.draft = null; this._draftSent = null;
+        this.playerCards = { 1: [], 2: [] }; this.temporaryCards = { 1: [], 2: [] };
+        this.playerCardPools = { 1: [], 2: [] }; this._loadoutSigs = { 1: null, 2: null }; this._initialHands = { 1: [], 2: [] }; this._playerTouched = { 1: false, 2: false }; this._v2Applied = { 1: false, 2: false }; this._restoredTacticPools = null;
+        this._v32Initialized = true;
+        for (const pid of [1, 2]) if (this._isV2Player(pid)) this.applyPlayerLoadout(pid);
+        try { this.updateCardsDisplay(); } catch (_) {}
+        return true;
+    }
+
     _copiesOf(cardId) { const n = Number(this.baseCardPoolConfig[cardId]) || 0, out = []; for (let i = 0; i < n; i++) out.push(cardId); return out; }
     /** v3.1 公共卡池：双方共享一份库存，一方抽走永久减少。 */
-    createPublicCardPool() { const out = []; for (const id of this._publicCardIds()) out.push(...this._copiesOf(id)); return out; }
+    createPublicCardPool() { const out = []; if (this._isV32()) return out; for (const id of this._publicCardIds()) out.push(...this._copiesOf(id)); return out; }
     /** v3.1 玩家锦囊池：只装该玩家选择的4张锦囊的独立副本。 */
     createTacticCardPoolForPlayer(playerId) {
         const pid = Number(playerId) === 2 ? 2 : 1; const l = this._loadoutInfo(pid); const out = [];
@@ -864,6 +885,7 @@ class CardManager {
         const pid = Number(playerId) === 2 ? 2 : 1;
         const pub = Array.isArray(this.cardPool) ? this.cardPool : (this.cardPool = []);
         const per = Array.isArray(this.playerCardPools[pid]) ? this.playerCardPools[pid] : (this.playerCardPools[pid] = []);
+        if (this._isV32()) { if (!per.length) return null; const onlyIdx = Math.floor(Math.random() * per.length); return per.splice(onlyIdx, 1)[0]; }
         const total = pub.length + per.length; if (total <= 0) return null;
         const idx = Math.floor(Math.random() * total);
         return idx < pub.length ? pub.splice(idx, 1)[0] : per.splice(idx - pub.length, 1)[0];
@@ -1047,6 +1069,7 @@ class CardManager {
             return false;
         }
         
+        if (this._isV32()) return this._openCardDraft(currentPlayer);
         let drawnCardId = null;
         const loNow = this._loadoutInfo(currentPlayer);
         if (this._isV2Loadout(loNow)) {
@@ -1087,6 +1110,37 @@ class CardManager {
         return true;
     }
     
+    _openCardDraft(playerId) {
+        const pid = Number(playerId) === 2 ? 2 : 1; if (this.draft) return false;
+        const hand = this.playerCards[pid] || (this.playerCards[pid] = []); if (hand.length >= this.maxCards) return false;
+        if (!Array.isArray(this.playerCardPools[pid])) this.playerCardPools[pid] = this.createTacticCardPoolForPlayer(pid);
+        const pool = this.playerCardPools[pid]; if (!pool.length) return false;
+        const options = []; for (let i = 0; i < 3 && pool.length; i++) { const idx = Math.floor(Math.random() * pool.length); options.push(pool.splice(idx, 1)[0]); }
+        this.draft = { id: 'draft_' + (++this._draftSerial) + '_' + pid, owner: pid, options }; this._draftSent = null; this.hasDrawnCard = true; this._playerTouched[pid] = true;
+        this.renderDraftUI(); return true;
+    }
+    resolveCardDraft(playerId, cardId) {
+        const pid = Number(playerId) === 2 ? 2 : 1, d = this.draft; if (!d || d.owner !== pid || !Array.isArray(d.options) || !d.options.includes(cardId)) return false;
+        const hand = this.playerCards[pid] || (this.playerCards[pid] = []); if (hand.length >= this.maxCards) return false;
+        hand.push(cardId); this.draft = null; this._draftSent = null; this._playerTouched[pid] = true;
+        try { this.updateCardsDisplay(); if (typeof eventBus !== 'undefined' && eventBus && eventBus.emit) eventBus.emit('card:draw', { playerId: pid, cardId }); if (this.game.updateGameInfo) this.game.updateGameInfo(); } catch (_) {}
+        return true;
+    }
+    renderDraftUI() {
+        if (typeof document === 'undefined' || !document.createElement) return; let ov = document.getElementById('card-draft-overlay');
+        if (!ov) { ov = document.createElement('div'); ov.id = 'card-draft-overlay'; ov.innerHTML = '<div class="card-draft-dialog"><div class="draft-eyebrow">✦ 锦囊三选一 ✦</div><div class="draft-title">选择一张锦囊加入手牌</div><div class="draft-note">展示3张候选；未选中的2张移出本次抽牌池。</div><div class="draft-options"></div></div>'; document.body.appendChild(ov); ov.addEventListener('click', (e) => { const b = e.target && e.target.closest && e.target.closest('button[data-draft-card]'); if (!b) return; this._clickDraftCard(b.getAttribute('data-draft-card')); }); }
+        const d = this.draft; ov.classList.toggle('show', !!d); document.body.classList.toggle('card-draft-open', !!d); if (!d) return;
+        const owner = d.owner, online = this.game.isOnlineMode && this.game.authorityMode && !this.game.isServerMode;
+        const box = ov.querySelector('.draft-options'); box.innerHTML = d.options.map(id => { const card = this.cardTypes[id] || {}; return '<button class="card-draft-option" data-draft-card="' + id + '"><span class="draft-cost">' + this.getScaledCardCost(card) + ' AP</span><b>' + (card.name || id) + '</b><small>' + (card.description || '') + '</small></button>'; }).join('');
+        if (online && this._draftSent === d.id) { box.querySelectorAll('button').forEach(b => b.disabled = true); ov.dataset.state = 'submitted'; } else ov.dataset.state = 'choosing';
+        const eyebrow = ov.querySelector('.draft-eyebrow'); if (eyebrow) eyebrow.textContent = '玩家' + owner + ' · 锦囊三选一';
+    }
+    _clickDraftCard(cardId) {
+        const d = this.draft; if (!d || this._draftSent === d.id) return; const pid = d.owner; if (Number(this.game.playerManager.currentPlayerId) !== Number(pid)) return;
+        if (this.game.isOnlineMode && this.game.authorityMode && !this.game.isServerMode) { const ob = this.game.onlineBattle; if (ob && ob.connected && typeof ob.sendIntent === 'function') { this._draftSent = d.id; this.renderDraftUI(); ob.sendIntent({ type: 'chooseCardDraft', cardId }); } return; }
+        if (!this.resolveCardDraft(pid, cardId)) this.renderDraftUI();
+    }
+
     showDrawCardAnimation(card, callback) {
         const drawCardButton = document.getElementById('draw-card');
         const cardsContainer = document.getElementById('current-player-cards');
@@ -1192,6 +1246,8 @@ class CardManager {
         this._restoredTacticPools = (cardStates && cardStates.tacticPools && typeof cardStates.tacticPools === 'object')
             ? { 1: this._filterKnownCardIds(cardStates.tacticPools[1]), 2: this._filterKnownCardIds(cardStates.tacticPools[2]) }
             : null;
+        this.draft = (cardStates && cardStates.draft && Array.isArray(cardStates.draft.options)) ? { id: String(cardStates.draft.id || 'draft_restored'), owner: Number(cardStates.draft.owner) === 2 ? 2 : 1, options: this._filterKnownCardIds(cardStates.draft.options).slice(0, 3) } : null;
+        this._draftSent = null;
         // 读档/权威快照：按快照里的 loadout 重建各玩家剩余抽卡池（不重抽已恢复的手牌）
         try { this._rebuildLoadoutPoolsAfterRestore(); } catch (e) { console.warn('[Cards] 重建选卡池失败:', e && e.message); }
         try { this._scheduleLoadoutPoolResync(); } catch (_) { /* ignore */ }

@@ -118,6 +118,7 @@ class SaveManager {
         
         const cardStates = {
             hasDrawnCard: this.game.cardManager.hasDrawnCard,
+            draft: this.game.cardManager.draft ? JSON.parse(JSON.stringify(this.game.cardManager.draft)) : null,
             temporaryCards: {
                 1: [...this.game.cardManager.temporaryCards[1]],
                 2: [...this.game.cardManager.temporaryCards[2]]
@@ -274,7 +275,9 @@ class SaveManager {
                 targetDamageThisTurn: mapEntries(am._targetDamageThisTurn)
             },
             managers,
-            persistentEffects: g.persistentEffectManager ? g.persistentEffectManager.getSaveData() : null
+            persistentEffects: g.persistentEffectManager ? g.persistentEffectManager.getSaveData() : null,
+            publicEvents: g.publicEventManager ? g.publicEventManager.getSaveData() : null,
+            rulesVersion: g.rulesVersion || null
         };
     }
 
@@ -1176,6 +1179,7 @@ class SaveManager {
         });
         restoreMgr('elephant', (s) => { g.elephantWarriorManager.attackingElephants = asSet(s.attackingElephants); });
         try { if (g.persistentEffectManager && rt.persistentEffects) g.persistentEffectManager.applySaveData(rt.persistentEffects); } catch (_) {}
+        try { if (rt.rulesVersion) g.rulesVersion = rt.rulesVersion; if (g.publicEventManager && rt.publicEvents) g.publicEventManager.applySaveData(rt.publicEvents); if (g.publicEventManager) g.publicEventManager.refresh(); } catch (_) {}
         restoreMgr('fortification', (s) => {
             if (g.fortificationManager && typeof g.fortificationManager.applySaveData === 'function') {
                 // 单位/阵型恢复之后：重建“单位站在墙/塔上”的关系，并补回空格的占位对象

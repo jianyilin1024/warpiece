@@ -41,6 +41,7 @@ function createRoomRuntime(room, deps, opts) {
             initialGold: runtimeOpts.initialGold != null ? runtimeOpts.initialGold : room.initialGold,
             hotseatTest: !!runtimeOpts.hotseatTest || !!room.hotseatTest,
             mapData: room.hotseatTest ? room.hotseatMapData : null,
+            rulesVersion: runtimeOpts.rulesVersion || room.rulesVersion || null,
             resumeState: runtimeOpts.resumeState || null
         });
     } catch (err) {

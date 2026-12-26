@@ -471,6 +471,8 @@ class WarPieceGame {
     }
     
     startGame() {
+        // v3.2 新版本：公共事件竞付 + 锦囊三选一。旧存档/旧测试实例不设此标记，保持兼容。
+        this.rulesVersion = '3.2';
         const modeScreen = document.getElementById('mode-selection-screen');
         const gameArea = document.getElementById('game-area');
         
@@ -544,6 +546,7 @@ class WarPieceGame {
         // 新开局：应用选卡结果（sessionStorage → deploymentConfig.loadouts）+ AI 自动选卡；
         // 读档 / 导入地图 / 在线不覆盖（已有 loadout 或 legacy 全量）。
         try { this._applyDeploymentLoadoutsForNewGame(); } catch (e) { console.warn('[Loadout] 应用新局选卡失败:', e && e.message); }
+        try { if (this.rulesVersion === '3.2' && this.cardManager && typeof this.cardManager.initV32Rules === 'function') this.cardManager.initV32Rules(); } catch (e) { console.warn('[v3.2] 初始化新卡牌循环失败:', e && e.message); }
         // 选卡在 CardManager 构造之后才确定：在初始化/渲染手牌前按玩家卡池重抽初始牌
         try {
             if (this.cardManager && typeof this.cardManager.applyAllPlayerLoadouts === 'function') {
@@ -1478,6 +1481,7 @@ class WarPieceGame {
             if (p && p.intentType === 'endTurn') { this._waitingForTurnAck = false; this._hideSyncOverlay(); this._setHotseatOnlineStatus('云端权威','synced'); }
             if (p && p.intentType === 'playCard' && p.accepted && p.accepted.message) this.displayManager.showMessage(p.accepted.message);
             if (p && p.intentType === 'drawCard' && p.accepted && p.accepted.message) this.displayManager.showMessage(p.accepted.message);
+            if (p && p.intentType === 'chooseCardDraft' && p.accepted && p.accepted.message) this.displayManager.showMessage(p.accepted.message);
             if (p && p.intentType === 'discardCard' && p.accepted) this.displayManager.showMessage('已弃掉：' + (p.accepted.cardName || '一张卡牌'));
         });
         c.on('onIntentRejected', (payload) => {
@@ -1747,6 +1751,9 @@ class WarPieceGame {
             if (payload && payload.intentType === 'drawCard') {
                 const a = payload.accepted || {};
                 if (a.message) this.displayManager.showMessage(a.message);
+            }
+            if (payload && payload.intentType === 'chooseCardDraft') {
+                const a = payload.accepted || {}; if (a.message) this.displayManager.showMessage(a.message);
             }
             if (payload && payload.intentType === 'discardCard') {
                 const a = payload.accepted || {};

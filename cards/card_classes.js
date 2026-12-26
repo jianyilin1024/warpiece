@@ -1157,3 +1157,6 @@ class DuelOfGeneralsCard extends Card {
   apply(game,cardManager,pairIds){ const m=game.persistentEffectManager; if(!m)return false; if(m.isDuelActive())return false; const pair=Array.isArray(pairIds)?pairIds:DuelOfGeneralsCard.choosePair(game); if(!pair)return false; const ok=m.startDuel(pair,game.turnManager.roundNumber); if(ok&&game.displayManager)game.displayManager.showMessage('斗将始：胜者生还，五轮未决移师中线'); return ok; }
   applyMapClick(game,cardManager,row,col){ return this.apply(game,cardManager); }
 }
+
+// ═══════════════════════ v3.2 占星术（新锦囊）═══════════════════════
+class AstrologyCard extends Card { constructor(){ super('astrology','占星术','instant',4,'消耗4行动点，立即开启一次公共事件并让双方竞付；已有未决事件时不能施放'); } apply(game,cardManager){ const m=game&&game.publicEventManager; if(!m||!m.isV32()||m.state.pending)return false; const ok=m.startEvent({source:'astrology',cardId:null,round:game.turnManager&&game.turnManager.roundNumber}); if(ok&&game.displayManager)game.displayManager.showMessage('占星术：星图翻开新的公共事件，双方决定是否支付'); return ok; } }

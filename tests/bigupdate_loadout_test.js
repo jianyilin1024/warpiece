@@ -70,9 +70,9 @@ async function testCatalog() {
     console.log('\n── 1. 选卡目录（14 单位 / 14 卡牌 / 3 建筑） ──');
     await check('K1 目录数量与 v2 槽位（6 单位/建筑 + 4 锦囊）', () => {
         assert(DL.SLOT_COUNT === 10 && DL.UB_SLOT_COUNT === 6 && DL.TACTIC_SLOT_COUNT === 4, 'v2 槽位常量不对: ' + [DL.SLOT_COUNT, DL.UB_SLOT_COUNT, DL.TACTIC_SLOT_COUNT]);
-        assert(DL.units.length === 14 && DL.cards.length === 21 && DL.buildings.length === 3,
+        assert(DL.units.length === 14 && DL.cards.length === 22 && DL.buildings.length === 3,
             `目录数量不对: ${DL.units.length}/${DL.cards.length}/${DL.buildings.length}`);
-        return '14 单位 / 21 卡牌（含7新卡）/ 3 建筑 / v2 = 6 UB +4 锦囊';
+        return '14 单位 / 22 卡牌（21+v3.2占星术）/ 3 建筑 / v2 = 6 UB +4 锦囊';
     });
     await check('K2 单位目录与 data/buildings.json 的 id/名称/价格一致', () => {
         const json = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'buildings.json'), 'utf8'));
@@ -90,7 +90,7 @@ async function testCatalog() {
         const game = { deploymentConfig: {}, playerManager: { currentPlayerId: 1, players: { 1: {}, 2: {} } }, updateGameInfo() {} };
         const cm = new CardManager(game);
         const real = Object.values(cm.cardTypes).filter(c => c && c.id !== 'light_possession_temp');
-        assert(real.length === 21, 'cardTypes 应有 21 张正式卡（原14+7新卡），实际 ' + real.length);
+        assert(real.length === 22, 'cardTypes 应有 22 张正式卡（原14+7新卡+v3.2占星术），实际 ' + real.length);
         for (const c of DL.cards) {
             const r = cm.cardTypes[c.id];
             assert(r && r.id === c.id, '卡牌目录 id 无对应 Card 类: ' + c.id);
@@ -189,7 +189,7 @@ async function testValidation() {
     });
     await check('V6 getLoadout：缺失legacy全量；v2受限并暴露tactics；旧v1只读兼容', () => {
         const legacy = DL.getLoadout({}, 1);
-        assert(legacy.legacy === true && legacy.version === 0 && legacy.units.length === 14 && legacy.cards.length === 21 && legacy.buildings.length === 3, 'legacy 应全量: ' + q(legacy));
+        assert(legacy.legacy === true && legacy.version === 0 && legacy.units.length === 14 && legacy.cards.length === 22 && legacy.buildings.length === 3, 'legacy 应全量: ' + q(legacy));
         const chosen = DL.generateDefaultLoadout();
         const game = { deploymentConfig: { loadouts: { 1: chosen } } };
         const l1 = DL.getLoadout(game, 1);

@@ -137,6 +137,7 @@ const MANAGER_CONFIG = {
         { name: 'aiManager', class: AIManager },
         { name: 'aiMovementManager', class: AIMovementManager },
         { name: 'cardManager', class: CardManager },
+        { name: 'publicEventManager', class: PublicEventManager },
         { name: 'formationManager', class: FormationManager },
         { name: 'formationTurnManager', class: FormationTurnManager },
         { name: 'throwerManager', class: ThrowerManager },

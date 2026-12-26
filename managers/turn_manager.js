@@ -114,6 +114,8 @@ class TurnManager {
             this.game.playerManager.currentRoundId = this.roundNumber;
             
             this.updateDayNightCycle();
+            // v3.2：每3大轮在下一轮行动前揭开公共事件并进入双方竞付窗口。
+            try { if (this.game.publicEventManager) this.game.publicEventManager.onRoundStart(this.roundNumber); } catch (e) { console.warn('[PublicEvent] round-start failed', e && e.message); }
             
             const roundNumberEl = document.getElementById('round-number');
             if (roundNumberEl) {

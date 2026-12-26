@@ -19,7 +19,7 @@
   _status(text){try{if(this.game.displayManager&&this.game.displayManager.showSyncOverlay)this.game.displayManager.showSyncOverlay(text||'在线测试：等待云端权威…');}catch(_){}}
   _errorText(d){try{if(this.game.displayManager&&this.game.displayManager.showMessage)this.game.displayManager.showMessage('在线测试：'+(d&&d.message||'连接失败'));}catch(_){}}
   connect(url){this.url=url||this.url;if(this.destroyed)return;let ws;try{ws=new WebSocket(this.url);}catch(e){this._errorText({message:'无法连接服务器'});return;}this.hostWs=ws;
-   ws.onopen=()=>{this.hostOpen=true;const g=this.game;const md=g._hotseatCloudMapData||g.pendingMapData||null;if(!md||!Array.isArray(md.cells)){this._errorText({message:'找不到可上传的当前地图'});return;}this._status('在线测试：正在创建云端权威对局…');this._send(ws,{type:'create_room',mapName:g.mapName||'热座测试地图',mode:'deployment',initialGold:Number(g.deploymentConfig&&g.deploymentConfig.initialGold)===1024?1024:512,hotseatTest:true,hotseatMapData:md});};
+   ws.onopen=()=>{this.hostOpen=true;const g=this.game;const md=g._hotseatCloudMapData||g.pendingMapData||null;if(!md||!Array.isArray(md.cells)){this._errorText({message:'找不到可上传的当前地图'});return;}this._status('在线测试：正在创建云端权威对局…');this._send(ws,{type:'create_room',mapName:g.mapName||'热座测试地图',mode:'deployment',initialGold:Number(g.deploymentConfig&&g.deploymentConfig.initialGold)===1024?1024:512,hotseatTest:true,hotseatMapData:md,rulesVersion:g.rulesVersion||'3.2'});};
    ws.onmessage=(ev)=>{let m;try{m=JSON.parse(String(ev.data));}catch(_){return;}this._handle(m,'host');};
    ws.onerror=()=>this._errorText({message:'无法连接服务器'});
    ws.onclose=()=>{if(this.destroyed)return;this.hostOpen=false;this._markDisconnected('在线测试连接已断开');};
@@ -44,6 +44,7 @@
   sendPrepPlace(unitData){return this.sendIntent({type:'prepPlace',row:unitData.row,col:unitData.col,unitType:unitData.type,direction:unitData.direction||null});}
   sendPrepSkip(){const ok=this.sendIntent({type:'prepSkip'});setTimeout(()=>this.syncSeat(),0);return ok;}
   sendTurnAck(){} syncGameState(){} sendGameOp(){} sendGameAction(){} sendResumeCheckpoint(){} declareGameOver(){this.sendIntent({type:'surrender'});}
+  sendIntentAsSeat(pid,intent){if(!this.ready||!intent||!intent.type)return false;return this._sendIntentForSeat(Number(pid)===2?2:1,intent,true);}
   _removePending(type){if(!this._pendingIntents.length)return;let i=type?this._pendingIntents.findIndex(p=>p&&p.type===type):-1;if(i<0)i=0;this._pendingIntents.splice(i,1);}
   _onAck(d){this._removePending(d.intentType);if(this._seeding&&d.intentType==='setLoadout'){if(this._seedPending>0)this._seedPending--;if(this._seedPending===0)this._finishSeed();return;}if(d.intentType==='setLoadout')return;this._onAckNormal(d);}
   _onAckNormal(d){this.lastAck=JSON.parse(JSON.stringify(d||{}));if(!this.connected){this.connected=true;if(this.callbacks.onConnectionChange)this.callbacks.onConnectionChange(true);}if(this.callbacks.onIntentAck)this.callbacks.onIntentAck(d);this.syncSeat();}
