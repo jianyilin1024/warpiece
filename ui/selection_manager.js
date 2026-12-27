@@ -77,6 +77,14 @@ class SelectionManager {
             if (this.game.formationManager) {
                 this.game.formationManager.checkAllFormations(piece.player);
             }
+
+            // 选中塔上弓/弩的瞬间就朝最后鼠标指针定向，无需先等一次额外 mousemove。
+            const pointerEvent = this.game.mouseHandler ? this.game.mouseHandler.lastMouseEvent : null;
+            const aimMgr = this.game.aimedAttackManager;
+            if (piece.type !== 'ballista' && pointerEvent && aimMgr &&
+                aimMgr.isFlexibleAimed(piece) && aimMgr.isOwnTurn(piece)) {
+                aimMgr.aimAtPointer(piece, pointerEvent);
+            }
             
             if (piece.type === 'ballista' && this.game.ballistaManager) {
                 // 读档/选中时把单位身上的瞄准角同步给管理器；否则未移动鼠标直接按空格会按旧 rotation 射偏
@@ -143,6 +151,15 @@ class SelectionManager {
         this.clearSelection();
         
         this.game.selectedPieces = [...pieces];
+
+        // 多选弓/弩：每个单位都按自己的中心指向同一个鼠标指针（各自 aimAngle 不同）。
+        const pointerEvent = this.game.mouseHandler ? this.game.mouseHandler.lastMouseEvent : null;
+        const aimMgr = this.game.aimedAttackManager;
+        if (pointerEvent && aimMgr) {
+            for (const piece of pieces) {
+                if (aimMgr.isFlexibleAimed(piece) && aimMgr.isOwnTurn(piece)) aimMgr.aimAtPointer(piece, pointerEvent);
+            }
+        }
         
         if (this.game.formationManager && pieces.length > 0) {
             this.game.formationManager.checkAllFormations(pieces[0].player);

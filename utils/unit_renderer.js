@@ -155,7 +155,7 @@ class UnitRenderer {
         flash.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:2;';
         // 注意必须带 deg：_dirRotation 返回数字角度；此前拼成 rotate(270)（缺单位）被浏览器丢弃，
         // 导致非 right 朝向的弓手在跨回合/快照/读档重绘后弓方向被重置回默认 right（公共 BUG w3vx）。
-        flash.style.transform = `rotate(${this._dirRotation(unitData.direction || 'right')}deg)`;
+        flash.style.transform = `rotate(${this._weaponRotation(unitData, unitData.direction || 'right')}deg)`;
         flash.style.transformOrigin = 'center center';
         el.appendChild(flash);
     }
@@ -175,7 +175,7 @@ class UnitRenderer {
         const frame = loaded ? 'crossbow_6.png' : 'crossbow_1.png';
         flash.src = `${pref}images/armor and weapon/crossbow_flash/${frame}`;
         flash.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:2;';
-        flash.style.transform = `rotate(${this._dirRotation(unitData.direction || 'right')}deg)`;
+        flash.style.transform = `rotate(${this._weaponRotation(unitData, unitData.direction || 'right')}deg)`;
         flash.style.transformOrigin = 'center center';
         el.appendChild(flash);
     }
@@ -463,6 +463,15 @@ class UnitRenderer {
     static _dirRotation(direction) {
         const map = { right: 0, down: 90, left: 180, up: 270, 'up-right': 315, 'down-right': 45, 'down-left': 135, 'up-left': 225 };
         return map[direction] || 0;
+    }
+
+    /** 塔上弓/弩的武器覆盖层可由鼠标指针连续定向；其余仍按八向。 */
+    static _weaponRotation(unitData, direction) {
+        const flexible = !!(unitData && unitData.statuses && typeof unitData.statuses.has === 'function' &&
+            unitData.statuses.has('flexible_shot'));
+        const angle = Number(unitData && unitData.aimAngle);
+        if (flexible && unitData.aimAngle !== undefined && unitData.aimAngle !== null && Number.isFinite(angle)) return angle;
+        return this._dirRotation(direction);
     }
 }
 

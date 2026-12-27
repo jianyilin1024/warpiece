@@ -6,6 +6,8 @@ class OverlayManager {
     applyPieceOverlay(pieceElement, piece, player) {
         if (!piece) return;
         UnitRenderer.render(pieceElement, piece, player);
+        const aimMgr = this.game && this.game.aimedAttackManager;
+        if (aimMgr && typeof aimMgr.restoreAimVisual === 'function') aimMgr.restoreAimVisual(piece, pieceElement);
         if (piece.type === 'ballista') {
             this._applyBallistaExtras(pieceElement, piece);
         }

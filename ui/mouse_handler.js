@@ -217,6 +217,8 @@ class MouseHandler {
     
     // 处理全局鼠标移动事件（用于框选）
     handleMouseMoveGlobal(e) {
+        // 框选拖动时也持续记录最新指针位置，供弓/弩多选定向与床弩瞄准复用。
+        this.lastMouseEvent = e;
         if (this.isSelecting) {
             // 标记为真实拖动（移动超过 5px 才算拖选）
             if (!this.isDragging) {
@@ -233,8 +235,6 @@ class MouseHandler {
             // 更新框选
             this.updateSelection(e);
         } else {
-            // 记录最后的鼠标事件（床弩指示器需要用它判断朝向）
-            this.lastMouseEvent = e;
             // 通过地图窗口管理器处理鼠标移动（坐标显示）
             if (this.game.mapWindowManager) {
                 this.game.mapWindowManager.handleMouseMove(e);

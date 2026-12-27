@@ -36,6 +36,8 @@ class AimedAttackManager {
         this.game = game;
         // 在线：本地预测期间，抑制命中级 attack 广播，改为整次瞄准射击只发一条显式 intent
         this._suppressAttackerId = null;
+        // 玩家本端枪口/弓口角度（按单位 id 记住，供权威快照重绘/换 DOM 后恢复朝向；不参与规则结算）
+        this._pointerAimByPiece = new Map();
         this._boundHandleMouseMove = this.handleMouseMove.bind(this);
         this._boundHandleClick = this.handleClick.bind(this);
         this.initEventListeners();
@@ -105,6 +107,51 @@ class AimedAttackManager {
             row: r0 + Math.round(Math.sin(rad) * maxRange),
             col: c0 + Math.round(Math.cos(rad) * maxRange)
         };
+    }
+
+    /**
+     * 可复用的指针朝向纯几何（原床弩 handleMouseMove 的坐标换算）：
+     * pieceRect 与 mapRect 均为 getBoundingClientRect()；map 的 CSS transform scale 可按原实现传入。
+     * 返回屏幕坐标系角度：0°=右，90°=下，-90°=上。
+     */
+    static pointerAngleFromRects(pieceRect, mapRect, clientX, clientY, scale = 1) {
+        if (!pieceRect || !mapRect || !Number.isFinite(clientX) || !Number.isFinite(clientY)) return null;
+        if (!(pieceRect.width > 0) || !(pieceRect.height > 0) || !(mapRect.width > 0) || !(mapRect.height > 0)) return null;
+        const s = Number(scale) > 0 ? Number(scale) : 1;
+        const cx = (pieceRect.left - mapRect.left + pieceRect.width / 2) / s;
+        const cy = (pieceRect.top - mapRect.top + pieceRect.height / 2) / s;
+        const mx = (clientX - mapRect.left) / s;
+        const my = (clientY - mapRect.top) / s;
+        return Math.atan2(my - cy, mx - cx) * (180 / Math.PI);
+    }
+
+    /** 读取真实 DOM 的武器根部/棋子中心并换算鼠标指针方向；床弩与塔上弓弩手共用这一实现。 */
+    static pointerAngle(game, piece, event) {
+        if (!game || !piece || !event || typeof document === 'undefined') return null;
+        const mapContainer = document.getElementById('map-container');
+        if (!mapContainer || typeof mapContainer.getBoundingClientRect !== 'function') return null;
+        let pieceElement = typeof game.getPieceElement === 'function' ? game.getPieceElement(piece.row, piece.col) : null;
+        if (!pieceElement && piece.occupiedCells && piece.occupiedCells.length > 1) {
+            const minRow = Math.min(...piece.occupiedCells.map(c => c.row));
+            const minCol = Math.min(...piece.occupiedCells.map(c => c.col));
+            pieceElement = typeof game.getPieceElement === 'function' ? game.getPieceElement(minRow, minCol) : null;
+        }
+        if (!pieceElement || typeof pieceElement.getBoundingClientRect !== 'function') return null;
+        const mapRect = mapContainer.getBoundingClientRect();
+        const pieceRect = pieceElement.getBoundingClientRect();
+        let scale = 1;
+        try {
+            const computed = typeof window !== 'undefined' && window.getComputedStyle ? window.getComputedStyle(mapContainer) : null;
+            const transform = computed && computed.transform;
+            if (transform && transform !== 'none') {
+                const matrix = transform.match(/matrix\(([^)]+)\)/);
+                if (matrix) {
+                    const values = matrix[1].split(',').map(parseFloat);
+                    if (Number.isFinite(values[0]) && values[0] > 0) scale = values[0];
+                }
+            }
+        } catch (_) { /* 无样式环境退回 scale=1 */ }
+        return AimedAttackManager.pointerAngleFromRects(pieceRect, mapRect, event.clientX, event.clientY, scale);
     }
 
     /* ═══════════ 2. 兵种规则与目标收集 ═══════════ */
@@ -335,6 +382,8 @@ class AimedAttackManager {
         const angle = AimedAttackManager.angleBetween(piece.row, piece.col, row, col);
         piece.aimAngle = angle;
         piece.aimTarget = { row, col };
+        this._rememberAim(piece, angle, piece.aimTarget);
+        this._rotateAimedWeaponVisual(piece, angle);
         return angle;
     }
 
@@ -362,6 +411,99 @@ class AimedAttackManager {
         if (!piece || piece.isDead) return null;
         if (!this.isFlexibleAimed(piece)) return null;
         return piece;
+    }
+
+    /**
+     * 当前选中的全部可灵活瞄准己方单位（已排除床弩；床弩由 BallistaManager 自己管理）。
+     * 单选取 selectedPiece；框选取 selectedPieces。多选只为让每把弓/弩各自指向同一鼠标指针，
+     * 不改变任何单位是否行动、消耗或结算规则。
+     */
+    getSelectedAimedPieces() {
+        const g = this.game;
+        let source = [];
+        if (g.selectedPiece) {
+            const piece = g.grid[g.selectedPiece.row] && g.grid[g.selectedPiece.row][g.selectedPiece.col];
+            if (piece) source = [piece];
+        } else if (Array.isArray(g.selectedPieces) && g.selectedPieces.length > 0) {
+            source = g.selectedPieces;
+        }
+        const seen = new Set(), out = [];
+        for (const piece of source) {
+            if (!piece || piece.isDead) continue;
+            if (piece.id != null && seen.has(piece.id)) continue;
+            if (!this.isFlexibleAimed(piece) || !this.isOwnTurn(piece)) continue;
+            if (piece.id != null) seen.add(piece.id);
+            out.push(piece);
+        }
+        return out;
+    }
+
+    _rememberAim(piece, angle, target) {
+        if (!piece || piece.id == null || !Number.isFinite(Number(angle))) return;
+        this._pointerAimByPiece.set(String(piece.id), {
+            angle: Number(angle),
+            target: target && Number.isFinite(Number(target.row)) && Number.isFinite(Number(target.col))
+                ? { row: Number(target.row), col: Number(target.col) } : null
+        });
+    }
+
+    /** 把武器覆盖层转到真实角度（弓手 .bow-flash；弩手 .crossbow-flash；其余仍是固定八向）。 */
+    _rotateAimedWeaponVisual(piece, angle, pieceElement = null) {
+        if (!piece || !Number.isFinite(Number(angle))) return false;
+        const selector = piece.type === 'archer' ? '.bow-flash' : (piece.type === 'crossbowman' ? '.crossbow-flash' : null);
+        if (!selector) return false;
+        let root = pieceElement;
+        if (!root && this.game && typeof this.game.getPieceElement === 'function') root = this.game.getPieceElement(piece.row, piece.col);
+        const overlay = root && typeof root.querySelector === 'function' ? root.querySelector(selector) : null;
+        if (!overlay || !overlay.style) return false;
+        overlay.style.transformOrigin = 'center center';
+        overlay.style.transform = `rotate(${angle}deg)`;
+        return true;
+    }
+
+    /** 权威快照/读档重绘后恢复已记录的指针朝向（旋转只是本地表现，不改服务端规则状态）。 */
+    restoreAimVisual(piece, pieceElement = null) {
+        if (!piece || !this.isFlexibleAimed(piece)) return false;
+        const rec = piece.id != null ? this._pointerAimByPiece.get(String(piece.id)) : null;
+        if (!rec) return false;
+        piece.aimAngle = rec.angle;
+        if (rec.target) piece.aimTarget = { row: rec.target.row, col: rec.target.col };
+        this._rotateAimedWeaponVisual(piece, rec.angle, pieceElement);
+        return true;
+    }
+
+    /**
+     * 塔上弓/弩的指针瞄准：武器沿真实鼠标像素方向连续旋转（不再吸附到目标格中心），
+     * 同时把该角度写入 aimAngle，空格/批量齐射仍由原 AimedAttackManager 射线规则结算。
+     */
+    aimAtPointer(piece, event) {
+        if (!piece || !this.isFlexibleAimed(piece)) return null;
+        const angle = AimedAttackManager.pointerAngle(this.game, piece, event);
+        if (angle === null || !Number.isFinite(angle)) return null;
+        const rule = this.getRule(piece);
+        const cell = this.eventToCell(event);
+        const target = cell || AimedAttackManager.endCellFor(piece.row, piece.col, angle, rule ? rule.maxRange : 12);
+        piece.aimAngle = angle;
+        piece.aimTarget = { row: target.row, col: target.col };
+        this._rememberAim(piece, angle, target);
+        this._rotateAimedWeaponVisual(piece, angle);
+        return angle;
+    }
+
+    /** 鼠标移动：所有选中的塔上弓/弩各按自己的武器中心计算，指向同一个鼠标指针。 */
+    refreshSelectedAimFromPointer(event) {
+        if (!event) return 0;
+        const pieces = this.getSelectedAimedPieces();
+        if (pieces.length === 0) return 0;
+        let updated = 0;
+        for (const piece of pieces) {
+            if (this.aimAtPointer(piece, event) !== null) updated++;
+        }
+        if (updated > 0) {
+            const sm = this.game.selectionManager;
+            if (sm && typeof sm.updateAttackIndicators === 'function') sm.updateAttackIndicators();
+        }
+        return updated;
     }
 
     /** 该单位此刻是否显示瞄准射线（弩手未上弦时不显示；其余灵活射击单位常显） */
@@ -425,19 +567,7 @@ class AimedAttackManager {
     }
 
     handleMouseMove(event) {
-        const piece = this.getSelectedAimedPiece();
-        if (!piece || !this.isOwnTurn(piece)) return false;
-        const cell = this.eventToCell(event);
-        if (!cell) return false;
-        // 点在自己所在格不改变瞄准
-        if (cell.row === piece.row && cell.col === piece.col) return false;
-        if (piece.aimTarget && piece.aimTarget.row === cell.row && piece.aimTarget.col === cell.col) {
-            if (this.canShowAim(piece)) this.showAimIndicators(piece);
-            return true;
-        }
-        this.aimAtCell(piece, cell.row, cell.col);
-        if (this.canShowAim(piece)) this.showAimIndicators(piece);
-        return true;
+        return this.refreshSelectedAimFromPointer(event) > 0;
     }
 
     handleClick(event) {
@@ -455,7 +585,8 @@ class AimedAttackManager {
         const cell = this.eventToCell(event);
         if (!cell) return false;
         if (cell.row === piece.row && cell.col === piece.col) return false;
-        this.aimAtCell(piece, cell.row, cell.col);
+        // 与床弩一致：点击鼠标所在格时也采用当前指针的精确方向（武器一直在跟指针，不能点击瞬间跳回格心）。
+        if (this.aimAtPointer(piece, event) === null) this.aimAtCell(piece, cell.row, cell.col);
         return this.fireAtCurrentAim(piece);
     }
 

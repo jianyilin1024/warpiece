@@ -132,46 +132,12 @@ class BallistaManager extends UnitManager {
         
         const piece = this.game.grid[this.game.selectedPiece.row]?.[this.game.selectedPiece.col];
         if (!piece || piece.type !== 'ballista') return;
-        
-        let pieceElement = this.game.getPieceElement(piece.row, piece.col);
-        
-        if (!pieceElement && piece.occupiedCells && piece.occupiedCells.length > 1) {
-            const minRow = Math.min(...piece.occupiedCells.map(c => c.row));
-            const minCol = Math.min(...piece.occupiedCells.map(c => c.col));
-            pieceElement = this.game.getPieceElement(minRow, minCol);
-        }
-        
-        if (!pieceElement) return;
-        
-        const mapContainer = document.getElementById('map-container');
-        if (!mapContainer) return;
-        
-        const mapRect = mapContainer.getBoundingClientRect();
-        const pieceRect = pieceElement.getBoundingClientRect();
-        
-        let scale = 1;
-        const computedStyle = window.getComputedStyle(mapContainer);
-        const transform = computedStyle.transform;
-        if (transform && transform !== 'none') {
-            const matrix = transform.match(/matrix\(([^)]+)\)/);
-            if (matrix) {
-                const values = matrix[1].split(',').map(parseFloat);
-                scale = values[0];
-            }
-        }
-        
-        const pieceWidth = pieceRect.width;
-        const pieceHeight = pieceRect.height;
-        
-        const pieceCenterX = (pieceRect.left - mapRect.left + pieceWidth / 2) / scale;
-        const pieceCenterY = (pieceRect.top - mapRect.top + pieceHeight / 2) / scale;
-        
-        const mouseX = (event.clientX - mapRect.left) / scale;
-        const mouseY = (event.clientY - mapRect.top) / scale;
-        
-        const angle = Math.atan2(mouseY - pieceCenterY, mouseX - pieceCenterX);
-        const degrees = angle * (180 / Math.PI);
-        
+
+        // 指针→武器中心的角度换算已抽到 AimedAttackManager；塔上弓手/弩手复用同一份实现。
+        if (typeof AimedAttackManager === 'undefined' || typeof AimedAttackManager.pointerAngle !== 'function') return;
+        const degrees = AimedAttackManager.pointerAngle(this.game, piece, event);
+        if (degrees === null || !Number.isFinite(degrees)) return;
+
         piece.crossbowRotation = degrees;
         this.rotation = degrees;
         this._rotateHeadVisual(piece, degrees);
