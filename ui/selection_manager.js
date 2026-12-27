@@ -147,7 +147,7 @@ class SelectionManager {
         eventBus.emit('selection:clear', {});
     }
     
-    batchSelect(pieces) {
+    batchSelect(pieces, options = {}) {
         this.clearSelection();
         
         this.game.selectedPieces = [...pieces];
@@ -174,7 +174,8 @@ class SelectionManager {
         
         this.showAttackIndicatorsForMultiple(pieces);
         
-        eventBus.emit('batch:select', { pieces });
+        // 框选拖动中可静默更新集合，由 MouseHandler 在抬起时只发一次音效/提示事件。
+        if (!options.silent) eventBus.emit('batch:select', { pieces });
     }
     
     showAttackIndicators(piece) {

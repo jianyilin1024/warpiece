@@ -90,6 +90,13 @@ class AttackManager {
                 });
                 continue;
             }
+            // 斗将：双方仅可彼此造成/承受伤害。第三方（或无来源）直接攻击绑定单位时整格无效，
+            // 不能扣血/护甲/盾，也不能附加火焰、眩晕、冲击等派生状态。
+            if (validation.entityType === 'unit' && this.game.persistentEffectManager &&
+                !this.game.persistentEffectManager.canDamage(attacker, validation.entity)) {
+                results.hits.push({ row, col, entity: null, entityType: null, damage: 0, killed: false, blocked: true, reason: 'duel_bound' });
+                continue;
+            }
             const hitEntityId = validation.entity && validation.entity.id != null ? String(validation.entity.id) : '';
             if (hitEntityId && hitEntities.has(hitEntityId)) {
                 results.hits.push({ row, col, entity: validation.entity, entityType: validation.entityType, damage: 0, killed: false, blocked: true, reason: 'duplicate_cell' });
@@ -250,6 +257,7 @@ class AttackManager {
         // 阵型攻击格常是空中心/2x2 的一角：从成员中找攻击者代表，供盾牌方向判定与冲击使用
         const attacker = this._findFormationAttacker(attackPositions, attackingPlayer)
             || (attackPositions[0] ? this.game.grid[attackPositions[0].row]?.[attackPositions[0].col] : null);
+        const duelFx = this.game.persistentEffectManager;
 
         for (const pos of attackPositions) {
             let col = pos.col;
@@ -265,6 +273,7 @@ class AttackManager {
                 // ★ 统一守卫：必须存活、敌方
                 if (targetPiece.isDead || targetPiece.health <= 0) continue;
                 if (targetPiece.player === attackingPlayer) continue;
+                if (duelFx && !duelFx.canDamage(attacker, targetPiece)) continue;
             }
 
             // 已攻击过该格？
@@ -287,6 +296,7 @@ class AttackManager {
                 if (shieldTarget.shieldMode !== 'erected' || !shieldTarget.shield) continue;
                 const shieldHealth = shieldTarget.shield.health !== undefined ? shieldTarget.shield.health : shieldTarget.shield;
                 if (!(shieldHealth > 0)) continue;
+                if (duelFx && !duelFx.canDamage(attacker, shieldTarget)) continue;
 
                 const shieldHit = this._processShieldHit(
                     shieldTarget, attacker, attackPower,
@@ -357,6 +367,12 @@ class AttackManager {
     // ════════════════════════════════════════════
 
     _processUnitHit(piece, attacker, baseDamage, attackingPlayer, config) {
+        // 斗将屏障必须早于骑士首击免疫/护盾/斧兵破甲/火焰与广播：被拦下的外袭不是一次命中，
+        // 不消耗免疫或护盾，也不向在线权威发一个“生效攻击”意图。
+        const duelFx = this.game && this.game.persistentEffectManager;
+        if (duelFx && !duelFx.canDamage(attacker, piece)) {
+            return { entity: null, entityType: null, damage: 0, killed: false, blocked: true, reason: 'duel_bound' };
+        }
         const {
             isRangedAttack, armorPenetration,
             skipArmor, skipArmorPenetration, showVisualEffect,
@@ -647,6 +663,8 @@ class AttackManager {
             damage: 0, killed: false, shieldDamaged: false, shieldInfo: null
         };
         if (!shieldBearer || !shieldBearer.shield) return none;
+        const duelFx = this.game && this.game.persistentEffectManager;
+        if (duelFx && !duelFx.canDamage(attacker, shieldBearer)) return none;
 
         let shieldDamage = Number(baseDamage);
         if (!Number.isFinite(shieldDamage)) shieldDamage = 0;
@@ -757,6 +775,9 @@ class AttackManager {
 
     _applyDamageToPiece(piece, damage, attacker, options = {}) {
         if (!piece || damage <= 0) return { actualDamage: 0 };
+        // 最低层兜底：直接调用伤害管线（阵型/战报/脚本）同样受斗将关系约束。
+        const duelFx = this.game && this.game.persistentEffectManager;
+        if (duelFx && !duelFx.canDamage(attacker, piece)) return { actualDamage: 0, blockedByDuel: true };
 
         const {
             isRangedAttack = false,
@@ -900,6 +921,8 @@ class AttackManager {
         } = config;
         const damageOptions = { isRangedAttack, skipArmor, skipArmorPenetration, armorPenetration: extraArmorPenetration };
         const none = { actualDamage: 0, tempHealthDamage: 0, shieldInfo: null, absorbedByShield: 0 };
+        const duelFx = this.game && this.game.persistentEffectManager;
+        if (duelFx && !duelFx.canDamage(attacker, targetPiece)) return none;
 
         if (!this.game.battleManager) {
             const r = this._applyDamageToPiece(targetPiece, damage, attacker, damageOptions);
@@ -907,6 +930,8 @@ class AttackManager {
         }
 
         const shieldBearer = this.game.battleManager.checkShieldProtection(targetPiece, attacker);
+        // 绑定中的盾兵也不得被非斗将对手借“打受保护友军”削盾。
+        if (shieldBearer && duelFx && !duelFx.canDamage(attacker, shieldBearer)) return none;
         if (!shieldBearer || (attacker && attacker.type === 'armor_destroyer')) {
             // 没有盾牌 / 破甲锥无视盾牌
             const r = this._applyDamageToPiece(targetPiece, damage, attacker, damageOptions);

@@ -14,6 +14,8 @@ class MouseHandler {
         this.selectionStart = { x: 0, y: 0 };
         this.selectionEnd = { x: 0, y: 0 };
         this.selectionBox = null;
+        // 一次拖框手势只发一次 batch:select（拖动过程中静默更新高亮/指示器）
+        this._pendingBatchSelectSound = false;
         
         // 记录最后的鼠标事件
         this.lastMouseEvent = null;
@@ -189,6 +191,7 @@ class MouseHandler {
 
         this.isSelecting = true;
         this.isDragging = false;
+        this._pendingBatchSelectSound = false;
 
         // 获取地图容器相对于视口的位置
         const gameContainer = document.querySelector('.game-container');
@@ -247,8 +250,13 @@ class MouseHandler {
         if (this.isSelecting) {
             if (this.isDragging) {
                 // 真实拖动框选 → 结束选择，标记为"刚完成框选"
+                const finalPieces = (this.game.selectedPieces || []).slice();
                 this.endSelection();
                 this.updateSelectedUnitsAttackIndicators();
+                if (finalPieces.length > 0 && this._pendingBatchSelectSound) {
+                    eventBus.emit('batch:select', { pieces: finalPieces });
+                }
+                this._pendingBatchSelectSound = false;
                 this.game.justDidBoxSelection = true;
                 setTimeout(() => {
                     this.game.justDidBoxSelection = false;
@@ -405,9 +413,17 @@ class MouseHandler {
             }
         }
 
-        // 清除之前的选择效果并应用新的选择
-        this.clearSelectionEffect();
-        this.game.selectionManager.batchSelect(newSelectedPieces);
+        // 拖动中集合可能每帧变化：高亮/指示器实时更新，但不每帧触发 batch:select 音效。
+        // 只有抬起鼠标完成一次框选手势时，handleMouseUp 才广播一次 unit_select。
+        this._pendingBatchSelectSound = newSelectedPieces.length > 0;
+        const prev = this.game.selectedPieces || [];
+        const same = !this.game.selectedPiece && prev.length === newSelectedPieces.length &&
+            prev.every((p, i) => p && p === newSelectedPieces[i]);
+        // 空集合仍按旧约定通知选择管理器清一次；非空且集合未变时无需每帧重建高亮。
+        if (!same || newSelectedPieces.length === 0) {
+            this.clearSelectionEffect();
+            this.game.selectionManager.batchSelect(newSelectedPieces, { silent: true });
+        }
     }
 
     // 添加选择效果

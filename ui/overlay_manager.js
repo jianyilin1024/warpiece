@@ -8,6 +8,9 @@ class OverlayManager {
         UnitRenderer.render(pieceElement, piece, player);
         const aimMgr = this.game && this.game.aimedAttackManager;
         if (aimMgr && typeof aimMgr.restoreAimVisual === 'function') aimMgr.restoreAimVisual(piece, pieceElement);
+        // 新 DOM（权威快照/重绘/改兵种）必须重新带出斗将专属标记；不能只依赖开局那一次持久效果刷新。
+        const pem = this.game && this.game.persistentEffectManager;
+        if (pem && typeof pem.applyDuelPieceVisual === 'function') pem.applyDuelPieceVisual(pieceElement, piece);
         if (piece.type === 'ballista') {
             this._applyBallistaExtras(pieceElement, piece);
         }

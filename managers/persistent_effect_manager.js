@@ -88,6 +88,24 @@ class PersistentEffectManager {
     isScorchingSunActive() { return this._active('scorchingSun', this.currentRound); }
     isReinforcementsActive() { return this._active('reinforce', this.currentRound); }
     isDuelActive() { return !!(this.state.duel && this.state.duel.active && this.state.duel.pairIds && this.state.duel.pairIds.length === 2); }
+    isDuelBound(piece) {
+        if (!piece || piece.isStructure || piece.isDead) return false;
+        return !!(this.isDuelActive() && piece.id != null && this.state.duel.pairIds.indexOf(String(piece.id)) !== -1);
+    }
+    /** 纯视觉的“斗将”标记；规则仍以 state.duel.pairIds + canDamage 为准，不往 piece.statuses 写持久状态。 */
+    applyDuelPieceVisual(pieceElement, piece) {
+        if (!pieceElement || !pieceElement.classList) return false;
+        const bound = this.isDuelBound(piece);
+        pieceElement.classList.toggle('duel-bound', bound);
+        if (bound) {
+            pieceElement.dataset.duelLabel = this._unitDisplayName(piece);
+            pieceElement.dataset.duelState = '斗将';
+        } else {
+            delete pieceElement.dataset.duelLabel;
+            delete pieceElement.dataset.duelState;
+        }
+        return bound;
+    }
     isDayNightReversed(round = this.currentRound) { const d=this.state.dayNightReversal; return !!(d.active && d.cycleStart != null && round >= d.cycleStart && round <= d.cycleEnd); }
     getMoveSpeed(unit) {
         if (!unit) return 0; const base = Number(unit.moveSpeed) || 0; if (base <= 0) return 0;
@@ -227,13 +245,13 @@ class PersistentEffectManager {
 
     /* ── 纯视觉（不进逻辑/不写存档） ── */
     _unitDisplayName(unit) {
-        if(!unit)return '未知单位'; const def=(typeof UNIT_DATA!=='undefined'&&UNIT_DATA[unit.type])||{}; return '玩家'+(Number(unit.player)===2?2:1)+' '+(def.name||unit.type||'单位');
+        if(!unit)return '未知单位'; const def=(typeof UNIT_DATA!=='undefined'&&UNIT_DATA[unit.type])||{}; const role='玩家'+(Number(unit.player)===2?2:1)+' '+(def.name||unit.type||'单位'); const name=String(unit.name||'').trim(); return name?role+'「'+name+'」':role;
     }
     getDuelGuidance() {
         if(!this.isDuelActive()||!this.game.unitRegistry||!this.game.unitRegistry.getById)return null; const d=this.state.duel; const a=this.game.unitRegistry.getById(d.pairIds[0]),b=this.game.unitRegistry.getById(d.pairIds[1]); if(!a||!b)return null; const started=Number(d.startedRound)||this.currentRound; const deadline=started+5; const remaining=Math.max(0,deadline-this.currentRound); const names=[this._unitDisplayName(a),this._unitDisplayName(b)]; return {pairIds:[a.id,b.id],startedRound:started,deadline,remaining,short:names.join(' ⚔ '),detail:'斗将绑定：'+names.join(' ⚔ ')+' · 只可彼此造成/承受伤害 · 每回合己方绑定单位未移动受罚 · 距强制移师还剩 '+remaining+' 大轮（第'+deadline+'轮开始）'};
     }
     _applyDuelGuidance() {
-        if(typeof document==='undefined'||!document.body)return; const g=this.game; const s=this.isDuelActive()?this.getDuelGuidance():null; let hud=document.getElementById('duel-guidance-hud'); if(s){ if(!hud){hud=document.createElement('div');hud.id='duel-guidance-hud';hud.setAttribute('aria-live','polite');document.body.appendChild(hud);} hud.textContent='⚔ '+s.detail; hud.style.display='block'; } else if(hud){hud.style.display='none';hud.textContent='';} if(g&&g.unitRegistry){ for(const p of g.unitRegistry.getAll()){ const el=g.getPieceElement?g.getPieceElement(p.row,p.col):null; if(!el)continue; const bound=!!(s&&s.pairIds.indexOf(String(p.id))!==-1); el.classList.toggle('duel-bound',bound); if(bound)el.dataset.duelLabel=this._unitDisplayName(p); else delete el.dataset.duelLabel; } }
+        if(typeof document==='undefined'||!document.body)return; const g=this.game; const s=this.isDuelActive()?this.getDuelGuidance():null; let hud=document.getElementById('duel-guidance-hud'); if(s){ if(!hud){hud=document.createElement('div');hud.id='duel-guidance-hud';hud.setAttribute('aria-live','polite');document.body.appendChild(hud);} hud.textContent='⚔ '+s.detail; hud.style.display='block'; } else if(hud){hud.style.display='none';hud.textContent='';} if(g&&g.unitRegistry){ for(const p of g.unitRegistry.getAll()){ const el=g.getPieceElement?g.getPieceElement(p.row,p.col):null; if(el)this.applyDuelPieceVisual(el,p); } }
     }
     refreshVisuals() {
         if(typeof document==='undefined' || !document.body) return;
@@ -241,10 +259,16 @@ class PersistentEffectManager {
             const g=this.game; const map=document.getElementById('map-container');
             if(map){ map.classList.toggle('effect-rain',this.isRainActive()); map.classList.toggle('effect-scorching-sun',this.isScorchingSunActive()); map.classList.toggle('effect-wind',this.isWindActive()); map.dataset.windDirection=this.isWindActive()?this.state.wind.direction:''; }
             document.body.classList.toggle('effect-rain',this.isRainActive()); document.body.classList.toggle('effect-scorching-sun',this.isScorchingSunActive()); document.body.classList.toggle('effect-wind',this.isWindActive());
-            if(this.isDuelActive() && g.unitRegistry){ const pair=this.state.duel.pairIds; for(const p of g.unitRegistry.getAll()){ const el=g.getPieceElement?g.getPieceElement(p.row,p.col):null; if(el) el.classList.toggle('duel-bound',pair.indexOf(String(p.id))!==-1); } }
+            if(g.unitRegistry){ for(const p of g.unitRegistry.getAll()){ const el=g.getPieceElement?g.getPieceElement(p.row,p.col):null; if(el) this.applyDuelPieceVisual(el,p); } }
             let hud=document.getElementById('persistent-effects-hud'); if(!hud && (this.isRainActive()||this.isWindActive()||this.isScorchingSunActive()||this.isReinforcementsActive()||this.isDuelActive()||this.isDayNightReversed())){ hud=document.createElement('div'); hud.id='persistent-effects-hud'; hud.setAttribute('aria-live','polite'); document.body.appendChild(hud); }
             if(hud){ const tags=[]; if(this.isRainActive())tags.push('🌧️ 求雨 至第'+this.state.rain.expiresRound+'轮'); if(this.isWindActive())tags.push('🌬️ 烈风 '+this.state.wind.direction+' 至第'+this.state.wind.expiresRound+'轮'); if(this.isScorchingSunActive())tags.push('🌞 烈日 至第'+this.state.scorchingSun.expiresRound+'轮'); if(this.isReinforcementsActive())tags.push('🚩 整军待援 至第'+this.state.reinforce.expiresRound+'轮'); if(this.isDuelActive())tags.push('⚔️ 斗将 '+this.state.duel.pairIds.length); if(this.isDayNightReversed())tags.push('🌗 日月倒悬'); hud.textContent=tags.join(' · '); hud.style.display=tags.length?'block':'none'; }
         }catch(_){/* 纯视觉失败不影响规则 */}
         try { this._applyDuelGuidance(); } catch (_) {}
+        try {
+            if(this.game.displayManager && typeof this.game.displayManager.updateUnitInfo==='function' && this.game.selectedPiece){
+                const sp=this.game.grid[this.game.selectedPiece.row]&&this.game.grid[this.game.selectedPiece.row][this.game.selectedPiece.col];
+                if(sp) this.game.displayManager.updateUnitInfo(sp);
+            }
+        } catch (_) {}
     }
 }

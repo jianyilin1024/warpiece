@@ -306,7 +306,11 @@ class DisplayManager {
         const statusContainer = domCache.get('status-container');
         if (!statusContainer) return;
         
-        const statusInfo = this.game.statusManager.getStatusDisplayInfo(piece);
+        const statusInfo = this.game.statusManager.getStatusDisplayInfo(piece).slice();
+        const present = this.game.persistentEffectManager;
+        if (present && typeof present.isDuelBound === 'function' && present.isDuelBound(piece)) {
+            statusInfo.unshift({ type: 'duel', name: '斗将', value: null });
+        }
         
         if (statusInfo.length === 0) {
             statusContainer.innerHTML = '<div class="status-empty">无状态</div>';
@@ -316,6 +320,7 @@ class DisplayManager {
         statusContainer.innerHTML = '';
         
         const statusConfig = {
+            'duel': { name: '斗将', effect: '仅参与斗将的双方可互相造成/承受伤害；其他单位的攻击无效。每回合未移动的绑定单位受未战之罚，期满将传至中线两侧并解除。' },
             'flexible_attack': { name: '灵活攻击', effect: '允许在次方向攻击' },
             'flexible_shot': { name: '灵活射击', effect: '取消攻击范围，改为射击射程内距离自己最近的单位' },
             'magic_attack': { name: '魔法攻击', effect: '造成的伤害无视护甲' },
