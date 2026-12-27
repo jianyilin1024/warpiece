@@ -2377,7 +2377,13 @@ class MovementManager {
         piece.row = toRow;
         piece.col = toCol;
         
-        this.slidePiece(fromRow, fromCol, toRow, toCol, piece);
+        // 强制位移只属于触发它的攻击/卡牌意图重放，绝不能把被推走的单位另发成它自己的 move。
+        const sync = this.game.onlineSync;
+        if (sync && typeof sync.suppressMoveIntents === 'function') {
+            sync.suppressMoveIntents(() => this.slidePiece(fromRow, fromCol, toRow, toCol, piece));
+        } else {
+            this.slidePiece(fromRow, fromCol, toRow, toCol, piece);
+        }
         return true;
     }
     

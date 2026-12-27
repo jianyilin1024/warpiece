@@ -238,6 +238,19 @@ class KnightManager extends UnitManager {
 
         const oldMode = piece.attackMode || 'normal';
         piece.attackMode = oldMode === 'normal' ? 'extended' : 'normal';
+        // 联机权威：攻击模式影响之后移动自动攻击的范围，必须进入服务端状态；
+        // 旧实现只改本地字段，下一张快照会把模式重置，长距突刺的伤害/命中被判非法。
+        const g = this.game;
+        if (!g.isServerMode && g.isOnlineMode && g.authorityMode &&
+            g.onlineBattle && g.onlineBattle.connected &&
+            typeof g.onlineBattle.sendIntent === 'function' &&
+            !(g.onlineSync && g.onlineSync._receiving)) {
+            g.onlineBattle.sendIntent({
+                type: 'toggleAttackMode',
+                from: { row: piece.row, col: piece.col },
+                mode: piece.attackMode
+            });
+        }
 
         const modeName = piece.attackMode === 'extended' ? '长距突刺' : '冲锋攻击';
         const rangeInfo = piece.attackMode === 'extended' ? '1-4格' : '1-3格';

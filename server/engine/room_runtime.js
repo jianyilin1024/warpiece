@@ -212,7 +212,8 @@ function createRoomRuntime(room, deps, opts) {
             || intent.type === 'discardCard'
             || intent.type === 'deletePiece'
             || intent.type === 'toggleShield' || intent.type === 'toggleCavalry'
-            || intent.type === 'ballistaWind';
+            || intent.type === 'toggleAttackMode' || intent.type === 'reinforcePlace'
+            || intent.type === 'ballistaWind' || intent.type === 'crossbowWind';
         const drifted = match.seq - room.lastSnapshotSeq >= SNAPSHOT_EVERY_INTENTS;
         if (boundary || drifted || match.finished) {
             sendSnapshot(boundary ? 'turn' : (match.finished ? 'game_over' : 'sync'));

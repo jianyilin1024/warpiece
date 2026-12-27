@@ -538,6 +538,7 @@ class AuthoritativeMatch {
             case 'surrender': return this._doSurrender(pid);
             case 'endTurn': return this._doEndTurn(pid);
         case 'prepPlace': return this._doPrepPlace(pid, intent);
+        case 'reinforcePlace': return this._doReinforcePlace(pid, intent);
         case 'prepPlaceBuilding': return this._doPrepPlaceBuilding(pid, intent);
         case 'setLoadout': return this._doSetLoadout(pid, intent);
             case 'prepReady': return this._doPrepReady(pid);
@@ -546,6 +547,7 @@ class AuthoritativeMatch {
             case 'crossbowWind': return this._doCrossbowWind(pid, intent);
             case 'toggleShield': return this._doToggleShield(pid, intent);
             case 'toggleCavalry': return this._doToggleCavalry(pid, intent);
+            case 'toggleAttackMode': return this._doToggleAttackMode(pid, intent);
             case 'drawCard': return this._doDrawCard(pid);
             case 'chooseCardDraft': return this._doChooseCardDraft(pid, intent);
             case 'publicEventBid': return this._doPublicEventBid(pid, intent);
@@ -801,6 +803,18 @@ class AuthoritativeMatch {
         };
     }
 
+    /** 在线骑士攻击模式：normal（3格扇形）/ extended（4格直线）；空格切换零成本，进入权威状态。 */
+    _doToggleAttackMode(pid, intent) {
+        const from = intent.from || {};
+        const piece = this._ownedPieceAt(pid, from.row, from.col);
+        if (!piece) return { code: 'no_piece', error: '该格没有你的单位' };
+        if (piece.type !== 'knight') return { code: 'bad_unit', error: '该单位不是骑士' };
+        const oldMode = piece.attackMode === 'extended' ? 'extended' : 'normal';
+        const mode = oldMode === 'normal' ? 'extended' : 'normal';
+        piece.attackMode = mode;
+        return { ok: true, pieceId: piece.id, fromMode: oldMode, mode, attackMode: mode };
+    }
+
     /** 投降：服务端标记结束并广播给双方，对手自动获胜 */
     _doSurrender(pid) {
         const winner = pid === 1 ? 2 : 1;
@@ -1008,12 +1022,26 @@ class AuthoritativeMatch {
             case 'axe_warrior':
             case 'armor_destroyer':
             case 'spearman':
-            case 'strongman':
                 if (mgr && typeof mgr.executeAttack === 'function') {
                     if (this._isInManagerRange(mgr, piece, target) === false) return false;
                     return mgr.executeAttack(piece) !== false;
                 }
                 break;
+
+            // 壮汉：投掷阵的 target 必须是 checkPushFormation 给出的真实目标；
+            // 斜向阵则必须是 getAttackTargets 当前目标。两种情况都只由一次 attack intent 重放位移/伤害。
+            case 'strongman': {
+                if (!mgr || typeof mgr.executeAttack !== 'function') break;
+                const pushFormation = typeof mgr.checkPushFormation === 'function' ? mgr.checkPushFormation(piece) : null;
+                if (pushFormation) {
+                    const list = Array.isArray(pushFormation) ? pushFormation : [pushFormation];
+                    if (!list.some(pt => pt && pt.targetRow === target.row && pt.targetCol === target.col)) return false;
+                    return mgr.executeAttack(piece) !== false;
+                }
+                const targets = typeof mgr.getAttackTargets === 'function' ? mgr.getAttackTargets(piece) : [];
+                if (!Array.isArray(targets) || !targets.some(pt => pt && pt.row === target.row && pt.col === target.col)) return false;
+                return mgr.executeAttack(piece) !== false;
+            }
 
             // 床弩：只有三段装填完成（state=3）才能发射；发射消耗 8 金币
             case 'ballista': {
@@ -1873,6 +1901,13 @@ class AuthoritativeMatch {
                     return { ok: false, code: 'illegal_cavalry_toggle', error: '轻骑兵模式切换没有生效' };
                 }
                 return { ok: true, accepted: { pieceId: outcome.pieceId, cavalryMode: outcome.cavalryMode, previousMode: outcome.fromMode, ap: after.ap } };
+            }
+            case 'toggleAttackMode': {
+                const p = outcome && outcome.pieceId ? this.unitById(outcome.pieceId) : null;
+                if (!p || !outcome || p.attackMode !== outcome.mode || outcome.fromMode === outcome.mode) {
+                    return { ok: false, code: 'illegal_attack_mode', error: '骑士攻击模式切换没有生效' };
+                }
+                return { ok: true, accepted: outcome };
             }
             case 'surrender': {
                 if (!this.finished || !this.winner || Number(this.winner) === Number(outcome && outcome.player)) {

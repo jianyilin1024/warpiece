@@ -9,6 +9,8 @@ class OnlineSyncManager {
         // 移动会同步触发骑士/学徒自动攻击；服务端重放 move/moveGroup 时已结算，
         // 客户端不得再把这些自动命中另发成独立 attack intent（会被权威拒绝并回滚）。
         this._suppressAttackIntents = false;
+        // 强制位移（壮汉冲击/投掷等）是某次 attack/卡牌意图的派生结果，不能把被移动单位另发成 move 意图。
+        this._suppressMoveIntents = false;
     }
 
     /** 在 fn 执行期间抑制「由移动重放派生」的自动攻击广播，只保留移动/旋转意图本身。 */
@@ -17,6 +19,14 @@ class OnlineSyncManager {
         this._suppressAttackIntents = true;
         try { return typeof fn === 'function' ? fn() : undefined; }
         finally { this._suppressAttackIntents = prev; }
+    }
+
+    /** 在 fn 执行期间抑制派生强制位移的 move_piece 广播；调用方负责发送触发它的主意图。 */
+    suppressMoveIntents(fn) {
+        const prev = this._suppressMoveIntents;
+        this._suppressMoveIntents = true;
+        try { return typeof fn === 'function' ? fn() : undefined; }
+        finally { this._suppressMoveIntents = prev; }
     }
 
     /**

@@ -138,13 +138,10 @@ class StrongmanManager extends UnitManager {
     }
     
     executeAttack(piece) {
-        if (!this.canAttack(piece)) return false;
-        
+        if (!piece || piece.type !== 'strongman') return false;
+        if (piece.player !== this.game.playerManager.currentPlayerId) return false;
+        if (this.game.statusManager.isStunned(piece)) return false;
         const pieceKey = piece.id;
-        if (this.usedThisTurn.has(pieceKey)) {
-            return false;
-        }
-        
         const pushFormation = this.checkPushFormation(piece);
         if (pushFormation) {
             const pusherFormationIds = piece.formations ? Array.from(piece.formations.keys()).filter(id => id.startsWith('strongman_throw')) : [];
@@ -166,6 +163,10 @@ class StrongmanManager extends UnitManager {
             }
             
             return result;
+        }
+        if (!this.canAttack(piece)) return false;
+        if (this.usedThisTurn.has(pieceKey)) {
+            return false;
         }
         
         const diagonalFormation = this.checkDiagonalFormation(piece);
@@ -233,6 +234,17 @@ class StrongmanManager extends UnitManager {
             return this.game.checkShieldProtection(target, attacker);
         }
         return null;
+    }
+
+    /** 联机权威：投掷/推击本身是一次 attack 意图（位移由服务端重放 executeThrowAction 产生）。 */
+    _sendThrowAttackIntent(pusher, targetRow, targetCol) {
+        const g = this.game;
+        if (!pusher || !g || g.isServerMode || !g.isOnlineMode || !g.authorityMode) return false;
+        if (g.onlineSync && g.onlineSync._receiving) return false;
+        const ob = g.onlineBattle;
+        if (!ob || !ob.connected || typeof ob.sendIntent !== 'function') return false;
+        ob.sendIntent({ type: 'attack', from: { row: pusher.row, col: pusher.col }, target: { row: targetRow, col: targetCol } });
+        return true;
     }
     
     executeThrowAction(pushFormation) {
@@ -480,6 +492,16 @@ class StrongmanManager extends UnitManager {
         if (targetWouldEnterMountain || blockerWouldEnterMountain) {
             return false;
         }
+
+        const pusher = pushFormation.pusher || (Array.isArray(pushFormation) && pushFormation.length > 0 ? pushFormation[0].pusher : null);
+        const currentPlayerId = this.game.playerManager.currentPlayerId;
+        const currentPoints = this.game.playerManager.getActionPoints(currentPlayerId);
+        if (pusher && currentPoints < 2) {
+            if (this.game.displayManager) this.game.displayManager.showMessage('行动点不足！壮汉投掷需要 2 行动点');
+            return false;
+        }
+        // 先登记唯一一次 attack 意图，再执行本地乐观位移；被推单位不会再经 forceMovePiece 误发 move。
+        this._sendThrowAttackIntent(pusher, targetRow, targetCol);
         
         // 落点预检通过后再统一执行：先推被挤开的单位，再移动被投掷目标（与原先顺序一致）。
         for (const m of pendingBlockerMoves) {
@@ -489,10 +511,7 @@ class StrongmanManager extends UnitManager {
             this.safeMovePiece(target, target.row, target.col, actualFinalRow, actualFinalCol);
         }
         
-        const pusher = pushFormation.pusher || (Array.isArray(pushFormation) && pushFormation.length > 0 ? pushFormation[0].pusher : null);
-        const currentPlayerId = this.game.playerManager.currentPlayerId;
-        const currentPoints = this.game.playerManager.getActionPoints(currentPlayerId);
-        if (pusher && currentPoints >= 2) {
+        if (pusher) {
             this.game.playerManager.consumeActionPoints(currentPlayerId, 2);
         }
         
