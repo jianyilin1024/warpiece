@@ -228,11 +228,21 @@ class AimedAttackManager {
                 continue;
             }
 
+            // 城墙是实体屏障：无论敌我、也无论垛口朝向，射线击中墙面即停止；
+            // 床弩的贯穿只能穿过单位/基地/训练营，不能穿墙（盾牌在其上方已先行拦截）。
+            let wallHere = null;
+            try {
+                const st = g.fortificationManager && typeof g.fortificationManager.getStructureAt === 'function'
+                    ? g.fortificationManager.getStructureAt(row, col) : null;
+                if (st && st.type === 'wall' && !st.isDestroyed && !(Number(st.health) <= 0)) wallHere = st;
+            } catch (_) { /* ignore */ }
+
             const targetPiece = g.grid[row] && g.grid[row][col];
             if (targetPiece && !targetPiece.isDead) {
                 if (targetPiece.player === piece.player) {
-                    // 友军不阻挡射线，也不作为目标
+                    // 友军不阻挡射线，也不作为目标；但友军所在格的城墙仍是屏障
                     cells.push(info);
+                    if (wallHere) { info.kind = 'wall'; break; }
                     continue;
                 }
                 if (targetPiece.health > 0 && this.isCellVisibleForAim(row, col)) {
@@ -240,9 +250,15 @@ class AimedAttackManager {
                     info.piece = targetPiece;
                     cells.push(info);
                     targets.push(info);
-                    if (!pierce) break;
+                    if (!pierce || wallHere) break;
                     continue;
                 }
+            }
+
+            if (wallHere) {
+                info.kind = 'wall';
+                cells.push(info);
+                break;
             }
 
             cells.push(info);

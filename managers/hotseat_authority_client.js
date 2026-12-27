@@ -6,7 +6,7 @@
  */
 (function(root){'use strict';
  class HotseatAuthorityClient {
-  constructor(game,opts){opts=opts||{};this.game=game;this.url=opts.url||null;this.hostWs=null;this.guestWs=null;this.hostOpen=false;this.guestOpen=false;this.connected=false;this.ready=false;this.authority=false;this.roomId=null;this.playerId=1;this.authoritySeq=0;this.authorityMeta=null;this.recentIntents=[];this.recentFailures=[];this._pendingIntents=[];this._seedPending=0;this._seedDone=false;this._seeding=false;this.destroyed=false;this.isHotseatAuthority=true;
+  constructor(game,opts){opts=opts||{};this.game=game;this.url=opts.url||null;this.hostWs=null;this.guestWs=null;this.hostOpen=false;this.guestOpen=false;this.connected=false;this.ready=false;this.authority=false;this.roomId=null;this.playerId=1;this.authoritySeq=0;this.authorityMeta=null;this.recentIntents=[];this.recentFailures=[];this._pendingIntents=[];this._seedPending=0;this._seedDone=false;this._seeding=false;this.destroyed=false;this.isHotseatAuthority=true;this._deferredSnapshot=null;this._lastAckSeq=0;this._lastRejectSeq=0;this.lastSnapshotSeq=0;
    this.callbacks={onAuthorityReady:null,onAuthoritySnapshot:null,onAuthorityEvents:null,onIntentAck:null,onIntentRejected:null,onConnectionChange:null,onGameOver:null,onError:null};
    this._turnHandler=()=>setTimeout(()=>this.syncSeat(),0); try{if(typeof eventBus!=='undefined'&&eventBus&&eventBus.on)eventBus.on('turn:start',this._turnHandler);}catch(_){}
   }
@@ -31,14 +31,17 @@
    case 'room_joined': break;
    case 'game_start': break;
    case 'authority_ready': if(role==='host'&&this.ready!==true){this.ready=true;this.authority=true;this.authorityMeta=d.meta||null;if(this.callbacks.onAuthorityReady)this.callbacks.onAuthorityReady(d);this._beginSeed();} break;
-   case 'hotseat_snapshot': if(role==='host'&&this._seedDone){this.authority=true;this.authoritySeq=Number(d.seq)||this.authoritySeq;if(d.snapshot&&d.snapshot.meta)this.authorityMeta=d.snapshot.meta;if(this.callbacks.onAuthoritySnapshot)this.callbacks.onAuthoritySnapshot(d);this.syncSeat();if(!this.connected){this.connected=true;if(this.callbacks.onConnectionChange)this.callbacks.onConnectionChange(true);}} break;
+   case 'hotseat_snapshot': if(role==='host'&&this._seedDone){this._onSnapshot(d);} break;
    case 'intent_ack': this._onAck(d); break;
    case 'intent_rejected': this._onRejected(d); break;
    case 'game_over': if(role==='host'&&this.callbacks.onGameOver)this.callbacks.onGameOver({winner:d.winner,authoritative:true}); break;
    case 'error': if(this.callbacks.onError)this.callbacks.onError(d);this._errorText(d); break;
   }}
   _beginSeed(){if(this._seeding)return;this._seeding=true;const g=this.game;const loadouts=(g.deploymentConfig&&g.deploymentConfig.loadouts)||{};this._seedPending=0;this._seedDone=false;for(const pid of [1,2]){const lo=loadouts[pid];if(!lo)continue;this._seedPending++;this._sendIntentForSeat(pid,{type:'setLoadout',loadout:JSON.parse(JSON.stringify(lo))},true);}if(this._seedPending===0){this._finishSeed();}}
-  _finishSeed(){this._seedDone=true;this._seeding=false;this._status('在线测试：正在获取云端权威初始状态…');this._send(this.hostWs,{type:'hotseat_test_resync'});}
+   _finishSeed(){this._seedDone=true;this._seeding=false;this._status('在线测试：正在获取云端权威初始状态…');this._send(this.hostWs,{type:'hotseat_test_resync'});}
+   _onSnapshot(d){this.authority=true;this.authoritySeq=Number(d.seq)||this.authoritySeq;if(d.snapshot&&d.snapshot.meta)this.authorityMeta=d.snapshot.meta;if(!this.connected){this.connected=true;if(this.callbacks.onConnectionChange)this.callbacks.onConnectionChange(true);}const seq=Number(d.seq)||0;if(this._pendingIntents.length){const prev=this._deferredSnapshot;if(!prev||seq>=(Number(prev.seq)||0))this._deferredSnapshot=d;return;}if(seq<this._lastAckSeq||seq<=this._lastRejectSeq)return;this._emitSnapshot(d);}
+   _emitSnapshot(d){this.lastSnapshotSeq=Math.max(this.lastSnapshotSeq,Number(d.seq)||0);if(this.callbacks.onAuthoritySnapshot)this.callbacks.onAuthoritySnapshot(d);this.syncSeat();}
+   _flushDeferredSnapshot(){const d=this._deferredSnapshot;if(!d||this._pendingIntents.length)return;this._deferredSnapshot=null;const seq=Number(d.seq)||0;if(seq<this._lastAckSeq||seq<=this._lastRejectSeq)return;this._emitSnapshot(d);}
   _sendIntentForSeat(seat,intent,track=true){const ws=Number(seat)===2?this.guestWs:this.hostWs;if(!ws||ws.readyState!==1){this._errorText({message:'在线测试连接尚未就绪，操作未上传'});return false;}if(track){this._pendingIntents.push({type:intent.type,at:Date.now()});this.recentIntents.push({at:new Date().toISOString(),type:intent.type,intent:JSON.parse(JSON.stringify(intent))});if(this.recentIntents.length>10)this.recentIntents.shift();}return this._send(ws,{type:'intent',intent});}
   sendIntent(intent){if(!intent||!intent.type||!this.ready)return false;this.syncSeat();const ok=this._sendIntentForSeat(this.playerId,intent,true);if(ok&&(intent.type==='endTurn'||intent.type==='prepSkip'))setTimeout(()=>this.syncSeat(),0);return ok;}
   sendPrepPlace(unitData){return this.sendIntent({type:'prepPlace',row:unitData.row,col:unitData.col,unitType:unitData.type,direction:unitData.direction||null});}
@@ -46,9 +49,9 @@
   sendTurnAck(){} syncGameState(){} sendGameOp(){} sendGameAction(){} sendResumeCheckpoint(){} declareGameOver(){this.sendIntent({type:'surrender'});}
   sendIntentAsSeat(pid,intent){if(!this.ready||!intent||!intent.type)return false;return this._sendIntentForSeat(Number(pid)===2?2:1,intent,true);}
   _removePending(type){if(!this._pendingIntents.length)return;let i=type?this._pendingIntents.findIndex(p=>p&&p.type===type):-1;if(i<0)i=0;this._pendingIntents.splice(i,1);}
-  _onAck(d){this._removePending(d.intentType);if(this._seeding&&d.intentType==='setLoadout'){if(this._seedPending>0)this._seedPending--;if(this._seedPending===0)this._finishSeed();return;}if(d.intentType==='setLoadout')return;this._onAckNormal(d);}
+   _onAck(d){this._removePending(d.intentType);if(d.seq!=null)this._lastAckSeq=Math.max(this._lastAckSeq,Number(d.seq)||0);if(this._seeding&&d.intentType==='setLoadout'){if(this._seedPending>0)this._seedPending--;if(this._seedPending===0)this._finishSeed();return;}if(d.intentType==='setLoadout'){this._flushDeferredSnapshot();return;}this._onAckNormal(d);this._flushDeferredSnapshot();}
   _onAckNormal(d){this.lastAck=JSON.parse(JSON.stringify(d||{}));if(!this.connected){this.connected=true;if(this.callbacks.onConnectionChange)this.callbacks.onConnectionChange(true);}if(this.callbacks.onIntentAck)this.callbacks.onIntentAck(d);this.syncSeat();}
-  _onRejected(d){this.lastReject=JSON.parse(JSON.stringify(d||{}));this._removePending(null);this.recentFailures.push({at:new Date().toISOString(),code:d.code||null,error:d.error||null,seq:d.seq!=null?d.seq:null});if(this.recentFailures.length>10)this.recentFailures.shift();if(this.callbacks.onIntentRejected)this.callbacks.onIntentRejected(d);this.syncSeat();}
+   _onRejected(d){this.lastReject=JSON.parse(JSON.stringify(d||{}));this._removePending(null);if(d.seq!=null)this._lastRejectSeq=Math.max(this._lastRejectSeq,Number(d.seq)||0);this.recentFailures.push({at:new Date().toISOString(),code:d.code||null,error:d.error||null,seq:d.seq!=null?d.seq:null});if(this.recentFailures.length>10)this.recentFailures.shift();if(this.callbacks.onIntentRejected)this.callbacks.onIntentRejected(d);this.syncSeat();this._flushDeferredSnapshot();}
   destroy(){this.destroyed=true;try{if(typeof eventBus!=='undefined'&&eventBus&&eventBus.off)eventBus.off('turn:start',this._turnHandler);}catch(_){}for(const ws of [this.hostWs,this.guestWs])try{if(ws&&ws.readyState===1)ws.close();}catch(_){}this.hostWs=null;this.guestWs=null;this.connected=false;}
  }
  root.HotseatAuthorityClient=HotseatAuthorityClient;if(typeof module!=='undefined'&&module.exports)module.exports=HotseatAuthorityClient;

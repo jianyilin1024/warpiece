@@ -6,6 +6,17 @@ class OnlineSyncManager {
         // 会重放整套兵种攻击（如破甲锥长蛇同时打两端、法师3×3、床弩贯穿），
         // 同一攻击者在同一调用栈里只应发送一条 intent，否则第二条会因 usedThisTurn 被拒并触发回滚抖动。
         this._attackIntentsThisTick = new Set();
+        // 移动会同步触发骑士/学徒自动攻击；服务端重放 move/moveGroup 时已结算，
+        // 客户端不得再把这些自动命中另发成独立 attack intent（会被权威拒绝并回滚）。
+        this._suppressAttackIntents = false;
+    }
+
+    /** 在 fn 执行期间抑制「由移动重放派生」的自动攻击广播，只保留移动/旋转意图本身。 */
+    suppressAutoAttackIntents(fn) {
+        const prev = this._suppressAttackIntents;
+        this._suppressAttackIntents = true;
+        try { return typeof fn === 'function' ? fn() : undefined; }
+        finally { this._suppressAttackIntents = prev; }
     }
 
     /**
@@ -16,6 +27,7 @@ class OnlineSyncManager {
     broadcast(op, data) {
         if (!this.game.isOnlineMode) return;
         if (this._receiving) return;
+        if (op === 'attack' && this._suppressAttackIntents) return;
         // 多选移动已经合并成一条 moveGroup 意图，逐单位 slidePiece 不再重复上报
         if (op === 'move_piece' && this._suppressMoveIntents) return;
         const ob = this.game.onlineBattle;

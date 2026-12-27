@@ -101,9 +101,16 @@
     {
       "id": "armor_step",
       "label": "甲靴踏石",
-      "use": "选中 / 单步",
+      "use": "单步 / 行军",
       "duration": 1.035,
       "file": "sfx/sfx_armor_step.ogg"
+    },
+    {
+      "id": "unit_select",
+      "label": "选中单位",
+      "use": "单击或框选单位 · 短促轻点",
+      "duration": 0.09,
+      "file": "sfx/sfx_unit_select.ogg"
     },
     {
       "id": "rain_spell",
@@ -256,7 +263,8 @@
   "eventRules": {
     "turn:start": "war_drum_horn (×0.45)",
     "preparation:complete": "war_drum_horn (×0.8)",
-    "piece:select": "armor_step (×0.32)",
+    "piece:select": "unit_select (×0.46)",
+    "batch:select": "unit_select (×0.46)",
     "piece:place": "unit_deploy (×0.8)",
     "piece:death": "swords_clash (×0.6)",
     "card:draw": "card_draw (×0.9)",
@@ -267,7 +275,7 @@
     "card:use.light_possession": "sun_blessing (×0.5)",
     "audio:cue": "arrow_hit / melee_hit / bow_release / arrow_whoosh / crossbow_wind / ballista_wind / ballista_fire / ballista_pierce / mage_cast / heal_spell / meteor_impact / building_place / banner_plant (AudioDebug.emitCue)",
     "public:event": "effective only: weather, duel, reinforcements, day/night, global events",
-    "piece:select.cavalry": "armor_step (faster)",
+    "piece:select.cavalry": "unit_select (slightly faster)",
     "card:use.war_spoils": "gold_coins"
   }
 }

@@ -3,8 +3,8 @@
  *
  * 设计要点（详见 docs/大更新_排兵布阵_2026-12-22.md）：
  *  - 军旗：每方 1 面，1×3，固定，HP100；被摧毁或该方非军旗单位全灭 → 该方失败。
- *  - 城墙：8 金、4×1、HP32；可从唯一入口面进入/离开（right=横入口左端，left=横入口右端，
- *    down=纵入口上端，up=纵入口下端）；可沿墙移动；其他面不可穿入/离开。
+ *  - 城墙：8 金、4×1、HP32；只能从唯一无垛口的长边进入/离开（right=横向·入口在下，
+ *    left=横向·入口在上，down=纵向·入口在右，up=纵向·入口在左）；可沿墙移动；其余面不可穿入/离开。
  *  - 箭塔：12 金、2×2、HP40；站在塔格上的单位获得「灵活射击」状态 + 高度 +3（离开/塔毁恢复）。
  *  - 篝火：6 金、1 格、HP12、视野 7；沿用 StructureManager.createCampfire（标准模式既有实现）。
  *  - 所有结构以 grid 内伪棋子/占位对象表示（isStructure:true）。军旗/篝火不可站立；
@@ -124,7 +124,17 @@
             return [];
         }
 
-        /** 城墙只能从长边上下：竖墙左右两侧任意墙格，横墙上下两侧任意墙格。 */
+        /** 城墙唯一入口长边：横向水平墙 right=下 / left=上；纵向竖墙 down=右 / up=左。与画中垛口对侧一致。 */
+        _wallEntrySide(structure) {
+            const cells = Array.isArray(structure && structure.cells) ? structure.cells : [];
+            if (!cells.length) return 'bottom';
+            const minC = Math.min(...cells.map(c => c.col)), maxC = Math.max(...cells.map(c => c.col));
+            const dir = structure.direction || 'right';
+            if (minC === maxC) return dir === 'up' ? 'left' : 'right';
+            return dir === 'left' ? 'top' : 'bottom';
+        }
+
+        /** 城墙只能从唯一的长边正面（无垛口侧）进入/离开；整条长边任意墙格，短边端头与背面不可。 */
         _wallEntries(structure) {
             if (!structure || structure.type !== 'wall') return [];
             const cells = Array.isArray(structure.cells) ? structure.cells.slice() : [];
@@ -132,15 +142,18 @@
             const minR = Math.min(...cells.map(c => c.row)), maxR = Math.max(...cells.map(c => c.row));
             const minC = Math.min(...cells.map(c => c.col)), maxC = Math.max(...cells.map(c => c.col));
             const out = [];
+            const side = this._wallEntrySide(structure);
             if (minC === maxC) {
+                const wallCol = side === 'left' ? minC : maxC;
+                const outsideCol = side === 'left' ? wallCol - 1 : wallCol + 1;
                 for (let r = minR; r <= maxR; r++) {
-                    out.push({ side: 'left', cell: { row: r, col: minC }, outside: { row: r, col: minC - 1 } });
-                    out.push({ side: 'right', cell: { row: r, col: maxC }, outside: { row: r, col: maxC + 1 } });
+                    out.push({ side, cell: { row: r, col: wallCol }, outside: { row: r, col: outsideCol } });
                 }
             } else {
+                const wallRow = side === 'top' ? minR : maxR;
+                const outsideRow = side === 'top' ? wallRow - 1 : wallRow + 1;
                 for (let c = minC; c <= maxC; c++) {
-                    out.push({ side: 'top', cell: { row: minR, col: c }, outside: { row: minR - 1, col: c } });
-                    out.push({ side: 'bottom', cell: { row: maxR, col: c }, outside: { row: maxR + 1, col: c } });
+                    out.push({ side, cell: { row: wallRow, col: c }, outside: { row: outsideRow, col: c } });
                 }
             }
             return out;
@@ -627,8 +640,10 @@
             }
             const entries = s.type === 'wall' ? this._wallEntries(s) : [];
             const sides = Array.from(new Set(entries.map(e => e.side)));
-            const entryHtml = sides.map(side => `<span class="fort-entry fort-entry-${side}" title="长边可进入/离开（整面任意墙格）">⇥</span>`).join('');
-            el.innerHTML = `<img class="fort-img" src="${img}" alt="${s.type}" draggable="false">${entryHtml}` +
+            const entryHtml = sides.map(side => `<span class="fort-entry fort-entry-${side}" title="无垛口长边可进入/离开（整面任意墙格）">⇥</span>`).join('');
+            // 底图横向垛口在上 / 纵向垛口在左；left 与 up 翻转画面，使无垛口的可通行侧与入口规则一致。
+            const wallFlip = s.type === 'wall' ? (s.direction === 'left' ? ' scaleY(-1)' : (s.direction === 'up' ? ' scaleX(-1)' : '')) : '';
+            el.innerHTML = `<img class="fort-img" src="${img}" alt="${s.type}" draggable="false"${wallFlip ? ` style="transform:${wallFlip.trim()}"` : ''}>${entryHtml}` +
                 `<div class="fort-hp" title="HP"><div class="fort-hp-fill" style="width:${Math.max(0, Math.min(100, s.health / s.maxHealth * 100))}%"></div></div>`;
             el.dataset.hp = String(s.health);
             el.dataset.maxHp = String(s.maxHealth);

@@ -384,6 +384,45 @@ class MovementManager {
      * @param {number} toRow - 目标行
      * @param {number} toCol - 目标列
      */
+    /** 联机权威：象兵/床弩等不走 slidePiece 的移动路径，成功改状态后必须补发同一条 move 意图。 */
+    _sendAuthorityMove(fromRow, fromCol, toRow, toCol) {
+        const g = this.game;
+        if (!g || g.isServerMode || !g.isOnlineMode || !g.authorityMode) return false;
+        const ob = g.onlineBattle;
+        if (!ob || !ob.connected || typeof ob.sendIntent !== 'function') return false;
+        if (!g.onlineSync || g.onlineSync._receiving) return false;
+        ob.sendIntent({ type: 'move', from: { row: fromRow, col: fromCol }, to: { row: toRow, col: toCol } });
+        return true;
+    }
+
+    /** 联机权威：原地转向（含移动被挡后转向、象兵拖向非当前方向）同步 rotate 意图。 */
+    _sendAuthorityRotate(piece, direction) {
+        const g = this.game;
+        if (!g || g.isServerMode || !g.isOnlineMode || !g.authorityMode || !piece) return false;
+        const ob = g.onlineBattle;
+        if (!ob || !ob.connected || typeof ob.sendIntent !== 'function') return false;
+        if (!g.onlineSync || g.onlineSync._receiving) return false;
+        ob.sendIntent({ type: 'rotate', from: { row: piece.row, col: piece.col }, direction });
+        return true;
+    }
+
+    /** 骑士/学徒移动后的自动攻击由服务端重放 move 时结算，客户端只做预测表现、不另发 attack intent。 */
+    _runMoveAutoAttacks(piece) {
+        const run = () => {
+            if (piece.type === 'knight' && this.game.knightManager) {
+                this.game.knightManager.autoAttack(piece);
+            }
+            if (piece.type === 'knight_apprentice' && this.game.knightApprenticeManager) {
+                this.game.knightApprenticeManager.autoAttack(piece);
+            }
+        };
+        const sync = this.game.onlineSync;
+        if (sync && typeof sync.suppressAutoAttackIntents === 'function') {
+            return sync.suppressAutoAttackIntents(run);
+        }
+        return run();
+    }
+
     movePiece(fromRow, fromCol, toRow, toCol, opts) {
         if (this.game.isPreparationPhase) {
             return;
@@ -828,13 +867,7 @@ class MovementManager {
                 // 通用贴邻反击：移动后检查周围是否有敌方单位，有则触发基础攻击
                 this._executeAdjacentCounterattacks(piece);
                 
-                if (this.game.knightManager && piece.type === 'knight') {
-                    this.game.knightManager.autoAttack(piece);
-                }
-                
-                if (this.game.knightApprenticeManager && piece.type === 'knight_apprentice') {
-                    this.game.knightApprenticeManager.autoAttack(piece);
-                }
+                this._runMoveAutoAttacks(piece);
                 
                 if ((piece.type === 'knight' || piece.type === 'knight_apprentice') && this.game.knightApprenticeManager) {
                     const baseMaxMoves = this._getMoveSpeedFor(piece) + (piece.extraMoves || 0);
@@ -1266,13 +1299,7 @@ class MovementManager {
             // 通用贴邻反击
             this._executeAdjacentCounterattacks(piece);
             
-            if (this.game.knightManager && piece.type === 'knight') {
-                this.game.knightManager.autoAttack(piece);
-            }
-            
-            if (this.game.knightApprenticeManager && piece.type === 'knight_apprentice') {
-                this.game.knightApprenticeManager.autoAttack(piece);
-            }
+            this._runMoveAutoAttacks(piece);
             
             if ((piece.type === 'knight' || piece.type === 'knight_apprentice') && this.game.knightApprenticeManager) {
                 const baseMaxMoves = this._getMoveSpeedFor(piece) + (piece.extraMoves || 0);
@@ -1826,6 +1853,8 @@ class MovementManager {
     moveBallista(fromRow, fromCol, toRow, toCol, piece) {
         const centerRow = piece.row;
         const centerCol = piece.col;
+        const oldCenterRow = centerRow;
+        const oldCenterCol = centerCol;
         
         const rowDiff = toRow - centerRow;
         const colDiff = toCol - centerCol;
@@ -1910,6 +1939,7 @@ class MovementManager {
                 this.game.grid[cell.row][cell.col] = piece;
             }
         }
+        this._sendAuthorityMove(oldCenterRow, oldCenterCol, piece.row, piece.col);
         
         if (this.game.fogOfWarManager) {
             this.game.fogOfWarManager.updateFog();
@@ -1984,6 +2014,8 @@ class MovementManager {
         // 两格任意可见格（锚点或头格）都可作为拖动起点；位移相对该起点，锚点同步同位移。
         const rowDiff = toRow - fromRow;
         const colDiff = toCol - fromCol;
+        const oldAnchorRow = piece.row;
+        const oldAnchorCol = piece.col;
         
         if (Math.abs(rowDiff) > 1 || Math.abs(colDiff) > 1) {
             return false;
@@ -2026,6 +2058,7 @@ class MovementManager {
             this.game.updateGameInfo();
             if (this.game.fogOfWarManager) this.game.fogOfWarManager.updateFog();
             this.updateAttackIndicators();
+            this._sendAuthorityRotate({ row: oldAnchorRow, col: oldAnchorCol }, targetDirection);
             return true;
         }
         
@@ -2077,6 +2110,7 @@ class MovementManager {
         piece.occupiedCells = newOccupiedCells;
         
         this.game.elephantWarriorManager.setGridCells(piece);
+        this._sendAuthorityMove(oldAnchorRow, oldAnchorCol, piece.row, piece.col);
         
         if (this.game.fogOfWarManager) {
             this.game.fogOfWarManager.updateFog();

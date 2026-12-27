@@ -35,7 +35,8 @@
         { id: 'war_drum_horn', label: '战鼓与号角', use: '开战 / 回合 / 整军待援', duration: 1.929, file: 'sfx/sfx_war_drum_horn.ogg' },
         { id: 'swords_clash', label: '刀剑相击', use: '格挡 / 斗将 / 金属碰撞', duration: 0.721, file: 'sfx/sfx_swords_clash.ogg' },
         { id: 'crossbow_bolt', label: '弩箭离弦', use: '弩手发射（旧版复合音）', duration: 0.654, file: 'sfx/sfx_crossbow_bolt.ogg' },
-        { id: 'armor_step', label: '甲靴踏石', use: '选中 / 单步', duration: 1.035, file: 'sfx/sfx_armor_step.ogg' },
+        { id: 'armor_step', label: '甲靴踏石', use: '单步 / 行军', duration: 1.035, file: 'sfx/sfx_armor_step.ogg' },
+        { id: 'unit_select', label: '选中单位', use: '单击或框选单位 · 短促轻点', duration: 0.09, file: 'sfx/sfx_unit_select.ogg' },
         { id: 'rain_spell', label: '求雨', use: '求雨 / 雨天过渡', duration: 4, file: 'sfx/sfx_rain_spell.ogg' },
         { id: 'wind_gust', label: '烈风过野', use: '烈风 / 旗面翻飞', duration: 3, file: 'sfx/sfx_wind_gust.ogg' },
         { id: 'night_curse', label: '永夜诅咒', use: '永夜诅咒 / 日月倒悬', duration: 1.875, file: 'sfx/sfx_night_curse.ogg' },
@@ -56,7 +57,7 @@
         { id: 'building_place', label: '建筑放置', use: '篝火 / 城墙 / 箭塔放置', duration: 0.945, file: 'sfx/sfx_building_place.ogg' },
         { id: 'fire_burn', label: '火攻 · 燃烧蔓延', use: '火攻后的持续燃烧 / 噼啪', duration: 2.615, file: 'sfx/sfx_fire_burning.ogg' },
     ];
-    var EVENT_NAMES = ['card:draw', 'card:use', 'card:discard', 'turn:start', 'preparation:complete', 'piece:select', 'piece:place', 'piece:death', 'public:event', 'audio:cue'];
+    var EVENT_NAMES = ['card:draw', 'card:use', 'card:discard', 'turn:start', 'preparation:complete', 'piece:select', 'batch:select', 'piece:place', 'piece:death', 'public:event', 'audio:cue'];
     // v3.1.1 音频细化：由战斗/施法/部署代码在真实动作发生时调 AudioDebug.emitCue(cue)。
     var CUE_RULES = {
         crossbow_bolt: { id: 'crossbow_bolt', volumeScale: 0.8, throttleMs: 120 },
@@ -120,7 +121,10 @@
         if (eventName === 'card:discard') return { id: 'card_draw', volumeScale: 0.45, throttleMs: 100 };
         if (eventName === 'turn:start') return { id: 'war_drum_horn', volumeScale: 0.45, throttleMs: 500 };
         if (eventName === 'preparation:complete') return { id: 'war_drum_horn', volumeScale: 0.8, throttleMs: 250 };
-        if (eventName === 'piece:select') return { id: 'armor_step', volumeScale: 0.32, throttleMs: 180, rate: data.type === 'cavalry' ? 1.16 : 1 };
+        if (eventName === 'piece:select' || eventName === 'batch:select') {
+            const picked = data.type || (Array.isArray(data.pieces) && data.pieces[0] && data.pieces[0].type) || '';
+            return { id: 'unit_select', volumeScale: 0.46, throttleMs: 65, rate: picked === 'cavalry' ? 1.08 : 1 };
+        }
         if (eventName === 'piece:place') return { id: 'unit_deploy', volumeScale: 0.8, throttleMs: 80 };
         if (eventName === 'piece:death') return { id: 'swords_clash', volumeScale: 0.6, throttleMs: 140 };
         return null;

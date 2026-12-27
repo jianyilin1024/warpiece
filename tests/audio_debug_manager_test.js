@@ -24,16 +24,16 @@ class FakeStorage { constructor(seed){ this.map=Object.assign({},seed||{}); } ge
 function makeWin(account){ return { AccountPanel:{ getAccount:()=>account && typeof account==='object'?account:null }, navigator:{userAgent:'node-audio-debug-test'} }; }
 function fresh(state){ FakeAudio.instances=[]; const storage=new FakeStorage(state?{[AudioDebug.STORAGE_KEY]:JSON.stringify(state)}:{}); const account={id:'dev1',username:'dev',isDeveloper:true}; const win=makeWin(account); const api=AudioDebug.create({window:win,storage,AudioCtor:FakeAudio}); return {api,storage,win,account}; }
 
-check('A1 静态目录与资源：6 BGM +25 SFX 全在仓库/catalog一致；旧亮抽牌/火攻已淘汰',()=>{
-    assert(AudioDebug.MUSIC_TRACKS.length===6 && AudioDebug.SFX.length===25,'曲目/音效数量不对: '+AudioDebug.MUSIC_TRACKS.length+'/'+AudioDebug.SFX.length);
+check('A1 静态目录与资源：6 BGM +26 SFX 全在仓库/catalog一致；旧亮抽牌/火攻已淘汰',()=>{
+    assert(AudioDebug.MUSIC_TRACKS.length===6 && AudioDebug.SFX.length===26,'曲目/音效数量不对: '+AudioDebug.MUSIC_TRACKS.length+'/'+AudioDebug.SFX.length);
     const cat=JSON.parse(fs.readFileSync(path.join(ROOT,'audio/bard_vol1/catalog.json'),'utf8'));
-    assert(cat.music.length===6 && cat.sfx.length===25,'catalog.json数量不对');
+    assert(cat.music.length===6 && cat.sfx.length===26,'catalog.json数量不对');
     for(const x of [...AudioDebug.MUSIC_TRACKS,...AudioDebug.SFX]){ const rel='audio/bard_vol1/'+x.file; assert(fs.existsSync(path.join(ROOT,rel)),'缺少音频: '+rel); assert(fs.statSync(path.join(ROOT,rel)).size>5000,rel+' 文件过小'); }
     for(let i=0;i<6;i++) assert(cat.music[i].id===AudioDebug.MUSIC_TRACKS[i].id && cat.music[i].file===AudioDebug.MUSIC_TRACKS[i].file,'music目录不一致 '+i);
-    for(let i=0;i<25;i++) assert(cat.sfx[i].id===AudioDebug.SFX[i].id && cat.sfx[i].file===AudioDebug.SFX[i].file,'sfx目录不一致 '+i);
+    for(let i=0;i<26;i++) assert(cat.sfx[i].id===AudioDebug.SFX[i].id && cat.sfx[i].file===AudioDebug.SFX[i].file,'sfx目录不一致 '+i);
     assert(!fs.existsSync(path.join(ROOT,'audio/bard_vol1/sfx/sfx_fire_spell.ogg')) && !fs.existsSync(path.join(ROOT,'audio/bard_vol1/sfx/sfx_card_draw_parchment.ogg')),'旧火攻/旧亮抽牌OGG应已删除');
     for(const id of ['arrow_hit','melee_hit','bow_release','arrow_whoosh','crossbow_wind','ballista_wind','ballista_fire','ballista_pierce','mage_cast','heal_spell','meteor_impact','unit_deploy','building_place','fire_burn']) assert(AudioDebug.SFX.some(x=>x.id===id),'缺新音效 '+id);
-    return '6曲/25音效(含14新增)；旧火攻sfx_fire_spell与旧亮抽牌sfx_card_draw_parchment已删；OGG共31文件';
+    return '6曲/26音效(25个RC1+1个选中轻点)；旧火攻sfx_fire_spell与旧亮抽牌sfx_card_draw_parchment已删；OGG共32文件';
 });
 
 check('A2 默认与仅开发者门禁：非开发调用全 no-op、不创建Audio；切开发 refresh 才启动默认主题循环',()=>{
@@ -151,6 +151,26 @@ check('A11 新音效目录字段：时长与生成定稿一致、火攻/抽牌�
     const wiring={ 'units/archer_manager.js':['bow_release','arrow_whoosh'], 'units/cavalry_manager.js':['bow_release','arrow_whoosh'], 'units/crossbowman_manager.js':['crossbow_wind','crossbow_bolt'], 'units/ballista_manager.js':['ballista_wind','ballista_fire','ballista_pierce'], 'units/mage_manager.js':['mage_cast'], 'units/healer_manager.js':['heal_spell'], 'managers/attack_manager.js':['ballista_pierce','arrow_hit','melee_hit'], 'cards/card_classes.js':['meteor_impact'], 'managers/fortification_manager.js':['building_place','banner_plant'] };
     for(const [rel,tokens] of Object.entries(wiring)){ const src=fs.readFileSync(path.join(ROOT,rel),'utf8'); for(const token of tokens) assert(rel==='managers/fortification_manager.js' ? src.includes("'"+token+"'") : src.includes("wpAudioCue('"+token+"')"),'缺少真实动作cue接线: '+rel+' '+token); }
     return '15新音效时长对齐；真实动作接线10文件覆盖16处token；card_draw→soft、fire_attack→fire_burn、piece:place→unit_deploy';
+});
+
+check('A12 选中单位与放置音效分离：单击/框选→unit_select，放置仍为 unit_deploy',()=>{
+    const single=AudioDebug.resolveEventSfx('piece:select',{type:'knight'});
+    const batch=AudioDebug.resolveEventSfx('batch:select',{pieces:[{type:'cavalry'},{type:'knight'}]});
+    const place=AudioDebug.resolveEventSfx('piece:place',{type:'knight'});
+    assert(single && single.id==='unit_select' && single.rate===1,'单击未映射短促选中音: '+q(single));
+    assert(batch && batch.id==='unit_select' && batch.rate===1.08,'框选未映射选中音/骑兵变调错: '+q(batch));
+    assert(place && place.id==='unit_deploy' && place.id!==single.id,'放置仍应与点击不同: '+q({single,place}));
+    const pick=AudioDebug.SFX.find(x=>x.id==='unit_select');
+    assert(pick && pick.duration<=0.1 && pick.file==='sfx/sfx_unit_select.ogg','选中音应为短促独立 OGG: '+q(pick));
+    const {api}=fresh({enabled:true,bgm:'off',bgmVolume:0.45,sfxVolume:0.75,eventSfx:true});api.refresh();FakeAudio.instances.length=0;
+    assert(api.handleEvent('piece:select',{type:'knight'})===true,'单击事件未出声');
+    const a1=FakeAudio.instances.at(-1);
+    assert(a1.src.endsWith('sfx/sfx_unit_select.ogg') && Math.abs(a1.volume-0.75*0.46)<1e-6 && (a1.playbackRate==null||a1.playbackRate===1),'单击音量/文件错: '+q({src:a1.src,vol:a1.volume,rate:a1.playbackRate}));
+    assert(api.handleEvent('piece:select',{type:'knight'})===false,'同一帧重复点击应被短节流');
+    assert(api.handleEvent('piece:place',{type:'knight'})===true,'放置未出声');
+    const a2=FakeAudio.instances.at(-1);
+    assert(a2.src.endsWith('sfx/sfx_unit_deploy.ogg') && Math.abs(a2.volume-0.75*0.8)<1e-6,'放置仍应播 unit_deploy: '+q(a2.src));
+    return '单击/框选→0.09s unit_select；放置→unit_deploy；重复点击节流';
 });
 
 console.log(`\n开发者本地音频调试 Node 测试: ${passed} 通过 / ${failed} 失败`);

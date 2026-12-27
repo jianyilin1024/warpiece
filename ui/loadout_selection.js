@@ -41,8 +41,8 @@
     };
     var SEAT_NAMES = { 1: '玩家 1', 2: '玩家 2' };
     var DIRECTION_LABELS = {
-        right: '→ 入口在左（横向）', left: '← 入口在右（横向）',
-        down: '↓ 入口在上（纵向）', up: '↑ 入口在下方（纵向）'
+        right: '→ 横向 · 入口在下', left: '← 横向 · 入口在上',
+        down: '↓ 纵向 · 入口在右', up: '↑ 纵向 · 入口在左'
     };
 
     var state = {

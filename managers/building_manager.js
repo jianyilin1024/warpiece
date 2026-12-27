@@ -422,6 +422,10 @@ class BuildingManager {
             else if (unit.id === 'wall') { const vert = this.deploymentBuildingDirection === 'down' || this.deploymentBuildingDirection === 'up'; img = `images/structures/wall_${vert ? 'vertical' : 'horizontal'}.png`; }
             else if (unit.id === 'arrow_tower') img = 'images/structures/arrow_tower.png';
             const im = document.createElement('img'); im.src = img; im.alt = ''; im.draggable = false; im.className = 'wp-ghost-img'; g.appendChild(im);
+            if (unit.id === 'wall') {
+                const flip = this.deploymentBuildingDirection === 'left' ? 'scaleY(-1)' : (this.deploymentBuildingDirection === 'up' ? 'scaleX(-1)' : '');
+                if (flip) im.style.transform = flip;
+            }
         } else {
             const oc = check.cells && check.cells.length ? check.cells : [{ row, col }];
             const minR = Math.min(...oc.map(c => c.row)), minC = Math.min(...oc.map(c => c.col));
@@ -1074,13 +1078,13 @@ class BuildingManager {
 
     getDeploymentDirectionLabel() {
         switch (this.deploymentBuildingDirection) {
-            case 'left': return '← 入口在右（横向）';
-            case 'down': return '↓ 入口在上（纵向）';
-            case 'up': return '↑ 入口在下（纵向）';
+            case 'left': return '← 横向 · 入口在上';
+            case 'down': return '↓ 纵向 · 入口在右';
+            case 'up': return '↑ 纵向 · 入口在左';
             case 'vertical': return '↕ 竖向（1×3）';
             case 'horizontal': return '↔ 横向（3×1）';
             case 'right':
-            default: return '→ 入口在左（横向）';
+            default: return '→ 横向 · 入口在下';
         }
     }
 
