@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * bigupdate_online_loadout_test.js — v3.1 在线权威：6+4 v2选卡 / 公共共享池+独立锦囊池 / 快照脱敏 / 建筑 intent
- * 覆盖：setLoadout v2校验与幂等、对手loadout与个人锦囊池不下发、prepPlace只准已选单位、prepPlaceBuilding只准已选建筑、
+ * 覆盖：setLoadout v2校验与幂等、选卡公开但个人锦囊池不下发、prepPlace只准已选单位、prepPlaceBuilding只准已选建筑、
  *       公共卡共享库存/个人锦囊池/初始手牌合法、loadout提交后锁定、已布阵后拒绝更换。
  */
 'use strict';
@@ -19,7 +19,7 @@ const PUBLIC = new Set(DL.PUBLIC_CARD_IDS);
 const count=(arr,id)=>(arr||[]).filter(x=>x===id).length;
 
 (async()=>{
-    await check('O1 setLoadout：非法/旧v1/公共卡入锦囊拒绝；合法6+4接受并锁定；对手loadout和个人锦囊池不下发', async()=>{
+    await check('O1 setLoadout：非法/旧v1/公共卡入锦囊拒绝；合法6+4接受并锁定；对手选卡公开，个人锦囊池不下发', async()=>{
         const m=makeMatch();
         const bad=await m.applyIntent(1,{type:'setLoadout',loadout:{version:2,units:['spearman'],buildings:[],tactics:[]}});
         assert(!bad.ok,'缺槽/无单位应拒：'+q(bad).slice(0,180));
@@ -33,8 +33,8 @@ const count=(arr,id)=>(arr||[]).filter(x=>x===id).length;
         const ok2=await m.applyIntent(2,{type:'setLoadout',loadout:LO2_OK}); assert(ok2.ok,'P2合法v2应接受：'+q(ok2).slice(0,220));
         const s1=m.snapshotFor(1).save, s2=m.snapshotFor(2).save;
         assert(s1.deploymentConfig&&s1.deploymentConfig.loadouts,'snapshot应含loadouts');
-        assert(!!s1.deploymentConfig.loadouts[1]&&!s1.deploymentConfig.loadouts[2],'P1快照只应有自己loadout');
-        assert(!!s2.deploymentConfig.loadouts[2]&&!s2.deploymentConfig.loadouts[1],'P2快照只应有自己loadout');
+        assert(!!s1.deploymentConfig.loadouts[1]&&q(s1.deploymentConfig.loadouts[2])===q(LO2_OK),'P1应看到P2已确认卡组');
+        assert(!!s2.deploymentConfig.loadouts[2]&&q(s2.deploymentConfig.loadouts[1])===q(LO1),'P2应看到P1已确认卡组');
         assert(s1.cardStates&&Array.isArray(s1.cardStates.tacticPools[2])&&s1.cardStates.tacticPools[2].length===0,'P1快照不应含P2锦囊剩余池');
         assert(s2.cardStates&&Array.isArray(s2.cardStates.tacticPools[1])&&s2.cardStates.tacticPools[1].length===0,'P2快照不应含P1锦囊剩余池');
         assert((s1.cards[2]||[]).length===0&&(s2.cards[1]||[]).length===0,'对手手牌仍应隐藏');
@@ -104,6 +104,6 @@ const count=(arr,id)=>(arr||[]).filter(x=>x===id).length;
         const again=await m.applyIntent(1,{type:'prepPlaceBuilding',buildingId:'banner',row:5,col:2,direction:'horizontal'});
         assert(!again.ok,'同方第二面军旗应拒'); m.dispose(); return '免费/不占槽/每方一面';
     });
-    console.log(`\n在线秘密选卡/建筑 intent 测试结果: ${passed} 通过 / ${failed} 失败`);
+    console.log(`\n在线公开选卡/建筑 intent 测试结果: ${passed} 通过 / ${failed} 失败`);
     process.exit(failed?1:0);
 })();

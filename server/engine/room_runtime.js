@@ -38,6 +38,7 @@ function createRoomRuntime(room, deps, opts) {
             mapName: room.mapName,
             mode: room.mode,
             enforceLoadout: room.mode !== 'standard',
+            mercenaries: room.mercenaries === true,
             initialGold: runtimeOpts.initialGold != null ? runtimeOpts.initialGold : room.initialGold,
             hotseatTest: !!runtimeOpts.hotseatTest || !!room.hotseatTest,
             mapData: room.hotseatTest ? room.hotseatMapData : null,
@@ -65,6 +66,21 @@ function createRoomRuntime(room, deps, opts) {
         if (!room.hotseatTest) send(playerAt(2), type, data);
     }
 
+    // 预览只在准备阶段双方之间传递，不触发抽卡、状态回滚、结算或持久化。
+    const previews = {};
+    function previewLoadout(pid, raw) {
+        if (!match?.isPreparationPhase || room.hotseatTest || room.finished ||
+            (pid !== 1 && pid !== 2) || match._loadoutFor(pid) || !raw || raw.version !== 2) return;
+        if (![raw.units, raw.buildings, raw.tactics].every(list =>
+            Array.isArray(list) && list.length <= 6 && list.every(id => typeof id === 'string' && id.length <= 64))) return;
+        const D = match._loadoutApi();
+        if (!D) return;
+        const clean = D.normalizeLoadout(raw);
+        if (['units','buildings','tactics'].some(key => clean[key].length !== raw[key].length)) return;
+        previews[pid] = clean;
+        send(opponentAt(pid), 'loadout_preview', { player: pid, loadout: clean });
+    }
+
     function sendSnapshot(reason) {
         if (!match) return;
         // 防作弊：给每个玩家发的是按各自视野过滤后的快照，而不是同一份全量状态
@@ -72,6 +88,10 @@ function createRoomRuntime(room, deps, opts) {
         const snap2 = match.snapshotFor(2);
         if (!snap1 || !snap1.save || !snap2 || !snap2.save) return;
         room.lastSnapshotSeq = match.seq;
+        if (match.isPreparationPhase) {
+            snap1.opponentPreview = previews[2] || null;
+            snap2.opponentPreview = previews[1] || null;
+        }
         if (room.hotseatTest) {
             // 同机热座测试：同一浏览器同时验证两位，回传完整权威状态（不进入公开在线、不泄露给第三账号）。
             send(playerAt(1), 'hotseat_snapshot', { snapshot: match.snapshot(), seq: match.seq, reason: reason || 'turn' });
@@ -98,7 +118,7 @@ function createRoomRuntime(room, deps, opts) {
         const resumeId = room.resumeId;
         if (!resumeId || !room.resumeTokens || !room.resumePlayers) return;
         try {
-            const full = match.snapshot();
+            const full = match.snapshot(true);
             if (!full || !full.save || !full.meta) return;
             const payload = resumeTicket.buildPayload({
                 resumeId,
@@ -205,7 +225,8 @@ function createRoomRuntime(room, deps, opts) {
             });
         }
 
-        const boundary = intent.type === 'endTurn' || intent.type === 'prepSkip' || intent.type === 'prepReady'
+        if (intent.type === 'setLoadout') delete previews[pid];
+        const boundary = intent.type === 'mercenaryBid' || intent.type === 'setLoadout' || intent.type === 'endTurn' || intent.type === 'prepSkip' || intent.type === 'prepReady'
             || intent.type === 'moveGroup' || intent.type === 'rotate' || intent.type === 'surrender'
             || intent.type === 'drawCard' || intent.type === 'chooseCardDraft' || intent.type === 'publicEventBid' || intent.type === 'upgradeBase'
             || intent.type === 'recruit' || intent.type === 'placeBuilding' || intent.type === 'playCard'
@@ -239,6 +260,7 @@ function createRoomRuntime(room, deps, opts) {
         enabled: true,
         start,
         enqueue,
+        previewLoadout,
         sendSnapshot,
         sendResumeCheckpoint,
         dispose,

@@ -562,6 +562,8 @@
     <script src="utils/ui_theme.js"></script>
 <script src="utils/match_config.js"></script>
     <link rel="stylesheet" href="styles/developer_test_preset.css">
+    <link rel="stylesheet" href="styles/random-map.css">
+    <link rel="stylesheet" href="styles/personal_library.css">
 </head>
 <body>
     <!-- ═══════════════════════════════════════════════════════════════
@@ -640,28 +642,36 @@
     <div class="screen" id="game-mode-screen">
         <div class="mode-screen-content">
             <h2 class="mode-screen-title" id="mode-screen-title">热座对战</h2>
-            <p class="mode-screen-subtitle">选择游戏方式</p>
+
             <label class="hotseat-online-test-row" id="hotseat-online-test-row" hidden>
                 <input type="checkbox" id="hotseat-online-test-toggle">
                 <span><b>在线测试</b><small>排兵布阵：双人同窗操作，但每一步都上传云端按在线权威结算并回传（需登录账号）</small></span>
             </label>
             <div id="developer-test-preset" class="developer-test-preset" data-developer-only></div>
             
-            <div class="mode-buttons">
-                <button class="mode-option-btn primary" id="new-game-btn">
-                    <span>开始新游戏</span>
-                </button>
-                <button class="mode-option-btn" id="load-save-btn">
-                    <span>存档库</span>
-                </button>
-                <button class="mode-option-btn" id="load-local-save-btn" title="将其他玩家的存档文件导入到本机。">
-                    <span>导入存档文件</span>
-                </button>
-                <button class="mode-option-btn" id="load-local-map-btn" title="将地图文件导入到本机存档库，可直接用于开始新对局。">
-                    <span>导入地图文件</span>
-                </button>
+            <div class="new-game-columns">
+                <section class="new-game-main">
+                    <div id="random-map-panel" class="random-map-panel" aria-label="随机地图设置"></div>
+                    <label class="opening-gold">新局初始金币（双方同档）
+                        <select id="opening-gold"><option>512</option><option>1024</option></select>
+                    </label>
+                    <button class="mode-option-btn primary" id="new-game-btn"><span>开始新游戏 · 随机地图</span></button>
+                </section>
+                <section class="personal-library" aria-labelledby="library-heading">
+                    <header><h3 id="library-heading">个人库</h3><button id="pick-folder">选择本机文件夹</button></header>
+                    <input type="file" hidden multiple webkitdirectory id="library-files">
+                    <p>本机账号的存档与地图自动列出。选择文件夹可只读浏览子目录，文件不会上传。</p>
+                    <p id="library-status" aria-live="polite"></p>
+                    <select id="library-list" size="7" aria-label="空白地图、地图和存档"></select>
+                    <details id="library-errors" hidden><summary>无法读取的文件</summary><ul></ul></details>
+                    <button class="mode-option-btn primary" id="library-start">开始空白地图</button>
+                    <div class="library-tools">
+                        <button id="load-save-btn">存档库管理</button>
+                        <button id="load-local-save-btn">导入存档文件</button>
+                        <button id="load-local-map-btn">导入地图文件</button>
+                    </div>
+                </section>
             </div>
-            
             <button class="back-button" id="mode-back-btn">← 返回主菜单</button>
         </div>
     </div>
@@ -787,6 +797,9 @@
     <script src="utils/archive_model.js"></script>
     <script src="utils/local_archive_store.js"></script>
     <script src="ui/archive_library.js"></script>
+    <script src="utils/terrain_generator.js"></script>
+    <script src="ui/random_map_options.js"></script>
+    <script src="ui/personal_library.js"></script>
     <script src="managers/online_battle.js"></script>
     <script>
         // ═══════════════════════════════════════════════════════════════
@@ -959,6 +972,7 @@
             document.getElementById('mode-screen-title').textContent = modeNames[GameMode.HOTSEAT];
             const _otRow=document.getElementById('hotseat-online-test-row'); if(_otRow) _otRow.hidden=false;
             showScreen('gameMode');
+            PersonalLibrary.refresh();
         });
         
         // 人机对战
@@ -967,6 +981,7 @@
             document.getElementById('mode-screen-title').textContent = modeNames[GameMode.AI];
             const _otRowAi=document.getElementById('hotseat-online-test-row'); if(_otRowAi) _otRowAi.hidden=true;
             showScreen('gameMode');
+            PersonalLibrary.refresh();
         });
         
         // 在线对战
@@ -1045,9 +1060,24 @@
                 sessionStorage.removeItem('ai_player');
                 sessionStorage.removeItem('game_start_mode');
             }
+            sessionStorage.removeItem('load_save_data');
+            sessionStorage.setItem('random_map_options', JSON.stringify(RandomMapOptions.get()));
             window.location.href = 'index.html';
         });
         
+        PersonalLibrary.bind({
+            map: startGameWithMapCompact,
+            save: (entry) => {
+                const data = entry.compact || entry.raw;
+                sessionStorage.setItem('load_save_data', entry.loadText || JSON.stringify(data));
+                clearLocalAutoResume();
+                sessionStorage.removeItem('hotseat_online_test');
+                sessionStorage.removeItem('game_start_mode');
+                applySaveModeToSession(data);
+                window.location.href = 'index.html?loadFromFile=true';
+            }
+        });
+
         // ── 存档库：合并存档与地图，按地图文件夹管理（2026-12-21）────────────────
         // 存档行仍保持旧 .modal-item 结构（读取/导出/删除按钮、@username 标题、.modal-empty 空态），
         // 地图文件夹用 .archive-folder / .archive-map-* 渲染；数据整理见 utils/archive_model.js。
@@ -1097,6 +1127,8 @@
                     sessionStorage.removeItem('online_player_id');
                     sessionStorage.removeItem('online_battle_active');
                 } catch (_) { /* ignore */ }
+                sessionStorage.removeItem('hotseat_online_test');
+                sessionStorage.removeItem('game_start_mode');
                 sessionStorage.setItem('load_map_data', JSON.stringify(compact));
                 if (sourceName) sessionStorage.setItem('load_map_name', String(sourceName));
                 else sessionStorage.removeItem('load_map_name');

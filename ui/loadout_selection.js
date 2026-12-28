@@ -3,9 +3,9 @@
  *
  * 入口：window.LoadoutSelection.open({ game, mode, playerId? })
  *   mode = 'hotseat' | 'ai' | 'ai_vs_ai' | 'online'
- *   - hotseat：玩家 1 选满 6单位/建筑+4锦囊 → 隐私交接遮罩 → 玩家 2 选满 → 返回双方 loadouts；
- *   - ai：人类选满 → AI 用 DeploymentLoadout.chooseAILoadout 秘密选卡（不展示）→ 返回双方 loadouts；
- *   - ai_vs_ai：双方自动秘密选卡（不打开界面，直接返回）；
+ *   - hotseat：玩家 1 选满 6单位/建筑+4锦囊 → 保留 P1 公开卡组 → 玩家 2 选满 → 返回双方 loadouts；
+ *   - ai：AI 先公开选择 → 人类选满→ 返回双方 loadouts；
+ *   - ai_vs_ai：双方自动公开选卡（不打开界面，直接返回）；
  *   - online：本地玩家选满6+4 → game.submitOnlineLoadout(loadout, myId)（写 deploymentConfig + 发 setLoadout intent）→ 返回。
  *
  * 本地模式确认后写入 sessionStorage（wp_deployment_loadouts，键 1/2），
@@ -57,7 +57,7 @@
         stages: [1, 2],
         order: [],            // [{kind,id}] 按点击顺序（卡槽从左到右）
         tab: 'unit',
-        picked: {},           // 热座：P1 的选择暂存在内存（DOM 不显示）
+        picked: {},           // 各方已确认选择
         handoff: false,
         promise: null,
         prevModeDisplay: null,
@@ -117,7 +117,7 @@
         return out;
     }
 
-    function setOrderFromLoadout(loadout) {
+    function loadoutItems(loadout) {
         var D = dl();
         var n = loadout && typeof loadout === 'object' ? loadout : {};
         var order = [];
@@ -133,7 +133,11 @@
         push('building', n.buildings);
         push('card', Array.isArray(n.tactics) ? n.tactics : n.cards);
         // 若不足 12（外部传入不完整 loadout），保持原样，不自动补齐
-        state.order = order;
+        return order;
+    }
+
+    function setOrderFromLoadout(loadout) {
+        state.order = loadoutItems(loadout);
     }
 
     /* ───────────────────────── DOM 构建 ───────────────────────── */
@@ -209,9 +213,9 @@
                 '<div class="loadout-handoff" id="loadout-handoff" hidden>',
                 '  <div class="loadout-handoff-card" role="document">',
                 '    <div class="loadout-handoff-emblem" aria-hidden="true">🤫</div>',
-                '    <div class="loadout-handoff-kicker">秘密选卡已完成</div>',
-                '    <h2 class="loadout-handoff-title" id="loadout-handoff-title">玩家 1 已秘密选卡</h2>',
-                '    <p class="loadout-handoff-text" id="loadout-handoff-text">请把设备交给 <b>玩家 2</b>。接下来的选卡界面不会显示玩家 1 选择了什么。</p>',
+                '    <div class="loadout-handoff-kicker">公开选卡已完成</div>',
+                '    <h2 class="loadout-handoff-title" id="loadout-handoff-title">玩家 1 已公开选卡</h2>',
+                '    <p class="loadout-handoff-text" id="loadout-handoff-text">请把设备交给 <b>玩家 2</b>。双方选卡公开。</p>',
                 '    <div class="loadout-handoff-actions">',
                 '      <button type="button" class="loadout-cta" id="loadout-handoff-next"><span class="loadout-cta-icon" aria-hidden="true">👉</span><span class="loadout-cta-text" id="loadout-handoff-next-text">玩家 2 开始选卡</span></button>',
                 '      <button type="button" class="loadout-btn-ghost" id="loadout-handoff-back">返回重选</button>',
@@ -275,7 +279,7 @@
         });
         if (els.slots) els.slots.addEventListener('click', function (e) {
             var slot = e.target && e.target.closest ? e.target.closest('.loadout-slot.is-filled') : null;
-            if (!slot) return;
+            if (!slot || slot.disabled) return;
             removeItem(slot.getAttribute('data-kind'), slot.getAttribute('data-id'));
         });
         if (els.handoffNext) els.handoffNext.addEventListener('click', function () { handoffNext(); });
@@ -396,16 +400,65 @@
             return '<button type="button" class="loadout-slot is-filled loadout-slot--' + item.kind + '" data-kind="' + item.kind + '" data-id="' + e.id + '" data-slot="' + i + '" title="点击移出卡槽：' + e.name + '" aria-label="移出 ' + e.name + '（' + KIND_META[item.kind].label + '）"><span class="loadout-slot-band" aria-hidden="true"></span><span class="loadout-slot-index">' + pad2(i + 1) + '</span>' + art + '<span class="loadout-slot-name">' + e.name + '</span><span class="loadout-slot-cost"><b>' + e.cost + '</b><i>' + (item.kind === 'card' ? '费' : '金') + '</i></span><span class="loadout-slot-remove" aria-hidden="true">×</span></button>';
         }
         function emptySlots(n) { var out = ''; for (var z = 0; z < n; z++) out += '<div class="loadout-slot is-empty" aria-hidden="true"><span class="loadout-slot-plus">＋</span></div>'; return out; }
-        var units = [], buildings = [], cards = [];
-        state.order.forEach(function (item, i) { if (item.kind === 'unit') units.push(filledSlot(item, i)); else if (item.kind === 'building') buildings.push(filledSlot(item, i)); else if (item.kind === 'card') cards.push(filledSlot(item, i)); });
-        var ubUsed = units.length + buildings.length, tacUsed = cards.length, ubFree = Math.max(0, UB_SLOT_COUNT - ubUsed), tacFree = Math.max(0, TACTIC_SLOT_COUNT - tacUsed);
-        els.slots.innerHTML =
-            '<section class="loadout-slot-group loadout-slot-group--units" data-slot-group="unit"><div class="loadout-slot-group-head"><b>单位卡槽</b><span>已选 ' + units.length + ' · 与建筑共用 ' + UB_SLOT_COUNT + ' 槽</span></div><div class="loadout-group-slots">' + units.join('') + '</div></section>' +
-            '<section class="loadout-slot-group loadout-slot-group--buildings" data-slot-group="building"><div class="loadout-slot-group-head"><b>建筑卡槽</b><span>已选 ' + buildings.length + ' · 与单位共用配额</span></div><div class="loadout-group-slots">' + buildings.join('') + '</div></section>' +
-            '<section class="loadout-slot-group loadout-slot-group--cards" data-slot-group="card"><div class="loadout-slot-group-head"><b>锦囊卡槽</b><span>已选 ' + tacUsed + ' / ' + TACTIC_SLOT_COUNT + '（独立）</span></div><div class="loadout-group-slots">' + cards.join('') + emptySlots(tacFree) + '</div></section>' +
-            '<section class="loadout-slot-group loadout-slot-group--free" data-slot-group="shared-empty"><div class="loadout-slot-group-head"><b>空余单位 / 建筑槽</b><span>' + ubFree + ' 格可任选单位或建筑</span></div><div class="loadout-group-slots">' + emptySlots(Math.min(ubFree, 6)) + '</div></section>';
-        decorateUnitSprites(els.slots, state.playerId);
+        function panel(pid) {
+            const active = pid === state.playerId;
+            const locked = state.online ? state.game?.deploymentConfig?.loadouts?.[pid] : state.picked[pid];
+            const items = active ? state.order : loadoutItems(locked || state.game?.onlineBattle?.opponentPreview);
+            const groups = [[], []];
+            const costs = [0, 0];
+            items.forEach((item, i) => {
+                const index = item.kind === 'card' ? 1 : 0;
+                costs[index] += Number(entryFor(item.kind, item.id).cost);
+                let html = filledSlot(item, i);
+                if (!active) html = html.replace('data-slot=', 'disabled data-readonly-slot=')
+                    .replace('点击移出卡槽：', '已选 ').replace('移出 ', '已选 ');
+                groups[index].push(html);
+            });
+            function group(index, label, capacity, kind) {
+                const cards = groups[index];
+                return '<section class="loadout-slot-group" data-slot-group="'+kind+'">' +
+                    '<div class="loadout-slot-group-head"><b>'+label+'</b><span>'+cards.length+'/'+capacity+'</span></div>' +
+                    '<div class="loadout-group-slots">'+cards.join('')+emptySlots(capacity-cards.length)+'</div></section>';
+            }
+            return '<section class="public-army" data-seat="'+pid+'" data-active="'+active+'">' +
+                '<header><b>玩家 '+pid+(state.aiId===pid?' · 电脑':'')+'</b><span>'+
+                (active?'正在选卡':locked?'已确认':items.length?'正在选卡':'等待选卡')+
+                '</span><strong title="各选一份的费用合计，选卡不扣费">'+costs[0]+' 金 · '+costs[1]+' 费</strong></header>'+
+                group(0,'单位与建筑',UB_SLOT_COUNT,'deployment')+group(1,'锦囊',TACTIC_SLOT_COUNT,'card')+'</section>';
+        }
+        els.slots.innerHTML = panel(1) + panel(2);
+        for (const army of els.slots.querySelectorAll('.public-army')) decorateUnitSprites(army, Number(army.dataset.seat));
         els.slots.scrollLeft = keepScroll;
+    }
+
+    // 确认较早的一方在布阵期间仍可查看另一方的实时选择。
+    function syncOnline(battle, game) {
+        if (!battle) return;
+        if (game) battle.loadoutGame = game;
+        const g = battle.loadoutGame || state.game;
+        if (!g || g.onlineBattle !== battle) return;
+        if (state.open && state.online) {
+            if (state.game === g) renderTray();
+            return;
+        }
+        let info = document.getElementById('opponent-loadout');
+        const pid = Number(g.onlinePlayerId) === 2 ? 1 : 2;
+        if (!g.isPreparationPhase || !g.deploymentConfig?.loadouts?.[3-pid]) {
+            info?.remove();
+            return;
+        }
+        if (!info) {
+            info = document.createElement('details');
+            info.id = 'opponent-loadout';
+            document.body.appendChild(info);
+        }
+        const locked = g.deploymentConfig.loadouts[pid];
+        const items = loadoutItems(locked || battle.opponentPreview);
+        info.innerHTML = '<summary>玩家 '+pid+' · '+(locked?'已确认':'选卡中')+' '+items.length+'/10</summary>' +
+            items.map(it => {
+                const e = entryFor(it.kind,it.id);
+                return '<div>'+e.name+' <b>'+e.cost+(it.kind==='card'?' 费':' 金')+'</b></div>';
+            }).join('');
     }
 
     function renderTabs() {
@@ -494,7 +547,7 @@
                 els.footerText.textContent = state.mode === 'online'
                     ? '已选满6+4 —— 确认后即可开始布阵'
                     : (state.mode === 'hotseat' && state.playerId === 1
-                        ? '已选满6+4 —— 确认后请把设备交给玩家 2 秘密选卡'
+                        ? '已选满6+4 —— 确认后请把设备交给玩家 2 公开选卡'
                         : '已选满6+4 —— 确认出征，进入布阵阶段');
             } else {
                 els.footerText.textContent = '单位/建筑 ' + ub + '/' + UB_SLOT_COUNT + ' · 锦囊 ' + tac + '/' + TACTIC_SLOT_COUNT + ' —— 两类都选满才能出征';
@@ -507,7 +560,7 @@
         if (els.seatText) {
             if (state.mode === 'online') els.seatText.textContent = (SEAT_NAMES[state.playerId] || ('玩家 ' + state.playerId)) + '（你）· 在线选卡';
             else if (state.mode === 'ai') els.seatText.textContent = (SEAT_NAMES[state.playerId] || ('玩家 ' + state.playerId)) + ' 选卡 · 人机对战';
-            else els.seatText.textContent = (SEAT_NAMES[state.playerId] || ('玩家 ' + state.playerId)) + ' 秘密选卡';
+            else els.seatText.textContent = (SEAT_NAMES[state.playerId] || ('玩家 ' + state.playerId)) + ' 公开选卡';
         }
         if (els.seatBadge) els.seatBadge.setAttribute('data-seat', String(state.playerId));
     }
@@ -517,6 +570,7 @@
         renderTabs();
         renderLibrary();
         renderStatus();
+        if (state.online && state.open) state.game?.onlineBattle?.previewLoadout?.(buildLoadout());
     }
 
     function toast(msg) {
@@ -677,13 +731,13 @@
         if (els.toast) els.toast.classList.remove('is-show');
         if (els.shell) els.shell.style.display = 'none';
         if (els.handoff) els.handoff.hidden = false;
-        if (els.handoffTitle) els.handoffTitle.textContent = (SEAT_NAMES[playerWhoFinished] || ('玩家 ' + playerWhoFinished)) + ' 已秘密选卡';
+        if (els.handoffTitle) els.handoffTitle.textContent = (SEAT_NAMES[playerWhoFinished] || ('玩家 ' + playerWhoFinished)) + ' 已公开选卡';
         if (els.handoffText) {
-            els.handoffText.innerHTML = '请把设备交给 <b>' + (SEAT_NAMES[nextPlayer] || ('玩家 ' + nextPlayer)) + '</b>。接下来的选卡界面不会显示' +
+            els.handoffText.innerHTML = '请把设备交给 <b>' + (SEAT_NAMES[nextPlayer] || ('玩家 ' + nextPlayer)) + '</b>。双方选卡公开，可查看' +
                 (SEAT_NAMES[playerWhoFinished] || ('玩家 ' + playerWhoFinished)) + '选择了什么。';
         }
         if (els.handoffNextText) els.handoffNextText.textContent = (SEAT_NAMES[nextPlayer] || ('玩家 ' + nextPlayer)) + ' 开始选卡';
-        // 隐私：交接时清掉界面里的卡槽 DOM，P1 已选内容不留在 DOM 中
+        // 交接时清理旧的交互节点
         if (els.slots) els.slots.innerHTML = '';
         if (els.grid) els.grid.innerHTML = '';
         if (els.tabs) els.tabs.innerHTML = '';
@@ -701,7 +755,7 @@
         hideHandoff();
         state.stageIndex = 1;
         state.playerId = state.stages[1] || 2;
-        state.order = [];       // 玩家 2 从空卡槽开始；不会看到 P1 的选择
+        state.order = [];       // 玩家 2 从空卡槽开始；另一侧保留 P1 的选择
         state.tab = 'unit';
         state.focusKey = null;
         renderAll();
@@ -754,14 +808,16 @@
             var humanId = aiId === 1 ? 2 : 1;
             var loadouts = {};
             loadouts[humanId] = sel;
-            try { loadouts[aiId] = D.chooseAILoadout(aiId); } catch (_) { loadouts[aiId] = D.chooseAILoadout(2); }
+            loadouts[aiId] = state.picked[aiId];
             var ok = D.writeStoredLoadouts(loadouts);
             finish({ cancelled: false, loadouts: loadouts, persisted: !!ok, mode: 'ai' });
             return true;
         }
         // 热座：P1 → 交接 → P2
         if (state.stageIndex === 0) {
-            showHandoffFor(1, 2);
+            state.picked[1] = sel;
+            state.handoff = true;
+            handoffNext();
             return true;
         }
         state.picked[2] = sel;
@@ -853,7 +909,7 @@
         }
         var mode = options.mode || 'hotseat';
         if (mode === 'ai_vs_ai') {
-            // 双方 AI：自动秘密选卡，不打开界面
+            // 双方 AI：自动公开选卡，不打开界面
             var auto = { 1: D.chooseAILoadout(1), 2: D.chooseAILoadout(2) };
             try { D.writeStoredLoadouts(auto); } catch (_) { /* ignore */ }
             return Promise.resolve({ cancelled: false, loadouts: auto, mode: 'ai_vs_ai', persisted: true });
@@ -871,6 +927,7 @@
         state.aiId = seat.aiId || null;
         state.humanId = seat.humanId || null;
         state.picked = {};
+        if (state.mode === 'ai') state.picked[state.aiId] = D.chooseAILoadout(state.aiId);
         state.order = [];
         state.tab = 'unit';
         state.focusKey = null;
@@ -901,6 +958,7 @@
 
     window.LoadoutSelection = {
         open: open,
+        syncOnline: syncOnline,
         close: close,
         isOpen: function () { return state.open; },
         confirmCurrent: confirmCurrent,

@@ -211,6 +211,11 @@ class StatusManager {
         if (!piece) return;
         try {
             const dm = this.game && this.game.displayManager;
+            // 所有可见投影同步更新，既不切换选中对象，也不改变迷雾可见性。
+            const overlay = this.game?.overlayManager;
+            if (!piece.isDead && overlay?.renderStatusBadges && dm?._getPieceElementsForFog) {
+                for (const el of dm._getPieceElementsForFog(piece)) overlay.renderStatusBadges(el, piece);
+            }
             if (dm && typeof dm.refreshStatusForPiece === 'function') {
                 dm.refreshStatusForPiece(piece);
             }
@@ -405,6 +410,7 @@ class StatusManager {
         
         if (fromPiece.statuses) {
             toPiece.statuses = new Map(fromPiece.statuses);
+            this._notifyStatusChanged(toPiece);
         }
     }
 
@@ -435,6 +441,7 @@ class StatusManager {
         
         if (this.hasStatus(piece, StatusManager.STATUS_TYPES.POISONED)) {
             piece.health = Math.max(0, piece.health - 1);
+            this.game.turnManager?.markDamage?.(piece);
             return true;
         }
         return false;
@@ -445,6 +452,7 @@ class StatusManager {
         
         if (this.hasStatus(piece, StatusManager.STATUS_TYPES.BURNING)) {
             piece.health = Math.max(0, piece.health - 2);
+            this.game.turnManager?.markDamage?.(piece);
             const currentValue = this.getStatusValue(piece, StatusManager.STATUS_TYPES.BURNING);
             if (currentValue !== null && currentValue > 1) {
                 this.addStatus(piece, StatusManager.STATUS_TYPES.BURNING, currentValue - 1);

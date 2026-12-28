@@ -11,9 +11,47 @@ class OverlayManager {
         // 新 DOM（权威快照/重绘/改兵种）必须重新带出斗将专属标记；不能只依赖开局那一次持久效果刷新。
         const pem = this.game && this.game.persistentEffectManager;
         if (pem && typeof pem.applyDuelPieceVisual === 'function') pem.applyDuelPieceVisual(pieceElement, piece);
+        this.renderStatusBadges(pieceElement, piece);
         if (piece.type === 'ballista') {
             this._applyBallistaExtras(pieceElement, piece);
         }
+    }
+
+    static statusGlyphs = {
+        fire_attack: '火', burning: '灼', stunned: '晕', poisoned: '毒', curse: '咒',
+        flexible_attack: '灵', flexible_shot: '射', magic_attack: '魔', armor_break: '碎',
+        armor_penetration: '破', impact: '冲', impact_resistance: '稳', resistant: '抗',
+        synchronized: '同', arrogant: '傲', jealous: '妒', greedy: '贪', gluttonous: '食',
+        lustful: '欲', lazy: '懒', angry: '怒', cowardly: '怯'
+    };
+
+    renderStatusBadges(el, piece) {
+        if (!el?.querySelector) return;
+        el.querySelector('.status-ribbon')?.remove();
+        if (!piece.statuses?.size || piece.isDead || piece.isStructure) return;
+        const defaults = Unit.UNIT_TRAITS[piece.type]?.statuses || {};
+        const states = this.game.statusManager.getStatusDisplayInfo(piece).filter(s =>
+            defaults[s.type.toUpperCase()] !== s.value || !Object.hasOwn(defaults, s.type.toUpperCase()));
+        if (!states.length) return;
+        const ribbon = document.createElement('span');
+        ribbon.className = 'status-ribbon';
+        const label = states.map(s => s.name + (Number.isFinite(s.value) ? ' ' + s.value : '')).join('、');
+        ribbon.setAttribute('aria-label', label);
+        // 26px 棋子保留中间兵种图。超过两个时显示余数，悬停棋子可在原状态栏查阅全部明细。
+        for (const state of states.slice(0, 2)) {
+            const badge = document.createElement('span');
+            badge.dataset.state = state.type;
+            badge.textContent = (OverlayManager.statusGlyphs[state.type] || state.name[0]) +
+                (Number.isFinite(state.value) ? state.value : '');
+            ribbon.appendChild(badge);
+        }
+        if (states.length > 2) {
+            const more = document.createElement('span');
+            more.className = 'status-more';
+            more.textContent = '+' + (states.length - 2);
+            ribbon.appendChild(more);
+        }
+        el.appendChild(ribbon);
     }
 
     _applyBallistaExtras(pieceElement, piece) {

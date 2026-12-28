@@ -17,6 +17,7 @@ class TurnManager {
         this.forcedNightUntilRound = null;
         this.forcedDayUntilRound = null;
         this.goldIncome = 24;
+        this.restoreFocus();
     }
     
     /**
@@ -29,6 +30,7 @@ class TurnManager {
      * - 处理阵型和卡牌
      */
     endTurn() {
+        if (this.game.mercenaryManager?.pending) return;
         if (this.game.isPreparationPhase) {
             return;
         }
@@ -99,7 +101,7 @@ class TurnManager {
             this.game.structureManager.processBaseUpgrade(this.game.playerManager.currentPlayerId);
         }
         
-        this.centerMapOnPlayerBase(nextPlayer);
+
         
         this.resetAllManagersTurnUsage(previousPlayer, nextPlayer);
         
@@ -188,6 +190,12 @@ class TurnManager {
             this.game.fogOfWarManager.updateFog();
         }
         
+        // 包括回合末灼烧、斗将等结算。联机客户端等权威快照，防止本地预测导致镜头跳动。
+        if (!this.game.isOnlineMode || this.game.isServerMode) {
+            this.finishFocusTurn();
+            this.focusTurn(nextPlayer);
+        }
+
         if (this.game.checkForAttacks) {
             this.game.checkForAttacks();
         }
@@ -970,6 +978,93 @@ class TurnManager {
         }
     }
     
+    // 每个玩家行动回合只保留两组记录。以单位 id 去重，受伤、输出和死亡均只加权一次。
+    restoreFocus(data) {
+        const decode = entries => new Map((Array.isArray(entries) ? entries : [])
+            .filter(p => p && p.id != null && (p.player === 1 || p.player === 2))
+            .map(p => [p.id, { ...p }]));
+        this.focusNow = decode(data?.now);
+        this.focusLast = decode(data?.last);
+        this.focusSerial = Number.isSafeInteger(data?.serial) ? data.serial : 0;
+    }
+
+    saveFocus() {
+        const encode = map => Array.from(map.values(), p => ({ ...p }));
+        return { now: encode(this.focusNow), last: encode(this.focusLast), serial: this.focusSerial };
+    }
+
+    markDamage(target, attacker) {
+        for (const p of [target, attacker]) {
+            if (p && p.id != null && !p.isStructure && !this.focusNow.has(p.id)) {
+                this.focusNow.set(p.id, { id: p.id, player: p.player });
+            }
+        }
+    }
+
+    markDeath(p) {
+        if (p && !p.isStructure && p.id != null) {
+            this.focusNow.set(p.id, { id: p.id, player: p.player, dead: true, row: p.row, col: p.col });
+        }
+    }
+
+    finishFocusTurn() {
+        this.focusLast = this.focusNow;
+        this.focusNow = new Map();
+        this.focusSerial++;
+    }
+
+    turnCentroid(viewer) {
+        const g = this.game, fog = g.fogOfWarManager;
+        const visible = p => !fog?.fogEnabled || Number(p.player) === Number(viewer) ||
+            !!fog.isCellVisible?.(p.row, p.col);
+        const points = [];
+        const seen = new Set();
+        const add = (p, weight) => {
+            if (!p || p.id == null || seen.has(p.id) || p.isStructure ||
+                !Number.isInteger(p.row) || !Number.isInteger(p.col) ||
+                p.row < 0 || p.row >= g.gridSizeY || p.col < 0 || p.col >= g.gridSizeX || !visible(p)) return;
+            seen.add(p.id);
+            points.push({ row: p.row, col: p.col, weight });
+        };
+        for (const p of g.unitRegistry?.getAll?.() || g.pieces || []) {
+            if (!p.isDead && !(p.health <= 0)) add(p, this.focusLast.has(p.id) ? 3 : 1);
+        }
+        for (const p of this.focusLast.values()) if (p.dead) add(p, 3);
+        if (!points.length) return null;
+
+        // 滚筒地图在最大空隙处展开，首尾相邻的战斗不会把镜头拉到地图中间。
+        let start = 0;
+        const width = g.gridSizeX;
+        if (g.scrollingMap) {
+            const cols = points.map(p => p.col).sort((a,b) => a-b);
+            let gap = cols[0] + width - cols[cols.length - 1];
+            for (let i = 1; i < cols.length; i++) {
+                if (cols[i] - cols[i-1] > gap) {
+                    start = cols[i];
+                    gap = cols[i] - cols[i-1];
+                }
+            }
+        }
+        let rows = 0, cols = 0, sum = 0;
+        for (const p of points) {
+            rows += p.weight * p.row;
+            cols += p.weight * (p.col < start ? p.col + width : p.col);
+            sum += p.weight;
+        }
+        return { row: rows / sum, col: (cols / sum) % width };
+    }
+
+    focusTurn(player) {
+        const g = this.game;
+        if (g.isServerMode || !g.mapWindowManager || g.isPreparationPhase) return;
+        const viewer = (g.isOnlineMode && g.onlinePlayerId) ||
+            (this._isAITurn(player) && g.aiPlayerId ? 3 - Number(g.aiPlayerId) : player);
+        const point = this.turnCentroid(viewer);
+        if (!point || !g.mapWindowManager.centerOnPlayerBase?.(viewer, point)) {
+            this.centerMapOnPlayerBase(viewer);
+        }
+    }
+
     centerMapOnPlayerBase(player) {
         // 在线模式：每个客户端始终对准“自己”的半场/大营（P2 不再被切到左半边 P1 基地）
         const targetPlayer = (this.game.isOnlineMode && this.game.onlinePlayerId)

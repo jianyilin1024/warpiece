@@ -71,10 +71,49 @@ function q(v) { try { return JSON.stringify(v); } catch (_) { return String(v); 
         await evalJS(`(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.includes('热座对战')); b.click(); return true; })()`);
         await waitFor(async () => await evalJS(`(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.includes('开始新游戏')); if (!b) return false; b.click(); return true; })()`), 8000, '点击开始新游戏');
         await waitFor(async () => await evalJS(`location.pathname === '/index.html'`), 25000, '进入 index');
-        await sleep(900);
-        const modeVisible = await evalJS(`!!document.getElementById('mode-selection-screen') && getComputedStyle(document.getElementById('mode-selection-screen')).display !== 'none'`);
-        assert(modeVisible, '未出现模式选择页');
-        await evalJS(`document.getElementById('standard-mode-btn').click(); true`);
+        // Cloud-5：新局直接公开选卡；完成双席后进入布阵，再放军旗/结束准备/密封报价进入战斗。
+        await waitFor(async () => await evalJS(`!!(window.LoadoutSelection && LoadoutSelection.isOpen())`), 25000, '公开选卡');
+        await sleep(250);
+        for (const seat of [1, 2]) {
+            await evalJS(`LoadoutSelection.applyRecommend(); true`); await sleep(160);
+            await evalJS(`LoadoutSelection.confirmCurrent(); true`); await sleep(160);
+            if (seat === 1) await waitFor(async () => await evalJS(`!!document.querySelector('.public-army[data-seat="2"][data-active="true"]')`), 10000, 'P2 公开选卡');
+        }
+        await waitFor(async () => await evalJS(`(!window.LoadoutSelection) || !LoadoutSelection.isOpen()`), 15000, '选卡完成');
+        await waitFor(async () => await evalJS(`typeof game !== 'undefined' && game._gameInitialized && game.isPreparationPhase`), 25000, '布阵就绪');
+        for (const pid of [1, 2]) {
+            const placed = await evalJS(`(() => {
+                const g = game, fm = g.fortificationManager, pid = ${pid};
+                const s = pid === 1 ? 0 : Math.floor(g.gridSizeX / 2), e = pid === 1 ? Math.floor(g.gridSizeX / 2) : g.gridSizeX;
+                let banner = false;
+                for (let r = 1; r < g.gridSizeY - 2 && !banner; r++) for (let c = s + 1; c < e - 3 && !banner; c++) {
+                    if (g.grid[r] && g.grid[r][c]) continue;
+                    const res = fm.placeDeploymentBuilding('banner', r, c, pid, 'horizontal');
+                    if (res && res.ok) { banner = true; break; }
+                }
+                if (!banner) return { ok: false };
+                const lo = (g.deploymentConfig && g.deploymentConfig.loadouts && g.deploymentConfig.loadouts[pid]) || {};
+                for (let r = 1; r < g.gridSizeY - 1; r++) for (let c = s + 1; c < e - 1; c++) {
+                    if (g.grid[r] && g.grid[r][c]) continue;
+                    for (const type of lo.units || []) {
+                        const check = g.buildingManager.checkDeploymentPlacement(r, c, type, pid);
+                        if (!check || !check.ok) continue;
+                        const unit = g.buildingManager.placeDeploymentUnit(r, c, type, pid);
+                        if (unit) return { ok: true, unit: type, row: r, col: c };
+                    }
+                }
+                return { ok: false, banner };
+            })()`);
+            assert(placed.ok, 'P' + pid + ' 军旗/单位放置失败：' + q(placed));
+            await evalJS(`document.getElementById('preparation-skip-button').click(); true`);
+            await sleep(300);
+            if (pid === 1) await waitFor(async () => await evalJS(`game.preparationPhasePlayer === 2`), 10000, '切到P2布阵');
+        }
+        await waitFor(async () => await evalJS(`game.mercenaryManager && game.mercenaryManager.pending`), 8000, '佣兵密封报价');
+        await evalJS(`(() => { const m = game.mercenaryManager; for (const pid of [1, 2]) if (!m.state.submitted.includes(pid)) m.submit(pid, m.state.lots.map(() => 0)); return true; })()`);
+        await waitFor(async () => await evalJS(`(() => { const d = document.getElementById('mercenary-dialog'); return !!d && d.open && !game.mercenaryManager.pending; })()`), 8000, '佣兵揭晓');
+        await evalJS(`document.querySelector('#mercenary-dialog button').click(); true`);
+        await waitFor(async () => await evalJS(`!document.getElementById('mercenary-dialog').open`), 4000, '关闭佣兵结果');
         await waitFor(async () => await evalJS(`typeof game !== 'undefined' && game._gameInitialized && !game.isPreparationPhase && !!game.cardManager && !!game.unitRegistry && game.unitRegistry.getAll().length > 0`), 30000, '热座标准局就绪');
         await sleep(700);
 
@@ -82,7 +121,7 @@ function q(v) { try { return JSON.stringify(v); } catch (_) { return String(v); 
             const g = game;
             for (let r = 1; r < g.gridSizeY - 1; r++) for (let c = 1; c < g.gridSizeX - 1; c++) {
                 const p = g.grid[r] && g.grid[r][c];
-                if (!p || p.isDead || p.player !== 1 || p.health < p.maxHealth) continue;
+                if (!p || p.isDead || p.isStructure || p.player !== 1 || p.health < p.maxHealth || !g.unitRegistry.getById(p.id)) continue;
                 for (const [dr, dc] of [[0,1],[0,-1],[1,0],[-1,0]]) {
                     const tr = r + dr, tc = c + dc;
                     if (tr < 1 || tc < 1 || tr >= g.gridSizeY - 1 || tc >= g.gridSizeX - 1) continue;

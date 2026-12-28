@@ -1327,7 +1327,7 @@ function handleResumeClaim(ws, data, account) {
     let chosen = null;
     try {
         if (oldRoom) {
-            chosen = oldRoom.match.snapshot();
+            chosen = oldRoom.match.snapshot(true);
         } else {
             const a = p1.state, b = p2.state;
             chosen = (Number(a.meta.seq) || 0) >= (Number(b.meta.seq) || 0) ? a : b;
@@ -1536,6 +1536,7 @@ wss.on('connection', (ws) => {
                     initialGold,
                     hotseatTest,
                     rulesVersion,
+                    mercenaries: data.mercenaries === true && mode === "deployment",
                     developerPreset,
                     hotseatMapData,
                     slots: { 1: ws, 2: null },
@@ -1694,6 +1695,12 @@ wss.on('connection', (ws) => {
             }
 
             /* ── 服务端权威：客户端只发意图 ── */
+            case 'loadout_preview': {
+                const info = clients.get(ws);
+                const room = info && rooms.get(info.roomId);
+                if (room && room.slots[info.playerId] === ws) room.runtime?.previewLoadout?.(info.playerId, data.loadout);
+                break;
+            }
             case 'intent': {
                 const info = clients.get(ws);
                 const room = info && rooms.get(info.roomId);

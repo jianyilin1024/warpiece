@@ -278,9 +278,11 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
     else init();
 
+    function getState() { return state ? JSON.parse(JSON.stringify(state)) : null; }
+
     window.RandomMapOptions = {
         get: getOptions,
-        getState: function () { return state ? JSON.parse(JSON.stringify(state)) : null; },
+        getState: getState,
         setSize: function (width, height) {
             if (!state) init();
             state.width = clampInt(width, LIMITS.minWidth, LIMITS.maxWidth);

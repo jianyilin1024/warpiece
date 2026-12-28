@@ -246,6 +246,8 @@ class SaveManager {
             ? g.fortificationManager.getSaveData() : null);
         return {
             fullRoundCounter: g.fullRoundCounter || 0,
+            turnFocus: tm.saveFocus?.(),
+            mercenaries: g.mercenaryManager?.save(),
             playerTurnsInCurrentFullRound: setValues(g.playerTurnsInCurrentFullRound),
             // 两套抽卡标记在旧代码里可能不同步；保存/恢复时都对齐到同一值
             hasDrawnCard: !!(g.cardManager?.hasDrawnCard || g.hasDrawnCard),
@@ -1092,6 +1094,8 @@ class SaveManager {
         const pidNow = g.playerManager.currentPlayerId || 1;
 
         g.fullRoundCounter = Number(rt.fullRoundCounter) || 0;
+        g.turnManager?.restoreFocus?.(rt.turnFocus);
+        g.mercenaryManager?.load(rt.mercenaries);
         g.playerTurnsInCurrentFullRound = asSet(rt.playerTurnsInCurrentFullRound);
         // 旧存档没有 runtime：按回合语义推断（P2 回合意味着 P1 本全回合已结束）
         if (!Array.isArray(rt.playerTurnsInCurrentFullRound) && pidNow === 2) {

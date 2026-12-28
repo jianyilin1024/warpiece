@@ -369,7 +369,7 @@ async function main() {
             const host = new Client('布阵房主');
             const guest = new Client('布阵客人');
             await Promise.all([host.opened, guest.opened]);
-            host.send('create_room', { mapName: '经典山地1.json', mode: 'deployment', initialGold: 1024 });
+            host.send('create_room', { mapName: '经典山地1.json', mode: 'deployment', initialGold: 1024, mercenaries: true });
             const created = await host.waitFor('room_created');
             assert(created.initialGold === 1024, '房主选1024应回显在room_created: ' + created.initialGold);
             guest.send('join_room', { roomId: created.roomId });
@@ -383,6 +383,24 @@ async function main() {
                 assert(s.snapshot.save.playerStats[1].gold === 1024 && s.snapshot.save.playerStats[2].gold === 1024, '开战前双方权威金币应同档1024: ' + JSON.stringify(s.snapshot.save.playerStats));
             }
 
+            // 选卡预览动态同步，服务端按连接绑定座位。锁定卡组进入双方快照，手牌仍私有。
+            const picks = require('../deployment_loadout').generateDefaultLoadout();
+            const preview = {version:2, units:['spearman'], buildings:['wall'], tactics:[]};
+            guest.send('loadout_preview', {player:1, loadout:preview});
+            const draft = await host.waitFor('loadout_preview');
+            assert(draft.player===2 && draft.loadout.units[0]==='spearman' && draft.loadout.buildings[0]==='wall','预览身份或内容错误');
+            host.send('loadout_preview',{loadout:picks});
+            assert((await guest.waitFor('loadout_preview')).player===1,'P2没有收到P1选卡');
+            for (const actor of [host,guest]) {
+                actor.send('intent',{intent:{type:'setLoadout',loadout:picks}});
+                assert((await actor.waitFor('intent_ack')).intentType==='setLoadout','选卡确认失败');
+                for (const client of [host,guest]) {
+                    const snap=(await client.waitFor('authority_snapshot')).snapshot;
+                    const data=snap.save;
+                    assert(data.deploymentConfig.loadouts[actor===host?1:2].units.includes('spearman'),'未公开已确认卡组');
+                    assert(!data.cards[client===host?2:1].length,'对方手牌泄漏');
+                }
+            }
             // 双方同时布阵：不按 P1/P2 轮流
             // 2026-12-23 军旗机制：结束准备前必须已放置己方军旗
             host.send('intent', { intent: { type: 'prepPlaceBuilding', buildingId: 'banner', row: 2, col: 2, direction: 'horizontal' } });
@@ -416,6 +434,27 @@ async function main() {
             const [hs, gs] = await Promise.all([hostSnapP, guestSnapP]);
             assert(hs.snapshot.meta.phase === 'battle' && gs.snapshot.meta.phase === 'battle', '双方快照应进入战斗');
             assert(hs.snapshot.meta.currentPlayerId === 1, '开战后应由 P1 先手');
+            const batch=hs.snapshot.save.runtime.mercenaries.state;
+            assert(batch.phase==='bidding' && JSON.stringify(batch)===JSON.stringify(gs.snapshot.save.runtime.mercenaries.state),'雇佣批次不同步');
+            const amounts=Array(batch.lots.length).fill(0);
+            for (const actor of [guest,host]) {
+                amounts[0]=actor===guest?79:71;
+                actor.send('intent',{intent:{type:'mercenaryBid',amounts}});
+                const ack=await actor.waitFor('intent_ack');
+                assert(ack.intentType==='mercenaryBid' && !ack.accepted.amounts,'密封报价回执');
+                for (const c of [host,guest]) {
+                    const view=(await c.waitFor('authority_snapshot')).snapshot.save;
+                    const auction=view.runtime.mercenaries;
+                    assert(!auction.sealedBids,'快照泄露密封报价');
+                    if (actor===guest) {
+                        assert(!auction.state.results && view.playerStats[2].gold===gs.snapshot.save.playerStats[2].gold,'提前揭晓');
+                    } else {
+                        const r=auction.state.results[0];
+                        assert(r.a===71 && r.b===79 && r.winner===2 && view.playerStats[2].gold===gs.snapshot.save.playerStats[2].gold-79,'双方结算不同步');
+                    }
+                }
+            }
+            console.log('  PASS 双端预览、锁定、雇佣密封、揭晓与金币同步');
             host.close(); guest.close();
             return '房主1024同档→权威快照双方1024/金币1024→双方同时放子→准备→P1先手';
         });

@@ -227,6 +227,7 @@ class PersistentEffectManager {
         const unit=ids.map(id=>this.game.unitRegistry&&this.game.unitRegistry.getById?this.game.unitRegistry.getById(id):null).find(p=>p&&!p.isDead&&p.player===previousPlayer); if(!unit) return false;
         if(moved && moved.has(unit.id)) return false;
         const maxHp=Number(unit.getMaxHealth?unit.getMaxHealth():unit.maxHealth)||8; const dmg=Math.max(4,Math.ceil(maxHp*0.25)); unit.health=Math.max(0,(Number(unit.health)||0)-dmg);
+        this.game.turnManager?.markDamage?.(unit);
         try{if(this.game.displayManager)this.game.displayManager.showMessage('斗将未动：'+ (unit.name||'武将') +' 受 '+dmg+' 点未战之罚！');}catch(_){}
         if(unit.health<=0){ try{this.game.handleUnitDeath(unit);}catch(_){} try{if(typeof eventBus!=='undefined')eventBus.emit('piece:death',{piece:unit,attacker:null,damage:dmg,row:unit.row,col:unit.col,player:unit.player,type:unit.type});}catch(_){} }
         return true;

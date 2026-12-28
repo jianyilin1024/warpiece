@@ -1,0 +1,76 @@
+'use strict';
+const assert = require('node:assert/strict');
+const {AuthoritativeMatch} = require('../server/engine/match');
+const {skipPrep} = require('./_prep_helpers');
+const H = require('./headless_smoke');
+const {sandbox} = H.boot();
+const Turn = H.globalValue(sandbox, 'TurnManager');
+const Codec = H.globalValue(sandbox, 'SaveCodec');
+const a = {id:1, player:1, row:2, col:2}, b = {id:2, player:2, row:6, col:10},
+    c = {id:3, player:1, row:10, col:18};
+const game = {gridSizeX:20, gridSizeY:20, pieces:[a,b,c,a], fogOfWarManager:{fogEnabled:false}};
+const tm = new Turn(game);
+function check(row, col, viewer=1) {
+    const p = tm.turnCentroid(viewer);
+    assert.ok(Math.abs(p.row-row)<1e-8 && Math.abs(p.col-col)<1e-8, JSON.stringify(p));
+}
+check(6,10);
+tm.markDamage(a,b);
+tm.markDamage(b,a);
+tm.markDamage(a,b);
+tm.finishFocusTurn();
+check(34/7,54/7);
+tm.markDamage(c,a);
+tm.markDeath(c);
+c.isDead = true;
+c.col = 0;
+tm.finishFocusTurn();
+check(6,10);
+game.fogOfWarManager = {fogEnabled:true,isCellVisible:()=>false};
+check(6,10);
+check(6,10,2);
+a.row=3;
+check(6.5,10);
+check(6,10,2);
+tm.finishFocusTurn();
+check(3,2);
+game.fogOfWarManager.fogEnabled=false;
+check(4.5,6);
+game.scrollingMap=true;
+a.col=0;
+b.col=19;
+check(4.5,19.5);
+game.pieces=[];
+assert.equal(tm.turnCentroid(1),null);
+console.log('PASS centroid, dual role, duplicate, dead last position, visibility, expiry, wrap, empty');
+(async()=>{
+    const m = new AuthoritativeMatch({mapName:'完全平原.json',mode:'deployment'});
+    for (const [pid,row,col] of [[1,3,2],[1,9,2],[2,4,29],[2,9,29]]) {
+        const result = await m.applyIntent(pid,{type:'prepPlace',row,col,unitType:'axe_warrior'});
+        assert.ok(result.ok, JSON.stringify(result).slice(0,200));
+    }
+    for (const pid of [1,2]) assert.ok((await skipPrep(m,pid)).ok);
+    const g=m.game, focus=g.turnManager, attacker=g.grid[3][2], victim=g.grid[4][29];
+    g.fogOfWarManager.fogEnabled=true;
+    g.attackManager._applyDamageToPiece(victim,1,attacker,{skipArmor:true});
+    assert.equal(focus.focusNow.size,2);
+    g.handleUnitDeath(victim);
+    assert.ok(focus.focusNow.get(victim.id).dead);
+    const full = m.snapshot().save;
+    const compact = Codec.toCompact(full);
+    const save = Codec.decode(JSON.stringify(compact),'latest');
+    assert.equal(save.runtime.turnFocus.now.length,2);
+    assert.equal(m.snapshotFor(1).save.runtime.turnFocus.now.some(p=>p.id===victim.id),false);
+    assert.equal(m.snapshotFor(2).save.runtime.turnFocus.now.some(p=>p.id===attacker.id),false);
+    g.saveManager.applySaveData(save);
+    assert.equal(focus.focusNow.get(victim.id).col,29);
+    const end = await m.applyIntent(1,{type:'endTurn'});
+    assert.ok(end.ok,JSON.stringify(end).slice(0,200));
+    assert.equal(focus.focusSerial,1);
+    assert.ok(focus.focusLast.get(victim.id).dead);
+    assert.equal(m.snapshotFor(1).save.runtime.turnFocus.last.some(p=>p.id===victim.id),false);
+    assert.ok(m.snapshotFor(2).save.runtime.turnFocus.last.some(p=>p.id===victim.id));
+    g.saveManager.applyRuntimeState({});
+    assert.equal(focus.focusLast.size,0);
+    console.log('PASS authority damage, death, compact, load, both filtered snapshots, endTurn, legacy reset');
+})().catch(err=>{console.error(err);process.exitCode=1;});

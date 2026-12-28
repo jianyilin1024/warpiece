@@ -640,6 +640,7 @@ class LightPossessionCard extends Card {
                     }
                     
                     piece.health -= damage;
+                    if (damage > 0) game.turnManager?.markDamage?.(piece);
                     
                     if (piece.health <= 0) {
                         game.checkAndHandleDeath(cell.row, cell.col);

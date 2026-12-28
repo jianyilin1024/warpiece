@@ -58,6 +58,61 @@ function q(v) { try { return JSON.stringify(v); } catch (_) { return String(v); 
         const shot = async (name) => { try { const r = await cdp.send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(path.join(ART, name), Buffer.from(r.data, 'base64')); } catch (_) { /* ignore */ } };
         const click = async (sel) => { await evalJS(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); if (!el) throw new Error('找不到元素 ${sel.replace(/'/g, '')}'); el.click(); return true; })()`); await sleep(220); };
         const clickText = async (text) => { await evalJS(`(() => { const el = [...document.querySelectorAll('button')].find(x => (x.textContent || '').includes(${JSON.stringify(text)})); if (!el) throw new Error('找不到按钮 ${text}'); el.click(); return true; })()`); await sleep(260); };
+        const passPublicLoadout = async () => {
+            await waitFor(async () => await evalJS(`!!(window.LoadoutSelection && LoadoutSelection.isOpen())`), 25000, '公开选卡打开');
+            await sleep(250);
+            for (const seat of [1, 2]) {
+                await evalJS(`LoadoutSelection.applyRecommend(); true`); await sleep(180);
+                await evalJS(`LoadoutSelection.confirmCurrent(); true`); await sleep(180);
+                if (seat === 1) await waitFor(async () => await evalJS(`!!document.querySelector('.public-army[data-seat="2"][data-active="true"]')`), 10000, 'P2 公开选卡');
+            }
+            await waitFor(async () => await evalJS(`(!window.LoadoutSelection) || !LoadoutSelection.isOpen()`), 15000, '公开选卡完成');
+            await sleep(450);
+        };
+        const placeBanner = async (pid) => {
+            const placed = await evalJS(`(() => {
+                const g = game, fm = g.fortificationManager, pid = ${pid};
+                const s = pid === 1 ? 0 : Math.floor(g.gridSizeX / 2), e = pid === 1 ? Math.floor(g.gridSizeX / 2) : g.gridSizeX;
+                for (let r = 1; r < g.gridSizeY - 2; r++) for (let c = s + 1; c < e - 3; c++) {
+                    if (g.grid[r] && g.grid[r][c]) continue;
+                    const res = fm.placeDeploymentBuilding('banner', r, c, pid, 'horizontal');
+                    if (res && res.ok) return { ok: true, row: r, col: c };
+                }
+                return { ok: false };
+            })()`);
+            assert(placed.ok, 'P' + pid + ' 军旗布置失败：' + q(placed));
+            const unit=await evalJS(`(() => {
+                const g=game,pid=${pid};
+                const lo=(g.deploymentConfig&&g.deploymentConfig.loadouts&&g.deploymentConfig.loadouts[pid])||{};
+                const types=(lo.units||[]).filter(Boolean);
+                const s=pid===1?0:Math.floor(g.gridSizeX/2),e=pid===1?Math.floor(g.gridSizeX/2):g.gridSizeX;
+                for(let r=1;r<g.gridSizeY-1;r++)for(let c=s+1;c<e-1;c++){
+                    if(g.grid[r]&&g.grid[r][c])continue;
+                    for(const type of types){
+                        const check=g.buildingManager.checkDeploymentPlacement(r,c,type,pid);
+                        if(!check||!check.ok)continue;
+                        const p=g.buildingManager.placeDeploymentUnit(r,c,type,pid);
+                        if(p)return {ok:true,type,row:r,col:c};
+                    }
+                }
+                return {ok:false};
+            })()`);
+            assert(unit.ok, 'P' + pid + ' 布阵放置已选单位失败：' + q(unit));
+            await sleep(140);
+        };
+        const enterBattleWithAuction = async () => {
+            for (const pid of [1, 2]) {
+                await placeBanner(pid);
+                await click('#preparation-skip-button');
+                if (pid === 1) await waitFor(async () => await evalJS(`game.preparationPhasePlayer === 2`), 10000, '切到P2布阵');
+            }
+            await waitFor(async () => await evalJS(`game.mercenaryManager && game.mercenaryManager.pending`), 10000, '佣兵密封报价');
+            await evalJS(`(() => { const m = game.mercenaryManager; for (const pid of [1, 2]) if (!m.state.submitted.includes(pid)) m.submit(pid, m.state.lots.map(() => 0)); return true; })()`);
+            await waitFor(async () => await evalJS(`(() => { const d = document.getElementById('mercenary-dialog'); return !!d && d.open && !game.mercenaryManager.pending; })()`), 8000, '佣兵揭晓');
+            await evalJS(`document.querySelector('#mercenary-dialog button').click(); true`);
+            await waitFor(async () => await evalJS(`!document.getElementById('mercenary-dialog').open`), 4000, '关闭佣兵结果');
+            await sleep(250);
+        };
 
         await goto(base + '/start.html');
         // 从干净偏好开始
@@ -66,26 +121,19 @@ function q(v) { try { return JSON.stringify(v); } catch (_) { return String(v); 
 
         console.log('\n设置面板 / 随机地图 / 高度数字 / 刷新自动续玩（真实 Edge）\n' + '='.repeat(76));
 
-        await check('S0 战前选卡入口：标题战前选卡、按钮进入选卡、无模式描述/徽标；在线房间仍只显示排兵布阵', async () => {
+        await check('S0 Cloud-5 新局主页：随机地图/两档金币/个人库直接可见；在线房间仍只显示排兵布阵', async () => {
             const onlineDefault = await evalJS(`(() => { const r = document.querySelector('input[name="room-mode"]:checked'); const labels = [...document.querySelectorAll('.mode-radio-label')].filter(x => { const lab = x.closest('.mode-radio'); return getComputedStyle(x).display !== 'none' && (!lab || getComputedStyle(lab).display !== 'none'); }).map(x => x.textContent.trim()); return { value: r && r.value, labels }; })()`);
             assert(onlineDefault.value === 'deployment', '在线创建房间默认模式应为排兵布阵（deployment）：' + q(onlineDefault));
-            // 3.0 大更新：经营（大营）模式入口隐藏，只保留排兵布阵
             assert(onlineDefault.labels.some(x => x.includes('排兵布阵模式')) && !onlineDefault.labels.some(x => x === '经营模式'), '在线房间只应显示排兵布阵模式（经营模式入口应隐藏）：' + q(onlineDefault.labels));
             await clickText('热座对战');
-            await clickText('开始新游戏');
-            await waitFor(async () => (await evalJS('location.pathname')) === '/index.html', 30000, '模式页入口');
-            await waitFor(async () => await evalJS(`typeof game !== 'undefined' && !!document.getElementById('mode-selection-screen') && getComputedStyle(document.getElementById('mode-selection-screen')).display !== 'none'`), 25000, '模式选择页');
-            await sleep(350);
-            const modes = await evalJS(`(() => { const all = [...document.querySelectorAll('#mode-selection-screen .mode-button')]; const btns = all.filter(b => getComputedStyle(b).display !== 'none' && b.offsetParent !== null); return { order: btns.map(b => b.id), allCount: all.length, names: btns.map(b => (b.querySelector('.mode-name') || {}).textContent || ''), descs: btns.map(b => (b.querySelector('.mode-desc') || {}).textContent || ''), badge: (document.querySelector('.mode-button.default-mode .mode-badge') || {}).textContent || '', extraCopy: !!document.querySelector('.mode-choice-title, .mode-subtitle, .mode-desc, .mode-badge'), title: (document.querySelector('#mode-selection-screen .mode-title') || {}).textContent || '', firstIsDefault: !!(btns[0] && btns[0].classList.contains('default-mode')), standardHidden: !!(document.getElementById('standard-mode-btn') && getComputedStyle(document.getElementById('standard-mode-btn')).display === 'none') }; })()`);
-            assert(q(modes.order) === q(['deployment-mode-btn']), '3.0 模式选择只应显示排兵布阵：' + q(modes.order));
-            assert(modes.standardHidden && modes.allCount === 2, '经营模式按钮应在 DOM 保留但隐藏：' + q(modes));
-            assert(modes.title === '战前选卡' && modes.names[0] === '进入选卡', 'v3.1 模式页应为「战前选卡」+「进入选卡」：' + q(modes));
-            // 3.0：经营入口隐藏后，排兵布阵是唯一可见模式（徽标从“默认”改为“唯一模式”，仍保留 default-mode）
-            assert(!modes.extraCopy && modes.descs.every(d => !d) && !modes.badge.trim(), 'v3.1 不再显示模式描述/徽标：' + q(modes));
-            assert(modes.firstIsDefault, '进入选卡按钮应保留默认主按钮样式：' + q(modes));
-            await shot('00-mode-selection-default.png');
+            await waitFor(async () => await evalJS(`!!document.getElementById('random-map-panel') && document.querySelectorAll('#random-map-panel .rmp-weight').length === 4 && document.getElementById('game-mode-screen').classList.contains('active')`), 8000, '新局主页可见');
+            const page = await evalJS(`(() => { const p = document.getElementById('random-map-panel'); const r = p.getBoundingClientRect(); return { w: (document.getElementById('random-map-width') || {}).value, h: (document.getElementById('random-map-height') || {}).value, title: (document.getElementById('mode-screen-title') || {}).textContent || '', newLabel: (document.getElementById('new-game-btn') || {}).textContent || '', gold: [...document.querySelectorAll('#opening-gold option')].map(o => o.textContent.trim()), library: !!document.getElementById('library-list'), folder: !!document.getElementById('pick-folder'), oldStart: !!document.querySelector('#game-mode-screen #load-save-btn'), panelVisible: r.width > 100 && r.height > 80, modeScreen: !!document.getElementById('game-mode-screen').classList.contains('active') }; })()`);
+            assert(page.w === '50' && page.h === '30' && page.panelVisible && page.modeScreen, '新局主页随机地图面板/默认尺寸不对：' + q(page));
+            assert(/开始新游戏/.test(page.newLabel) && q(page.gold) === q(['512', '1024']) && page.library && page.folder, '新局主页缺新按钮/两档金币/个人库：' + q(page));
+            assert(page.title === '热座对战' && page.oldStart === true, '新局主页个人库的存档库管理入口缺失或标题不对：' + q(page));
+            await shot('00-cloud5-new-game-home.png');
             await goto(base + '/start.html');
-            return `标题=${modes.title}；按钮=${modes.names.join(' / ')}；无模式描述/徽标；在线房间默认=${onlineDefault.value}；可见标签=${onlineDefault.labels.join(' / ')}`;
+            return `主页 ${page.w}×${page.h} 随机设置、金币 ${page.gold.join('/')}、个人库+文件夹入口；在线默认=${onlineDefault.value}；可见标签=${onlineDefault.labels.join(' / ')}`;
         });
 
         await check('S1 设置按钮取代旧主题药丸：面板含迷雾/主题/高度数字/附加显示项；主题可切；Esc 可关', async () => {
@@ -127,26 +175,23 @@ function q(v) { try { return JSON.stringify(v); } catch (_) { return String(v); 
             return `设置按钮 ${before.text.trim()}；${s.themeCount} 个主题；迷雾/高度数字/等高边缘/格线/紧凑/恢复默认齐备；obsidian↔parchment 实时切换；Esc 可关`;
         });
 
-        await check('S2 随机地图面板：默认 50×30 / 权重合计 100；拖动多水体权重自动重分配；预设与长宽生效到真实对局', async () => {
+        await check('S2 Cloud-5 新局主页随机地图：默认 50×30 / 权重合计 100；拖动自动重分配；多水体 44×24 生效到真实布阵局', async () => {
+            await goto(base + '/start.html');
             await clickText('热座对战');
-            await clickText('开始新游戏');
-            await waitFor(async () => (await evalJS('location.pathname')) === '/index.html', 30000, 'index 入口');
-            await waitFor(async () => await evalJS(`!!document.getElementById('random-map-panel') && document.querySelectorAll('#random-map-panel .rmp-weight').length === 4 && getComputedStyle(document.getElementById('mode-selection-screen')).display !== 'none'`), 25000, '随机地图面板可见');
-            await sleep(400);
+            await waitFor(async () => await evalJS(`!!document.getElementById('random-map-panel') && document.querySelectorAll('#random-map-panel .rmp-weight').length === 4 && document.getElementById('game-mode-screen').classList.contains('active')`), 15000, '主页随机地图面板可见');
+            await sleep(350);
             const init = await evalJS(`(() => {
                 const val = id => Number(document.getElementById(id).value);
                 const w = (id) => Number(document.querySelector('#random-map-panel input[data-weight="' + id + '"]').value);
                 const sums = ['water','plains','highlands','mountains'].reduce((s,k)=>s+w(k),0);
                 const p = document.getElementById('random-map-panel');
-                const modeVisible = !!document.getElementById('mode-selection-screen') && getComputedStyle(document.getElementById('mode-selection-screen')).display !== 'none';
-                return { w: val('random-map-width'), h: val('random-map-height'), water: w('water'), plains: w('plains'), highlands:w('highlands'), mountains:w('mountains'), uniform: val('random-map-uniform'), sums, presets: [...p.querySelectorAll('.rmp-preset')].map(b=>b.getAttribute('data-preset')), panelVisible: p.getBoundingClientRect().width > 100 && p.getBoundingClientRect().height > 100, modeVisible };
+                return { w: val('random-map-width'), h: val('random-map-height'), water: w('water'), plains: w('plains'), highlands:w('highlands'), mountains:w('mountains'), uniform: val('random-map-uniform'), sums, presets: [...p.querySelectorAll('.rmp-preset')].map(b=>b.getAttribute('data-preset')), panelVisible: p.getBoundingClientRect().width > 100 && p.getBoundingClientRect().height > 100 };
             })()`);
             assert(init.w === 50 && init.h === 30, '默认尺寸应 50×30：' + q(init));
             assert(init.sums === 100 && init.water === 8 && init.plains === 82 && init.highlands === 1 && init.mountains === 9, '默认权重应 8/82/1/9 合计100：' + q(init));
-            assert(init.panelVisible && init.modeVisible, '随机地图面板/模式选择不可见：' + q(init));
+            assert(init.panelVisible, '随机地图面板不可见：' + q(init));
             assert(['classic','water','plains','highlands','mountains','uniform'].every(x => init.presets.includes(x)), '缺少预设：' + q(init.presets));
             await shot('02-random-map-panel.png');
-            // 拖拽式权重：把多水体从 8 拖到 40 → 其它三项按比例重新分配，合计仍 100
             const drag = await evalJS(`(() => {
                 const el = document.querySelector('#random-map-panel input[data-weight="water"]');
                 el.value = '40'; el.dispatchEvent(new Event('input', { bubbles: true }));
@@ -154,7 +199,6 @@ function q(v) { try { return JSON.stringify(v); } catch (_) { return String(v); 
                 return { water: w('water'), plains: w('plains'), highlands: w('highlands'), mountains: w('mountains'), sum: w('water')+w('plains')+w('highlands')+w('mountains'), summary: document.getElementById('random-map-summary').textContent };
             })()`);
             assert(drag.water === 40 && drag.sum === 100 && drag.plains > 0, '拖动多水体后权重未正确重分配：' + q(drag));
-            // 预设“多水体” + 长宽 44×24
             await click('.rmp-preset[data-preset="water"]');
             const sized = await evalJS(`(() => {
                 const ws = document.getElementById('random-map-width'), hs = document.getElementById('random-map-height');
@@ -166,19 +210,22 @@ function q(v) { try { return JSON.stringify(v); } catch (_) { return String(v); 
             assert(sized.state.width === 44 && sized.state.height === 24 && sized.state.preset === 'water', '长宽/预设状态未写入：' + q(sized));
             assert(sized.state.weights.water === 32 && sized.widthOut === '44' && sized.heightOut === '24', '多水体预设/尺寸输出不对：' + q(sized));
             await shot('03-random-map-custom.png');
-            await click('#standard-mode-btn');
-            await waitGame(`game._gameInitialized && !game.isPreparationPhase && game.gameMode === 'standard'`, '随机标准局就绪');
+            await click('#new-game-btn');
+            await waitFor(async () => (await evalJS('location.pathname')) === '/index.html', 30000, 'index 入口');
+            await passPublicLoadout();
+            await waitFor(async () => await evalJS(`game.gameMode === 'deployment' && game.isPreparationPhase`), 20000, '随机布阵局就绪');
             const real = await evalJS(`(() => {
                 const g = game;
                 if (!g || !g.cellData) return { error: 'no game' };
                 let water = 0, high = 0, mountain = 0, plain0 = 0, total = 0;
                 for (const row of g.cellData) for (const c of row) { total++; if (c.terrainType === 'water') water++; else if (c.terrainType === 'mountain') mountain++; else if (c.height === 0) plain0++; if (c.terrainType === 'plains' && c.height > 0) high++; }
-                return { w: g.gridSizeX, h: g.gridSizeY, waterPct: water*100/total, highPct: high*100/total, mountainPct: mountain*100/total, plain0Pct: plain0*100/total, opts: g.randomMapOptions, weights: g._lastTerrainWeights, seed: g._lastTerrainSeed, cells: total };
+                return { w: g.gridSizeX, h: g.gridSizeY, waterPct: water*100/total, highPct: high*100/total, mountainPct: mountain*100/total, plain0Pct: plain0*100/total, opts: g.randomMapOptions, weights: g._lastTerrainWeights, seed: g._lastTerrainSeed, cells: total, mode: g.gameMode };
             })()`);
-            assert(!real.error && real.w === 44 && real.h === 24 && real.cells === 44 * 24, '真实对局尺寸未按设置生效：' + q(real));
+            assert(!real.error && real.w === 44 && real.h === 24 && real.cells === 44 * 24 && real.mode === 'deployment', '真实布阵局尺寸/模式未按设置生效：' + q(real));
             assert(real.weights && real.weights.water === 32 && real.weights.highlands === 4 && real.weights.mountains === 20, '真实对局权重未传入生成器：' + q(real.weights));
             assert(real.waterPct > 16, '多水体预设下实际水体应明显偏多（>16%），实际 ' + real.waterPct.toFixed(1) + '%');
             assert(real.highPct < 12, '多水体预设不应大量高原，实际 ' + real.highPct.toFixed(1) + '%');
+            await enterBattleWithAuction();
             return `默认 50×30 / 8·82·1·9；拖至水40 → ${drag.plains}/${drag.highlands}/${drag.mountains}（合计${drag.sum}）；多水体 44×24 实际 水${real.waterPct.toFixed(1)}% / 平原0 ${real.plain0Pct.toFixed(1)}% / 高原${real.highPct.toFixed(1)}% / 山${real.mountainPct.toFixed(1)}%`;
         });
 
@@ -312,31 +359,17 @@ function q(v) { try { return JSON.stringify(v); } catch (_) { return String(v); 
             return `默认开启（${fog0.hidden}/${fog0.total} 隐藏）；设置关→开→关；P1 结束回合${before.current}→${after.current}；Page.reload 后 resumed=${after.resumed}、当前 P${after.current}、第${after.round}回合、迷雾=${after.fog}、${after.units.length} 单位与 AP 完全一致，模式选择未重现`;
         });
 
-        await check('S5 明确开始新局不会误恢复旧局：从开始页新开标准局重置状态、默认迷雾开启；随后刷新仍可恢复', async () => {
+        await check('S5 明确开始新局不会误恢复旧局：从 Cloud-5 主页选卡进布阵重置状态、默认迷雾开启；随后刷新仍可恢复', async () => {
             await goto(base + '/start.html');
-            // 旧局自动快照仍可能在 sessionStorage；开始新游戏必须清掉
             const oldAuto = await evalJS(`!!(window.LocalAutoResume && LocalAutoResume.readRecord()) || !!sessionStorage.getItem('wp.autoResume.v1')`);
-            // 清掉偏好里 S4 改成的 fog=false，验证“默认开启”
             await evalJS(`localStorage.removeItem('wp.settings.v1'); true`);
             await clickText('热座对战');
             await clickText('开始新游戏');
             await waitFor(async () => (await evalJS('location.pathname')) === '/index.html', 30000, '新局 index');
-            await waitFor(async () => await evalJS(`!!document.getElementById('random-map-panel') && getComputedStyle(document.getElementById('mode-selection-screen')).display !== 'none'`), 20000, '新局模式选择');
+            await waitFor(async () => await evalJS(`!!(window.LoadoutSelection && LoadoutSelection.isOpen())`), 25000, '新局公开选卡');
             const clearedOnNew = await evalJS(`!sessionStorage.getItem('wp.autoResume.v1')`);
             assert(clearedOnNew, '点击“开始新游戏”后旧自动快照未清掉（旧局=' + oldAuto + '）');
-            await click('#deployment-mode-btn');
-            // 3.0：选卡（热座 P1→P2 应用推荐配置）后进入布阵
-            await waitFor(async () => await evalJS(`!!(window.LoadoutSelection && LoadoutSelection.isOpen())`), 15000, '选卡界面');
-            await sleep(250);
-            await evalJS(`(() => { LoadoutSelection.applyRecommend(); LoadoutSelection.confirmCurrent(); return true; })()`);
-            await sleep(550);
-            await evalJS(`(() => { const b = document.getElementById('loadout-handoff-next'); if (b) b.click(); return true; })()`);
-            await sleep(450);
-            await waitFor(async () => await evalJS(`!!(window.LoadoutSelection && LoadoutSelection.isOpen())`), 10000, 'P2 选卡界面');
-            await sleep(200);
-            await evalJS(`(() => { LoadoutSelection.applyRecommend(); LoadoutSelection.confirmCurrent(); return true; })()`);
-            await waitFor(async () => await evalJS(`(!window.LoadoutSelection) || !LoadoutSelection.isOpen()`), 15000, '选卡完成');
-            await sleep(400);
+            await passPublicLoadout();
             await waitGame(`game._gameInitialized && game.gameMode === 'deployment' && game.isPreparationPhase`, '新布阵局就绪');
             const fresh = await evalJS(`(() => { const g = game; return { current: g.playerManager.currentPlayerId, round: g.turnManager.roundNumber, prep: g.isPreparationPhase, fog: g.fogOfWarManager && g.fogOfWarManager.fogEnabled, resumed: !!g.resumedFromAutoResume, mode: g.gameMode }; })()`);
             assert(fresh.prep && fresh.current === 1 && fresh.round === 1, '新局不是初始布阵状态（可能误恢复旧局）：' + q(fresh));
@@ -364,27 +397,30 @@ function q(v) { try { return JSON.stringify(v); } catch (_) { return String(v); 
             return `布阵中放置 ${placed.type}@(${placed.row},${placed.col}) → Page.reload 后 resumed=${after.resumed}、prep=${after.prep}、P${after.prepPlayer}、单位保留、无模式选择`;
         });
 
-        await check('S7 人机新局也经过随机地图/模式选择；刷新后仍是人机且当前玩家/回合不变', async () => {
+        await check('S7 人机新局：主页随机地图→公开选卡（AI先公开成军）→布阵；刷新后仍是人机/布阵/当前玩家与回合不变', async () => {
             await goto(base + '/start.html');
             await clickText('人机对战');
+            await waitFor(async () => await evalJS(`!!document.getElementById('random-map-panel') && document.querySelectorAll('#random-map-panel .rmp-weight').length === 4 && document.getElementById('game-mode-screen').classList.contains('active')`), 10000, 'AI 主页随机地图');
+            const aiHome = await evalJS(`({ w: (document.getElementById('random-map-width') || {}).value, h: (document.getElementById('random-map-height') || {}).value, title: (document.getElementById('mode-screen-title') || {}).textContent || '' })`);
+            assert(aiHome.w === '50' && aiHome.h === '30' && aiHome.title === '人机对战', 'AI 主页随机地图/标题不对：' + q(aiHome));
             await clickText('开始新游戏');
             await waitFor(async () => (await evalJS('location.pathname')) === '/index.html', 30000, 'AI index');
-            await waitFor(async () => await evalJS(`typeof game !== 'undefined' && !!document.getElementById('mode-selection-screen') && getComputedStyle(document.getElementById('mode-selection-screen')).display !== 'none' && !!document.getElementById('random-map-panel')`), 25000, 'AI 模式选择');
-            await sleep(350);
-            const aiPanel = await evalJS(`({ panel: !!document.getElementById('random-map-panel'), w: (document.getElementById('random-map-width') || {}).value, h: (document.getElementById('random-map-height') || {}).value, modeName: document.getElementById('mode-screen-title') ? document.getElementById('mode-screen-title').textContent : '' })`);
-            assert(aiPanel.panel && aiPanel.w === '50' && aiPanel.h === '30', 'AI 新局应显示随机地图设置（默认 50×30）：' + q(aiPanel));
-            await click('#standard-mode-btn');
-            await waitGame(`game._gameInitialized && game.aiPlayerId === 2 && game.gameModeType === 'ai' && game.gameMode === 'standard'`, 'AI 标准局就绪');
-            const before = await evalJS(`({ current: game.playerManager.currentPlayerId, round: game.turnManager.roundNumber, modeType: game.gameModeType, ai: game.aiPlayerId, mode: game.gameMode })`);
-            assert(before.current === 1 && before.round === 1 && before.modeType === 'ai' && before.ai === 2 && before.mode === 'standard', 'AI 新局状态不对：' + q(before));
+            await waitFor(async () => await evalJS(`!!(window.LoadoutSelection && LoadoutSelection.isOpen())`), 25000, 'AI 公开选卡');
+            await sleep(250);
+            const aiPick = await evalJS(`(() => { const s2=document.querySelector('.public-army[data-seat="2"]'); return { active1:document.querySelector('.public-army[data-seat="1"]').dataset.active, filled2:s2?s2.querySelectorAll('.is-filled:disabled').length:-1, header:s2?s2.querySelector('header').textContent:'' }; })()`);
+            assert(aiPick.active1 === 'true' && aiPick.filled2 === 10 && /电脑/.test(aiPick.header) && /已确认/.test(aiPick.header), 'AI 未先在公开选卡中成军：' + q(aiPick));
+            await evalJS(`LoadoutSelection.applyRecommend(); LoadoutSelection.confirmCurrent(); true`);
+            await waitFor(async () => await evalJS(`game.isPreparationPhase && !LoadoutSelection.isOpen()`), 15000, 'AI 布阵就绪');
+            const before = await evalJS(`({ current: game.playerManager.currentPlayerId, round: game.turnManager.roundNumber, prep: game.isPreparationPhase, modeType: game.gameModeType, ai: game.aiPlayerId, mode: game.gameMode, fog: game.fogOfWarManager.fogEnabled })`);
+            assert(before.current === 1 && before.round === 1 && before.prep && before.modeType === 'ai' && before.ai === 2 && before.mode === 'deployment' && before.fog === true, 'AI 新局状态不对：' + q(before));
             await sleep(500);
             await cdp.send('Page.reload', { ignoreCache: true });
             await waitFor(async () => { try { return (await evalJS('document.readyState')) === 'complete' && await evalJS(`typeof game !== 'undefined' && !!game && game._gameInitialized === true`); } catch (_) { return false; } }, 40000, 'AI 刷新后 game 就绪');
             await sleep(850);
-            const after = await evalJS(`(() => { const g = game; const ms = document.getElementById('mode-selection-screen'); return { resumed: !!g.resumedFromAutoResume, modeType: g.gameModeType, ai: g.aiPlayerId, mode: g.gameMode, current: g.playerManager.currentPlayerId, round: g.turnManager.roundNumber, modeVisible: !!(ms && getComputedStyle(ms).display !== 'none') }; })()`);
-            assert(after.resumed && after.modeType === 'ai' && after.ai === 2 && after.mode === 'standard', 'AI 刷新后未恢复人机标准局：' + q(after));
-            assert(after.current === before.current && after.round === before.round && !after.modeVisible, 'AI 刷新后玩家/回合/模式选择异常：' + q({ before, after }));
-            return `AI 新局先显示随机地图设置并进入标准局（P1/第${before.round}回合）；Page.reload 后 resumed=${after.resumed}、仍为 ai/aiPlayerId=2，当前 P${after.current}`;
+            const after = await evalJS(`(() => { const g = game; const ms = document.getElementById('mode-selection-screen'); return { resumed: !!g.resumedFromAutoResume, modeType: g.gameModeType, ai: g.aiPlayerId, mode: g.gameMode, prep: g.isPreparationPhase, current: g.playerManager.currentPlayerId, round: g.turnManager.roundNumber, loadoutOpen: !!(window.LoadoutSelection && LoadoutSelection.isOpen()), modeVisible: !!(ms && getComputedStyle(ms).display !== 'none') }; })()`);
+            assert(after.resumed && after.modeType === 'ai' && after.ai === 2 && after.mode === 'deployment' && after.prep, 'AI 刷新后未恢复人机布阵局：' + q(after));
+            assert(after.current === before.current && after.round === before.round && !after.loadoutOpen && !after.modeVisible, 'AI 刷新后玩家/回合/选卡或模式页异常：' + q({ before, after }));
+            return `AI 主页随机地图→公开可见 10 槽→布阵（P1/第${before.round}回合）；Page.reload 后 resumed=${after.resumed}、仍为 ai/aiPlayerId=2/布阵，当前 P${after.current}`;
         });
 
         await check('S8 读取地图进入的对局刷新也续玩：带 ?loadMapFromFile=true 的页面 reload → 恢复同图/当前玩家，URL 清理，不弹模式选择', async () => {
@@ -392,6 +428,9 @@ function q(v) { try { return JSON.stringify(v); } catch (_) { return String(v); 
             const mapText = JSON.stringify(mapData);
             await evalJS(`sessionStorage.setItem('load_map_data', ${JSON.stringify(mapText)}); sessionStorage.setItem('load_map_mode', 'standard'); sessionStorage.setItem('game_mode', 'hotseat'); sessionStorage.removeItem('ai_player'); sessionStorage.removeItem('game_start_mode'); true`);
             await cdp.send('Page.navigate', { url: base + '/index.html?loadMapFromFile=true' });
+            // Cloud-5：无预置单位的地图也先经过公开选卡；完成双席后再进入原标准/布阵规则。
+            await waitFor(async () => { try { return (await evalJS('document.readyState')) === 'complete' && await evalJS(`typeof game !== 'undefined' && !!window.LoadoutSelection && LoadoutSelection.isOpen()`); } catch (_) { return false; } }, 40000, '读取地图后公开选卡');
+            await passPublicLoadout();
             await waitFor(async () => { try { return (await evalJS('document.readyState')) === 'complete' && await evalJS(`typeof game !== 'undefined' && !!game && game._gameInitialized === true && !!game.gridSizeX`); } catch (_) { return false; } }, 40000, '读取地图局就绪');
             await sleep(650);
             const loaded = await evalJS(`({ w: game.gridSizeX, h: game.gridSizeY, mode: game.gameMode, current: game.playerManager.currentPlayerId, loaded: !!game.loadedFromSave, resumed: !!game.resumedFromAutoResume, firstTerrain: (game.cellData[0] && game.cellData[0][0]) ? game.cellData[0][0].terrainType + ':' + game.cellData[0][0].height : null, search: location.search })`);

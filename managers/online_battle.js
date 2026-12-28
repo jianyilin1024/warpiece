@@ -145,6 +145,10 @@ class OnlineBattle {
         const cb = this.callbacks;
         switch (msg.type) {
 
+            case 'loadout_preview':
+                this.opponentPreview = d.loadout;
+                if (typeof window !== 'undefined') window.LoadoutSelection?.syncOnline?.(this);
+                break;
             case 'room_list':
                 cb.onRoomList && cb.onRoomList(d.rooms || []);
                 break;
@@ -352,7 +356,7 @@ class OnlineBattle {
     }
 
     createRoom(mapName, mode, options) {
-        const payload = { type: 'create_room', mapName, mode, rulesVersion: '3.2' }; try { const dp = window.DeveloperTestPreset && window.DeveloperTestPreset.read(); if (dp) payload.developerPreset = dp; } catch (_) {}
+        const payload = { type: 'create_room', mapName, mode, rulesVersion: '3.2', mercenaries: true }; try { const dp = window.DeveloperTestPreset && window.DeveloperTestPreset.read(); if (dp) payload.developerPreset = dp; } catch (_) {}
         // v3.1：房主开局设置（部署模式初始金币 512/1024）；服务端重新归一化，不信任客户端任意值。
         if (options && options.initialGold != null) payload.initialGold = Number(options.initialGold);
         this._send(payload);
@@ -396,6 +400,10 @@ class OnlineBattle {
     }
 
     /** 服务端权威：只上报「想做什么」 */
+    previewLoadout(loadout) {
+        this._send({ type: 'loadout_preview', loadout });
+    }
+
     sendIntent(intent) {
         if (!intent || !intent.type) return;
         // 只有真正发出去的意图才进在途队列（连接未就绪时 _send 会静默丢弃，不能等一个不会来的 ack）
@@ -409,7 +417,7 @@ class OnlineBattle {
             this.recentIntents.push({
                 at: new Date().toISOString(),
                 type: intent.type,
-                intent: JSON.parse(JSON.stringify(intent))
+                intent: intent.type === 'mercenaryBid' ? {type:intent.type} : JSON.parse(JSON.stringify(intent))
             });
             if (this.recentIntents.length > 10) this.recentIntents.shift();
         } catch (_) { /* ignore */ }

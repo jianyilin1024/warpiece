@@ -41,6 +41,21 @@ let passed=0,failed=0;const results=[];async function check(name,fn){try{const d
    await fillLoadout(['sword_warrior','armor_destroyer','axe_warrior','shield_bearer','spearman']);
    await waitFor(async()=>await evalJS(`(!window.LoadoutSelection) || !LoadoutSelection.isOpen()`),15000,'选卡关闭');await sleep(450);
   }
+  // Cloud-5：热座云端的佣兵竞拍也由服务端密封结算；本地只提交各座位的整批报价。
+  async function finishCloudAuction(){
+    await waitFor(async()=>await evalJS(`!!(game.mercenaryManager&&game.mercenaryManager.pending&&document.getElementById('mercenary-dialog')&&document.getElementById('mercenary-dialog').open)`),10000,'佣兵密封报价框');
+    for(const pid of [1,2]){
+      const r=await evalJS(`(()=>{const m=game.mercenaryManager;return m.submit(${pid},m.state.lots.map(()=>0));})()`);
+      assert(!r||!r.error,'P'+pid+'密封弃拍提交失败 '+q(r));
+      if(pid===1)await waitFor(async()=>await evalJS(`game.mercenaryManager.state.submitted.includes(1)`),8000,'P1密封提交上云');
+      else await waitFor(async()=>await evalJS(`!game.mercenaryManager.pending&&game.mercenaryManager.state.phase==='resolved'`),8000,'佣兵揭晓');
+    }
+    await waitFor(async()=>await evalJS(`(()=>{const d=document.getElementById('mercenary-dialog');return !!(d&&d.open);})()`),5000,'揭晓结果框');
+    await evalJS(`document.querySelector('#mercenary-dialog button').click();true`);
+    await waitFor(async()=>await evalJS(`!document.getElementById('mercenary-dialog').open&&game.hotseatAuthorityClient._pendingIntents.length===0`),5000,'关闭揭晓框');
+    await sleep(220);
+  }
+
   console.log('\n在线回退 / 新报BUG · 真实 Edge 热座云端\n'+'='.repeat(58));
   const suffix=Date.now().toString(36);
   const reg=await (await fetch(base+'/api/accounts/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:'rollback_'+suffix,password:'pass-123456',displayName:'回退复现测试'})})).json();
@@ -106,6 +121,8 @@ let passed=0,failed=0;const results=[];async function check(name,fn){try{const d
   await evalJS(`document.getElementById('preparation-skip-button').click();true`);
   await waitFor(async()=>await evalJS(`!game.isPreparationPhase && game.playerManager.currentPlayerId===1 && game.onlinePlayerId===1 && game.authorityMeta&&game.authorityMeta.phase==='battle' && game.hotseatAuthorityClient._pendingIntents.length===0`),12000,'进入战斗');
   await sleep(500);
+
+  await finishCloudAuction();
 
   await check('E4 战斗回放：象兵移一格 + 轻骑扇形三杀 + 骑士移动自动攻击 + 床弩平移；权威快照后全部保持、0 拒绝',async()=>{
    const a=await evalJS(`(() => {const g=game,c=g.hotseatAuthorityClient,p=window.__plan;c.recentIntents.length=0;const fail0=c.recentFailures.length;const out={fail0,t0:c.authoritySeq,s0:c.lastSnapshotSeq};

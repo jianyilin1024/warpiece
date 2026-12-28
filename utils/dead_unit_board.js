@@ -35,6 +35,7 @@ class DeadUnitBoard {
         if (this._store.has(piece.id) && piece.isDead) return;
 
         const turnMgr = this.game.turnManager;
+        turnMgr?.markDeath?.(piece);
         const playerMgr = this.game.playerManager;
 
         // 单位一旦死亡就标记

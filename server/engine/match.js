@@ -88,12 +88,12 @@ class AuthoritativeMatch {
         this.createdAt = Date.now();
         this.seq = 0;
         this._busy = false;
-        // 3.0 大更新：正式在线房间强制先提交私有 12 卡槽 loadout（测试/旧调用方默认不强制，保持兼容）
+        // 3.0 大更新：正式在线房间强制先提交公开 6+4 卡槽 loadout（测试/旧调用方默认不强制，保持兼容）
         this.hotseatTest = !!opts.hotseatTest;
         this.rulesVersion = this.mode === 'deployment' && opts.rulesVersion === '3.2' ? '3.2' : null;
         this.developerPreset = opts.developerPreset || null;
         this.enforceLoadout = !!opts.enforceLoadout;
-        // 一旦任意一方提交过 loadout，本房间进入“秘密选卡模式”：双方都必须先提交并只能放已选单位
+        // 一旦任意一方提交过 loadout，本房间进入“公开选卡模式”：双方都必须先提交并只能放已选单位
         this.loadoutMode = false;
 
         const { sandbox, errors } = createSandbox();
@@ -194,6 +194,7 @@ class AuthoritativeMatch {
         }
 
         if (this.rulesVersion === '3.2') { game.rulesVersion = '3.2'; game._developerTestPreset = this.developerPreset; }
+        game.mercenaryManager.enabled = this.mode === 'deployment' && !!opts.mercenaries;
         if (this.hotseatTest) {
             // 热座在线测试沿用热座顺序布阵 UI，但所有结算仍由同一权威 match 完成。
             game.simultaneousPreparation = false;
@@ -355,10 +356,11 @@ class AuthoritativeMatch {
     }
 
     /** 完整权威状态（客户端 applySaveData 直接吃） */
-    snapshot() {
+    snapshot(privateCheckpoint = false) {
         let save = null;
         try {
             save = this.game.saveManager.createSaveData('authority');
+            if (privateCheckpoint === true) save.runtime.mercenaries = this.game.mercenaryManager.save(true);
         } catch {
             save = null;
         }
@@ -378,7 +380,18 @@ class AuthoritativeMatch {
         if (!full || !full.save) return full;
 
         const fog = this.game.fogOfWarManager;
-        if (!fog || !fog.canvas) return full;
+        const focus = full.save.runtime?.turnFocus;
+        const trimFocus = (visibleIds, visibleCell) => {
+            if (!focus) return;
+            for (const key of ['now', 'last']) {
+                focus[key] = focus[key].filter(p => Number(p.player) === pid ||
+                    (p.dead ? visibleCell(p) : visibleIds.has(p.id)));
+            }
+        };
+        if (!fog || !fog.canvas) {
+            trimFocus(new Set(), () => false);
+            return full;
+        }
         let grid = null;
         const cols0 = this.game.gridSizeX;
         const rows0 = this.game.gridSizeY;
@@ -397,7 +410,10 @@ class AuthoritativeMatch {
                 grid = null;
             }
         }
-        if (!grid) return full;
+        if (!grid) {
+            trimFocus(new Set(), () => false);
+            return full;
+        }
 
         const cols = this.game.gridSizeX;
         const rows = this.game.gridSizeY;
@@ -415,6 +431,7 @@ class AuthoritativeMatch {
                 : [{ row: piece.row, col: piece.col }];
             return cells.some(visibleAt);
         });
+        trimFocus(new Set(save.pieces.map(p => p.id)), visibleAt);
         save.fogOfWar = (typeof fog.toSaveDataForPlayer === 'function')
             ? fog.toSaveDataForPlayer(pid, grid)
             : fog.toSaveData(grid);
@@ -431,12 +448,9 @@ class AuthoritativeMatch {
         if (save.cardStates && save.cardStates.tacticPools && typeof save.cardStates.tacticPools === 'object') {
             save.cardStates.tacticPools[other] = [];
         }
-        // 3.0 秘密选卡：对手的 12 卡槽 loadout 不下发（只保留自己的；旧存档无 loadouts 则无需处理）
-        if (save.deploymentConfig && save.deploymentConfig.loadouts && typeof save.deploymentConfig.loadouts === 'object') {
-            // 必须深拷贝：createSaveData 的 deploymentConfig 是浅拷贝，loadouts 与 game.deploymentConfig 共用引用；
-            // 直接 delete 会把服务端真实 loadout 也删掉（下一位玩家的快照就空了）。
+        // 选卡结果公开。只复制已验证的卡组；仍裁剪对方手牌、余牌、抽牌候选。
+        if (save.deploymentConfig?.loadouts) {
             save.deploymentConfig = { ...save.deploymentConfig, loadouts: JSON.parse(JSON.stringify(save.deploymentConfig.loadouts)) };
-            if (save.deploymentConfig.loadouts[other]) delete save.deploymentConfig.loadouts[other];
         }
         // 阵型对象状态也只下发自己的（避免通过阵型成员 id 推断敌方位置）
         if (save.formationStates && Array.isArray(save.formationStates.entries)) {
@@ -551,6 +565,7 @@ class AuthoritativeMatch {
             case 'drawCard': return this._doDrawCard(pid);
             case 'chooseCardDraft': return this._doChooseCardDraft(pid, intent);
             case 'publicEventBid': return this._doPublicEventBid(pid, intent);
+            case 'mercenaryBid': return this.game.mercenaryManager.submit(pid, intent.amounts);
             case 'upgradeBase': return this._doUpgradeBase(pid);
             case 'recruit': return this._doRecruit(pid, intent);
             case 'placeBuilding': return this._doPlaceBuilding(pid, intent);
@@ -565,8 +580,13 @@ class AuthoritativeMatch {
     _guard(pid, intent) {
         // 投降在任意阶段/回合都可以发起
         if (intent.type === 'surrender') return { ok: true };
+        if (this.game.mercenaryManager.pending) {
+            if (intent.type === 'mercenaryBid') return {ok:true};
+            return {ok:false,code:'auction_pending',error:'请等待双方雇佣报价完成'};
+        }
+        if (intent.type === 'mercenaryBid') return {ok:false,code:'no_auction',error:'没有待处理的竞拍'};
         if (this.isPreparationPhase) {
-            // 热座在线测试：两位玩家依次布阵，但两个座位的私有 loadout 都必须在开局前注入。
+            // 热座在线测试：两位玩家依次布阵，但两个座位的公开 loadout 都必须在开局前注入。
             if (this.hotseatTest && intent.type === 'setLoadout') return { ok: true };
             if (this.game.simultaneousPreparation) {
                 // 在线排兵布阵：双方同时放置；各自点准备，双方都准备后开战
@@ -1154,9 +1174,9 @@ class AuthoritativeMatch {
     }
 
     /**
-     * 3.0 秘密选卡：在线准备阶段提交本方 12 卡槽 loadout。
-     * - 只保存在服务端 game.deploymentConfig.loadouts[pid]；不广播事件（对手不可见）；
-     * - snapshotFor(other) 会剥离对方 loadout；
+     * 3.0 公开选卡：在线准备阶段提交本方 6+4 卡槽 loadout。
+     * - 只保存在服务端 game.deploymentConfig.loadouts[pid]，不接受对手代填；
+     * - snapshotFor(other) 也包含本方 loadout；
      * - 提交后按新卡池重抽该玩家初始手牌（CardManager.applyPlayerLoadout）；
      * - 已开始布阵/已准备后不可更换（防“看到对手出兵再改选”）。
      */
@@ -1242,12 +1262,12 @@ class AuthoritativeMatch {
         if (this._isCavalryMountainPlacementBlocked(type, row, col)) {
             return { code: 'illegal_place', error: '轻骑兵无法进入山脉格' };
         }
-        // 3.0 秘密选卡：正式在线房间强制先提交 loadout，且只能放已选单位；
+        // 3.0 公开选卡：正式在线房间强制先提交 loadout，且只能放已选单位；
         // 非正式/旧测试（enforceLoadout=false）若带了 loadout 也按 loadout 限制，无 loadout 则兼容旧全量。
         if (this.loadoutMode) {
             const lo = this._loadoutFor(pid);
             if (!lo) {
-                return { code: 'no_loadout', error: '请先选择并提交 12 卡槽单位/卡牌/建筑' };
+                return { code: 'no_loadout', error: '请先选择并提交 6+4 卡槽单位/卡牌/建筑' };
             }
             if (!(Array.isArray(lo.units) && lo.units.includes(type))) {
                 return { code: 'unit_not_selected', error: `未选入 12 卡槽的单位不能放置: ${type}` };
@@ -1300,7 +1320,7 @@ class AuthoritativeMatch {
         if (!Number.isInteger(row) || !Number.isInteger(col)) return { code: 'bad_target', error: '布阵坐标非法' };
         if (buildingId !== 'banner') {
             const lo = this._loadoutFor(pid);
-            if (this.loadoutMode && !lo) return { code: 'no_loadout', error: '请先选择并提交 12 卡槽单位/卡牌/建筑' };
+            if (this.loadoutMode && !lo) return { code: 'no_loadout', error: '请先选择并提交 6+4 卡槽单位/卡牌/建筑' };
             if (lo && !(Array.isArray(lo.buildings) && lo.buildings.includes(buildingId))) {
                 return { code: 'building_not_selected', error: `未选入 12 卡槽的建筑不能放置: ${buildingId}` };
             }
@@ -2040,6 +2060,7 @@ class AuthoritativeMatch {
                 if (!cm || cm.draft || !Array.isArray(cm.playerCards[outcome.player]) || !cm.playerCards[outcome.player].includes(outcome.cardId)) return { ok: false, code: 'illegal_draft_choice', error: '锦囊未正确加入手牌' };
                 return { ok: true, accepted: outcome };
             }
+            case 'mercenaryBid':
             case 'publicEventBid': {
                 if (!outcome || outcome.code) return { ok: false, code: (outcome && outcome.code) || 'bid_rejected', error: (outcome && outcome.error) || '公共事件支付决定没有生效' };
                 return { ok: true, accepted: outcome };

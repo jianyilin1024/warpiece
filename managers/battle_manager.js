@@ -119,6 +119,7 @@ class BattleManager {
         if (!attackManager || typeof attackManager._applyDamageToPiece !== 'function') {
             // 极端兜底（管理器未初始化）：直接扣血
             piece.health -= damage;
+            if (damage > 0) this.game.turnManager?.markDamage?.(piece, attacker);
             return damage;
         }
 

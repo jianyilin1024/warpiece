@@ -1,0 +1,22 @@
+#game-mode-screen.screen.active { justify-content:flex-start; padding:18px 0; box-sizing:border-box; }
+#game-mode-screen.screen .mode-screen-content { margin:auto; width:min(1210px,96vw); max-width:1210px; padding:22px; box-sizing:border-box; }
+#game-mode-screen.screen .mode-screen-content::before { display:none; }
+#game-mode-screen.screen .mode-screen-title { font-size:28px; margin:0 0 12px; }
+.new-game-columns { display:grid; grid-template-columns:minmax(0,1.55fr) minmax(340px,1fr); gap:18px; align-items:start; }
+.new-game-main,.personal-library { min-width:0; display:grid; gap:10px; }
+#game-mode-screen .new-game-columns .mode-option-btn { width:100%; min-width:0; padding:12px; font-size:16px; }
+.opening-gold,.personal-library header,.library-tools { display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; }
+.opening-gold { color:var(--t-text,#fff); font-size:14px; }
+.personal-library { padding:16px; border:1px solid var(--t-line,#877a58); border-radius:10px; text-align:left; background:var(--t-panel-2,#243042); color:var(--t-text,#fff); }
+.personal-library h3 { margin:0; font-size:22px; }
+.personal-library p,.personal-library details { font-size:13px; margin:0; line-height:1.6; }
+.personal-library details { max-height:100px; overflow:auto; overflow-wrap:anywhere; }
+.personal-library button,.opening-gold select { padding:7px 10px; border-radius:5px; border:1px solid var(--t-line,#97845d); background:var(--t-panel,#354868); color:inherit; cursor:pointer; }
+.personal-library button:hover { border-color:var(--t-accent,#ffcd67); }
+#library-list { width:100%; min-width:0; font-size:14px; border:1px solid var(--t-line,#887657); background:#141f30; color:#f7f0de; padding:4px; border-radius:6px; }
+#library-list option { padding:6px 5px; }
+#library-list option:checked { background:#b99152; color:#110b03; }
+@media(max-width:920px) {
+    .new-game-columns { grid-template-columns:minmax(0,1fr); }
+    #game-mode-screen.screen .mode-screen-content { padding:12px; }
+}

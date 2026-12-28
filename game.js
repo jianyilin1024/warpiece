@@ -241,9 +241,12 @@ class WarPieceGame {
                             }
                         } catch (e) {
                             console.error('加载地图失败:', e);
+                            this._failSaveLoad('地图加载失败，' + e.message);
+                            return;
                         }
                     } else {
-                        console.warn('找不到地图数据');
+                        this._failSaveLoad('找不到地图数据，请重新选择文件');
+                        return;
                     }
                 }
 
@@ -298,6 +301,15 @@ class WarPieceGame {
             
             this.hideLoadingScreen();
             
+            // 主页已完成地图设置。仅新局进入选卡，读档、预置单位地图、联机沿用原入口。
+            const randomRequest = sessionStorage.getItem('random_map_options');
+            sessionStorage.removeItem('random_map_options');
+            if (!isOnline && !this.loadedFromSave && this.pendingMapData && !this.pendingMapData.units?.length) {
+                const res = await this.showLoadoutSelection();
+                if (!res || res.cancelled) { window.location.href = 'start.html'; return; }
+                this.rulesVersion = '3.2';
+                if (this.mercenaryManager) this.mercenaryManager.enabled = true;
+            }
             if (this.skipModeSelection) {
                 const gameArea = document.getElementById('game-area');
                 if (gameArea) gameArea.style.display = 'flex';
@@ -305,6 +317,13 @@ class WarPieceGame {
                 this.initializeGame(skipRenderGrid);
             } else {
                 this.showModeSelection();
+                if (!isOnline && randomRequest && !loadFromFile && !loadMapFromFile) {
+                    const request = JSON.parse(randomRequest);
+                    window.RandomMapOptions.setSize(request.width, request.height);
+                    window.RandomMapOptions.setWeights(request.weights);
+                    await this.beginLoadoutSelectionAndStart();
+                    if (!this.gameActive && !this.isPreparationPhase) window.location.href = 'start.html';
+                }
             }
             
         } catch (error) {
@@ -415,8 +434,8 @@ class WarPieceGame {
     /**
      * 模式页点击「排兵布阵」后的选卡入口：
      *  - 热座：P1 选卡 → 隐私交接遮罩 → P2 选卡 → 开局；
-     *  - 人机：玩家选卡 → AI 秘密选卡 → 开局；
-     *  - AI 对战：双方自动秘密选卡 → 直接开局；
+     *  - 人机：玩家选卡 → AI 公开选卡 → 开局；
+     *  - AI 对战：双方自动公开选卡 → 直接开局；
      *  - 取消：回到模式选择页。
      * 选卡结果由 LoadoutSelection 写入 sessionStorage（wp_deployment_loadouts），
      * startGame → initializeGame 时读取并写入 game.deploymentConfig.loadouts。
@@ -473,6 +492,7 @@ class WarPieceGame {
     startGame() {
         // v3.2 新版本：公共事件竞付 + 锦囊三选一。旧存档/旧测试实例不设此标记，保持兼容。
         this.rulesVersion = this.gameMode === 'deployment' ? '3.2' : null;
+        if (this.mercenaryManager) this.mercenaryManager.enabled = this.gameMode === 'deployment';
         try { this._developerTestPreset = (window.DeveloperTestPreset && window.DeveloperTestPreset.read()) || null; } catch (_) { this._developerTestPreset = null; }
         const modeScreen = document.getElementById('mode-selection-screen');
         const gameArea = document.getElementById('game-area');
@@ -686,7 +706,7 @@ class WarPieceGame {
                 try { v = DL.validateLoadout(raw); } catch (_) { v = null; }
                 if (v && v.valid) out[pid] = DL.normalizeLoadout(raw);
             }
-            // AI 座位自动秘密选卡（AI 对战两个座位；人机只补 AI 座位）
+            // AI 座位自动公开选卡（AI 对战两个座位；人机只补 AI 座位）
             const aiIds = this.aiVersusAi ? [1, 2]
                 : (this.gameModeType === 'ai' && this.aiPlayerId ? [Number(this.aiPlayerId) === 1 ? 1 : 2] : []);
             for (const pid of aiIds) {
@@ -1309,6 +1329,7 @@ class WarPieceGame {
     }
     
     endTurn() {
+        if (this.mercenaryManager?.pending) return;
         if (this.isOnlineMode && this.playerManager.currentPlayerId !== this.onlinePlayerId) {
             return;
         }
@@ -1854,6 +1875,8 @@ class WarPieceGame {
         // 否则多选移动一次后选中状态就被服务端快照清掉了。
         const prevPlayer = this.playerManager ? this.playerManager.currentPlayerId : null;
         const prevSelectedIds = (this.selectedPieces || []).map(p => p && p.id).filter(Boolean);
+        const prevFocusSerial = this.turnManager.focusSerial;
+        const wasPreparing = this.isPreparationPhase;
         const prevSingleId = this.selectedPiece && this.selectedPiece.id;
         try {
             this.saveManager.applySaveData(snapshot.save);
@@ -1891,6 +1914,10 @@ class WarPieceGame {
                 this.displayManager.updatePersistentDisplay && this.displayManager.updatePersistentDisplay();
             }
             if (this.fogOfWarManager) this.fogOfWarManager.updateFog();
+            if (this.isOnlineMode && !this.isPreparationPhase &&
+                (wasPreparing || this.turnManager.focusSerial !== prevFocusSerial)) {
+                this.turnManager.focusTurn?.(this.playerManager.currentPlayerId);
+            }
             this._restoreSelectionAfterSnapshot(prevPlayer, prevSelectedIds, prevSingleId);
             this._waitingForTurnAck = false;
             this._hideSyncOverlay();
@@ -1905,6 +1932,10 @@ class WarPieceGame {
             this._authoritySnapshotApplied = true;
             // 续玩首帧到达前可能误弹了在线选卡；若快照已带本局 loadout，立即关闭
             this._dismissStaleOnlineLoadoutAfterSnapshot();
+            if (this.isOnlineMode && this.onlineBattle && !this.hotseatOnlineTest) {
+                if ('opponentPreview' in snapshot) this.onlineBattle.opponentPreview = snapshot.opponentPreview;
+                window.LoadoutSelection?.syncOnline?.(this.onlineBattle, this);
+            }
         } catch (err) {
             console.error('[Online] 应用权威快照失败:', err);
         }

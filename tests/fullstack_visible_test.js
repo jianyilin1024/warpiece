@@ -168,13 +168,13 @@ function q(v) { return JSON.stringify(v); }
             assert(ok, '找不到按钮：' + text);
             await sleep(400);
         }
-        // 3.0 大更新：点击排兵布阵后先经过 12 卡槽选卡（热座 P1→P2 秘密选卡；应用推荐配置直接开始）
+        // Cloud-5：新局直接进入公开选卡（热座 P1→P2 自动切座，应用推荐配置直接开始）
         async function passLoadoutHotseat(isHotseat = true) {
             const isLoadoutOpen = async () => await evalJS(`!!(window.LoadoutSelection && LoadoutSelection.isOpen())`);
             if (!(await isLoadoutOpen())) {
                 try { await waitFor(isLoadoutOpen, 3000, '选卡界面打开'); }
                 catch (_) {
-                    // 模式按钮首次点击偶发落在事件绑定前：再点一次 id 兜底
+                    // 兼容仍停留在旧内部模式页的读档/测试夹具
                     await evalJS(`(() => { const b = document.getElementById('deployment-mode-btn'); if (b) b.click(); return true; })()`);
                     await waitFor(isLoadoutOpen, 15000, '选卡界面打开');
                 }
@@ -188,9 +188,7 @@ function q(v) { return JSON.stringify(v); }
                 await sleep(450);
                 return;
             }
-            await evalJS(`(() => { const b = document.getElementById('loadout-handoff-next'); if (b) b.click(); return true; })()`);
-            await sleep(450);
-            await waitFor(async () => await evalJS(`!!(window.LoadoutSelection && LoadoutSelection.isOpen())`), 10000, 'P2 选卡界面');
+            await waitFor(async () => await evalJS(`!!document.querySelector('.public-army[data-seat="2"][data-active="true"]')`), 10000, 'P2 公开选卡界面');
             await sleep(200);
             await evalJS(`(() => { LoadoutSelection.applyRecommend(); LoadoutSelection.confirmCurrent(); return true; })()`);
             await waitFor(async () => await evalJS(`(!window.LoadoutSelection) || !LoadoutSelection.isOpen()`), 15000, '选卡完成');
@@ -223,6 +221,27 @@ function q(v) { return JSON.stringify(v); }
             if (!ok) throw new Error('P' + pid + ' 军旗放置失败');
             await sleep(150);
             return ok;
+        }
+
+        // Cloud-5：战斗开始后必须先密封提交本地双方报价，揭晓并关闭结果框才能行动/结束回合。
+        async function finishLocalAuction() {
+            await waitFor(async () => await evalJS(`!!game.mercenaryManager && (game.mercenaryManager.pending || game.mercenaryManager.state?.phase === 'resolved')`), 8000, '佣兵竞拍开始');
+            const result = await evalJS(`(() => {
+                const m = game.mercenaryManager;
+                if (m.pending) {
+                    for (const pid of [1, 2]) {
+                        if (m.state.submitted.includes(pid) || Number(game.aiPlayerId) === pid) continue;
+                        const r = m.submit(pid, m.state.lots.map(() => 0));
+                        if (r && r.error) return { error: r.error, pid };
+                    }
+                }
+                return { pending: m.pending, phase: m.state?.phase, lots: m.state?.lots?.length || 0 };
+            })()`);
+            assert(result && !result.error && result.pending === false, '本地佣兵竞拍提交失败：' + q(result));
+            await waitFor(async () => await evalJS(`(() => { const d = document.getElementById('mercenary-dialog'); return !!d && d.open && !game.mercenaryManager.pending; })()`), 5000, '佣兵揭晓结果');
+            await evalJS(`(() => { const d = document.getElementById('mercenary-dialog'); const b = d && d.querySelector('button'); if (b) b.click(); return true; })()`);
+            await waitFor(async () => await evalJS(`(() => { const d = document.getElementById('mercenary-dialog'); return !d || !d.open; })()`), 3000, '关闭佣兵结果');
+            return '竞拍 ' + result.lots + ' 项已揭晓并关闭';
         }
 
         async function shot(name) {
@@ -707,6 +726,7 @@ function q(v) { return JSON.stringify(v); }
             await sleep(200);
             await evalJS(`(() => { document.getElementById('slider-ball').click(); return true; })()`);
             await waitGame('!game.isPreparationPhase && game.playerManager.currentPlayerId === 1', '进入战斗');
+            await finishLocalAuction();
             await evalJS(`(() => { const g=game; const b=g.playerManager.players[1].units.find(u=>u.type==='ballista'&&!u.isDead); g.selectionManager.selectPiece(b.row,b.col,b.id); return true; })()`);
             await pressSpace();
             // 上弦首帧不能闪“本段末帧 f7”；AP 必须即时结算（不等回合结束）
@@ -1031,15 +1051,46 @@ function q(v) { return JSON.stringify(v); }
         await check('A5 AI 局：AI 回合能完成，且每个 AI 单位最多攻击一次', async () => {
             await goto(base + '/start.html');
             await clickText('人机对战');
+            await sleep(250);
+            const startUI = await evalJS(`(() => ({
+                panel: !!document.getElementById('random-map-panel'),
+                width: (document.getElementById('random-map-width') || {}).value,
+                height: (document.getElementById('random-map-height') || {}).value,
+                weights: document.querySelectorAll('#random-map-panel .rmp-weight').length,
+                gold: [...document.querySelectorAll('#opening-gold option')].map(o => o.textContent.trim()),
+                newGame: !!(document.getElementById('new-game-btn') && document.getElementById('new-game-btn').offsetParent),
+                library: !!document.getElementById('library-list'),
+                folder: !!document.getElementById('pick-folder')
+            }))()`);
+            assert(startUI.panel && startUI.width === '50' && startUI.height === '30' && startUI.weights === 4,
+                '新局主页随机地图设置/默认尺寸不对：' + q(startUI));
+            assert(q(startUI.gold) === q(['512', '1024']) && startUI.newGame && startUI.library && startUI.folder,
+                '新局主页缺少金币档/个人库入口：' + q(startUI));
             await clickText('开始新游戏');
             await waitFor(async () => (await evalJS('location.pathname')) === '/index.html', 25000, 'AI index');
-            // 2026-12-20：AI 新局同样先进入“随机地图设置 + 模式选择”，玩家可配长宽/权重并选择标准或布阵
-            await waitFor(async () => await evalJS(`typeof game !== 'undefined' && !!document.getElementById('mode-selection-screen') && getComputedStyle(document.getElementById('mode-selection-screen')).display !== 'none'`), 25000, 'AI 随机地图/模式选择');
-            await sleep(350);
-            const aiRandom = await evalJS(`({ panel: !!document.getElementById('random-map-panel'), width: (document.getElementById('random-map-width') || {}).value, height: (document.getElementById('random-map-height') || {}).value })`);
-            assert(aiRandom.panel && aiRandom.width === '50' && aiRandom.height === '30', 'AI 新局未显示随机地图设置/默认尺寸不对：' + q(aiRandom));
-            // 沿用原有 AI 布阵流程（随机地图设置已在上面验证；AI 布阵分支随后会验证 AI 自动布阵/攻击）
-            await clickText('进入选卡');
+            // Cloud-5：随机地图在开始页配置；进入游戏后直接公开选卡，AI 先公开成军，玩家可见其 6+4。
+            await waitFor(async () => await evalJS(`!!(window.LoadoutSelection && LoadoutSelection.isOpen())`), 25000, 'AI 公开选卡');
+            await sleep(300);
+            const aiPick = await evalJS(`(() => {
+                const seat1 = document.querySelector('.public-army[data-seat="1"]');
+                const seat2 = document.querySelector('.public-army[data-seat="2"]');
+                const s = LoadoutSelection.getState ? LoadoutSelection.getState() : null;
+                return {
+                    seats: document.querySelectorAll('.public-army').length,
+                    active1: seat1 && seat1.dataset.active === 'true',
+                    active2: seat2 && seat2.dataset.active === 'true',
+                    filled2: seat2 ? seat2.querySelectorAll('.is-filled').length : -1,
+                    disabled2: seat2 ? seat2.querySelectorAll('.is-filled:disabled').length : -1,
+                    header2: seat2 ? seat2.querySelector('header').textContent : '',
+                    handoff: !document.getElementById('loadout-handoff').hidden,
+                    modeShown: !!document.getElementById('mode-selection-screen') && getComputedStyle(document.getElementById('mode-selection-screen')).display !== 'none',
+                    stage: s && s.stageIndex, playerId: s && s.playerId
+                };
+            })()`);
+            assert(aiPick.seats === 2 && aiPick.active1 && !aiPick.active2 && aiPick.filled2 === 10 &&
+                aiPick.disabled2 === 10 && /电脑/.test(aiPick.header2) && /已确认/.test(aiPick.header2) &&
+                !aiPick.handoff && !aiPick.modeShown && aiPick.stage === 0 && aiPick.playerId === 1,
+                'AI 公开选卡/人工操作席状态不对：' + q(aiPick));
             await passLoadoutHotseat(false);
             await waitGame('typeof game !== "undefined" && !!game.aiPlayerId && game._gameInitialized && game.gameMode === "deployment" && !!game.buildingManager', 'AI 对局初始化');
             const aiMode = await evalJS('game.gameMode');
@@ -1073,6 +1124,7 @@ function q(v) { return JSON.stringify(v); }
                 })()`);
                 await waitFor(async () => (await evalJS('!game.isPreparationPhase && game.playerManager.currentPlayerId === 1')), 30000, 'AI 布阵结束');
             }
+            await finishLocalAuction();
             await evalJS(`(() => { game.aiAccelerated = true; return true; })()`);
             // P1 结束回合 → AI 执行 → 回到 P1
             const pre = await evalJS(`(() => ({
@@ -1088,16 +1140,24 @@ function q(v) { return JSON.stringify(v); }
                 const ai = game.playerManager.players[2].units.find(u => !u.isDead);
                 if (!me || !ai) return { moved: false };
                 const old = { row: me.row, col: me.col };
-                const candidates = [[ai.row, ai.col - 2], [ai.row, ai.col + 2], [ai.row - 2, ai.col], [ai.row + 2, ai.col]];
+                // Cloud-5 的 AI 会用低价竞得一批中央佣兵；逐一在象兵/其他 AI 单位附近找真正空闲的格，避免固定 ±2 全被占满。
+                const aiUnits = game.playerManager.players[2].units.filter(u => !u.isDead);
+                const targets = [...aiUnits.filter(u => u.type === 'elephant_warrior'), ...aiUnits];
+                const candidates = [];
+                for (const u of targets) {
+                    for (let d = 2; d <= 7 && candidates.length < 160; d++) {
+                        candidates.push([u.row, u.col - d], [u.row, u.col + d], [u.row - d, u.col], [u.row + d, u.col]);
+                    }
+                }
                 for (const [r, c] of candidates) {
                     if (r < 0 || c < 0 || r >= game.gridSizeY || c >= game.gridSizeX) continue;
                     if (game.grid[r][c]) continue;
                     game.grid[old.row][old.col] = null;
                     me.row = r; me.col = c; game.grid[r][c] = me;
                     if (game.reloadAllPieces) game.reloadAllPieces();
-                    return { moved: true, me: { row: r, col: c }, ai: { row: ai.row, col: ai.col, type: ai.type } };
+                    return { moved: true, me: { row: r, col: c }, ai: { row: ai.row, col: ai.col, type: ai.type }, aiCount: aiUnits.length };
                 }
-                return { moved: false, ai: { row: ai.row, col: ai.col, type: ai.type } };
+                return { moved: false, ai: { row: ai.row, col: ai.col, type: ai.type }, aiCount: aiUnits.length };
             })()`);
             await sleep(400);
             await evalJS(`(() => { document.getElementById('slider-ball').click(); return true; })()`);
@@ -1136,41 +1196,71 @@ function q(v) { return JSON.stringify(v); }
             return 'AI 玩家 ' + data.aiPlayerId + ' / 攻击动作 ' + data.attacks.length + ' / 象兵践踏 / 无重复 / bait=' + q(bait);
         });
 
-        await check('A8 孤立骑士学徒选卡确认：协同推荐不弹；孤立时先取消留在界面、确认才交接（真实 Edge）', async () => {
+        await check('A8 公开选卡：P1 确认即切 P2 且 P1 只读可见；孤立学徒取消留在界面、确认才出征（真实 Edge）', async () => {
             await goto(base + '/start.html');
             await clickText('热座对战');
+            await sleep(250);
             await clickText('开始新游戏');
             await waitFor(async () => (await evalJS('location.pathname')) === '/index.html', 25000, 'A8 index');
-            await waitFor(async () => await evalJS(`typeof game !== 'undefined' && !!document.getElementById('mode-selection-screen') && getComputedStyle(document.getElementById('mode-selection-screen')).display !== 'none'`), 25000, 'A8 mode');
+            await waitFor(async () => await evalJS(`!!(window.LoadoutSelection && LoadoutSelection.isOpen())`), 25000, 'A8 loadout open');
             await sleep(300);
-            await evalJS(`document.getElementById('deployment-mode-btn').click(); true`);
-            await waitFor(async () => await evalJS(`!!(window.LoadoutSelection && LoadoutSelection.isOpen())`), 15000, 'A8 loadout open');
-            await sleep(250);
-            const copy = await evalJS(`(() => ({ title: (document.querySelector('#mode-selection-screen .mode-title') || {}).textContent || '', entry: (document.querySelector('#deployment-mode-btn .mode-name') || {}).textContent || '', modeChoice: !!document.querySelector('.mode-choice-title, .mode-subtitle, .mode-desc, .mode-badge'), h1: (document.getElementById('loadout-title') || {}).textContent || '', subtitle: !!document.querySelector('.loadout-subtitle'), secret: !!document.querySelector('.loadout-secret'), note: !!document.querySelector('.loadout-note'), libSub: !!document.querySelector('#loadout-library-sub'), trayFoot: !!document.querySelector('.loadout-tray-foot'), footerText: !!document.getElementById('loadout-footer-text'), remain: !!document.getElementById('loadout-remain') }))()`);
-            assert(copy.title === '战前选卡' && copy.entry === '进入选卡' && !copy.modeChoice, '模式页应只保留战前选卡+进入选卡且无模式选择文案: ' + q(copy));
-            assert(copy.h1 === '战前选卡' && !copy.subtitle && !copy.secret && !copy.note && !copy.libSub && !copy.trayFoot && !copy.footerText && !copy.remain, '选卡页标题/冗余描述清理不完整: ' + q(copy));
+            const initial = await evalJS(`(() => {
+                const s1 = document.querySelector('.public-army[data-seat="1"]');
+                const s2 = document.querySelector('.public-army[data-seat="2"]');
+                return {
+                    h1: (document.getElementById('loadout-title') || {}).textContent || '',
+                    seats: document.querySelectorAll('.public-army').length,
+                    active1: s1 && s1.dataset.active === 'true', active2: s2 && s2.dataset.active === 'true',
+                    filled1: s1 ? s1.querySelectorAll('.is-filled').length : -1,
+                    filled2: s2 ? s2.querySelectorAll('.is-filled').length : -1,
+                    groups1: s1 ? [...s1.querySelectorAll('[data-slot-group]')].map(x => x.dataset.slotGroup) : [],
+                    modeShown: !!document.getElementById('mode-selection-screen') && getComputedStyle(document.getElementById('mode-selection-screen')).display !== 'none',
+                    handoffShown: !!document.getElementById('loadout-handoff') && !document.getElementById('loadout-handoff').hidden,
+                    stage: LoadoutSelection.getState().stageIndex,
+                    text: document.body.innerText.slice(0, 250)
+                };
+            })()`);
+            assert(initial.h1 === '战前选卡' && initial.seats === 2 && initial.active1 && !initial.active2 &&
+                initial.filled1 === 0 && initial.filled2 === 0 && q(initial.groups1) === q(['deployment', 'card']) &&
+                !initial.modeShown && !initial.handoffShown && initial.stage === 0,
+                '公开选卡初始双席/无旧模式页或交接遮罩不对: ' + q(initial));
             await evalJS(`(() => { window.__origConfirm = window.confirm; window.__confirmMsgs = []; window.confirm = m => { window.__confirmMsgs.push(String(m)); return false; }; LoadoutSelection.applyRecommend(); return true; })()`);
-            const good = await evalJS(`(() => { const ok = LoadoutSelection.confirmCurrent(); return { ok, calls: window.__confirmMsgs.slice(), handoff: !document.getElementById('loadout-handoff').hidden, open: LoadoutSelection.isOpen() }; })()`);
-            assert(good.ok === true && good.calls.length === 0 && good.handoff === true && good.open === true, '含骑士+超凡觉醒的推荐不应弹确认: ' + q(good));
-            await evalJS(`document.getElementById('loadout-handoff-back').click(); true`);
-            await sleep(250);
+            const good = await evalJS(`(() => {
+                const ok = LoadoutSelection.confirmCurrent();
+                const s1 = document.querySelector('.public-army[data-seat="1"]');
+                const s2 = document.querySelector('.public-army[data-seat="2"]');
+                return {
+                    ok, calls: window.__confirmMsgs.slice(), open: LoadoutSelection.isOpen(),
+                    stage: LoadoutSelection.getState().stageIndex,
+                    handoffState: LoadoutSelection.getState().handoff,
+                    handoffShown: !document.getElementById('loadout-handoff').hidden,
+                    filled1: s1.querySelectorAll('.is-filled').length,
+                    disabled1: s1.querySelectorAll('.is-filled:disabled').length,
+                    active1: s1.dataset.active === 'true', active2: s2.dataset.active === 'true',
+                    filled2: s2.querySelectorAll('.is-filled').length
+                };
+            })()`);
+            assert(good.ok === true && good.calls.length === 0 && good.open === true && good.stage === 1 &&
+                good.handoffState === false && good.handoffShown === false && good.filled1 === 10 &&
+                good.disabled1 === 10 && good.active1 === false && good.active2 === true && good.filled2 === 0,
+                'P1 确认后应直接切 P2、P1 十槽公开只读且不弹交接遮罩: ' + q(good));
             const setup = await evalJS(`(() => {
+                LoadoutSelection.applyRecommend();
                 LoadoutSelection.removeItem('unit', 'knight');
                 LoadoutSelection.toggle('unit', 'crossbowman');
                 LoadoutSelection.removeItem('card', 'transcendent_awakening');
                 LoadoutSelection.toggle('card', 'voodoo_doll');
-                const sel = LoadoutSelection.getLoadout ? LoadoutSelection.getLoadout() : null;
+                const sel = LoadoutSelection.getSelection();
                 return { sel, counter: document.getElementById('loadout-counter').textContent, btn: document.getElementById('loadout-confirm').disabled };
             })()`);
             assert(setup.btn === false, '孤立学徒配置应已合法可点确认（警告不是阻断）: ' + q(setup));
-            const denied = await evalJS(`(() => { window.__confirmMsgs = []; window.confirm = m => { window.__confirmMsgs.push(String(m)); return false; }; const ok = LoadoutSelection.confirmCurrent(); return { ok, calls: window.__confirmMsgs.slice(), handoff: !document.getElementById('loadout-handoff').hidden, open: LoadoutSelection.isOpen() }; })()`);
-            assert(denied.ok === false && denied.open === true && denied.handoff === false, '取消确认应留在选卡界面: ' + q(denied));
+            const denied = await evalJS(`(() => { window.__confirmMsgs = []; window.confirm = m => { window.__confirmMsgs.push(String(m)); return false; }; const ok = LoadoutSelection.confirmCurrent(); return { ok, calls: window.__confirmMsgs.slice(), handoffShown: !document.getElementById('loadout-handoff').hidden, open: LoadoutSelection.isOpen(), stage: LoadoutSelection.getState().stageIndex }; })()`);
+            assert(denied.ok === false && denied.open === true && denied.stage === 1 && denied.handoffShown === false, '取消确认应留在当前公开选卡界面: ' + q(denied));
             assert(denied.calls.length === 1 && denied.calls[0] === '骑士学徒搭配骑士/超凡觉醒才有用，你确定要这样选卡吗？', '确认文案不对: ' + q(denied.calls));
-            const accepted = await evalJS(`(() => { window.__confirmMsgs = []; window.confirm = m => { window.__confirmMsgs.push(String(m)); return true; }; const ok = LoadoutSelection.confirmCurrent(); return { ok, calls: window.__confirmMsgs.slice(), handoff: !document.getElementById('loadout-handoff').hidden, open: LoadoutSelection.isOpen() }; })()`);
-            assert(accepted.ok === true && accepted.calls.length === 1 && accepted.handoff === true, '确认后应进入交接: ' + q(accepted));
-            await evalJS(`(() => { window.confirm = window.__origConfirm; LoadoutSelection.close(); return true; })()`);
-            await sleep(300);
-            return '推荐无弹窗；孤立学徒取消留在界面且文案精确；确认后交接；按钮可用非阻断';
+            const accepted = await evalJS(`(() => { window.__confirmMsgs = []; window.confirm = m => { window.__confirmMsgs.push(String(m)); return true; }; const ok = LoadoutSelection.confirmCurrent(); window.confirm = window.__origConfirm; return { ok, calls: window.__confirmMsgs.slice(), open: LoadoutSelection.isOpen() }; })()`);
+            assert(accepted.ok === true && accepted.calls.length === 1 && accepted.open === false, '确认后应完成公开选卡并进入布阵: ' + q(accepted));
+            await waitGame('game.gameMode === "deployment" && game.isPreparationPhase', 'A8 公开双席选卡完成进入布阵');
+            return '两席公开；P1确认直切P2/己方10槽只读、无交接遮罩；孤立学徒取消留在P2且文案精确，确认后进入布阵';
         });
 
         await check('E1 公共 BUG 板：卡片展开 + 「该 BUG 未修复」按钮', async () => {            const created = await fetch(base + '/api/bugs', {

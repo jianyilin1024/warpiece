@@ -542,6 +542,7 @@ class AttackManager {
         const beforeHp = Number(base && base.health) || 0;
         this.game.damageBase(enemyPlayer, baseDamage);
         const hpLoss = Math.max(0, beforeHp - (Number(base && base.health) || 0));
+        if (hpLoss > 0) this.game.turnManager?.markDamage?.(null, attacker);
         // 建筑格没有棋子元素，由 showDamageEffect 退化为「只在格子上显示数字」
         this._showDamageEffect(row, col, baseDamage);
         // 在线：基地没有棋子 id，旧实现完全没有 broadcast('attack') → 客户端根本不产 attack intent，
@@ -555,6 +556,7 @@ class AttackManager {
         const beforeHp = Number(camp && camp.health) || 0;
         this.game.structureManager.damageTrainingCamp(camp.id, baseDamage);
         const hpLoss = Math.max(0, beforeHp - (Number(camp && camp.health) || 0));
+        if (hpLoss > 0) this.game.turnManager?.markDamage?.(null, attacker);
         this._showDamageEffect(row, col, baseDamage);
         // 在线：训练营同基地，旧实现无 attack 广播 → 本地训练营掉血但服务端不重放。
         this._broadcastPropertyHit('trainingCamp', camp, attacker, row, col, hpLoss);
@@ -602,6 +604,7 @@ class AttackManager {
         }
         const dmg = Math.max(1, Math.round(Number(baseDamage) || 0));
         const res = fm.damageStructure(structure, dmg, attacker);
+        if (res.damage > 0) this.game.turnManager?.markDamage?.(null, attacker);
         if (config.showVisualEffect !== false) this._showDamageEffect(row, col, res.damage || 0);
         // 在线：结构受伤也广播 attack 事件，让权威端 _judge 判定生效并让对手看到伤害
         if (this.game.isOnlineMode && this.game.onlineSync && !this.game.onlineSync._receiving &&
@@ -860,6 +863,7 @@ class AttackManager {
             if (effTempDmg > 0) {
                 tempHealthDamage = Math.min(effTempDmg, piece.tempHealth);
                 piece.tempHealth -= tempHealthDamage;
+                if (tempHealthDamage > 0) this.game.turnManager?.markDamage?.(piece, attacker);
                 if (piece.tempHealth <= 0) { piece.tempHealth = 0; piece.tempHealthArmor = 0; }
             }
             const remaining = effTempDmg - tempHealthDamage;
@@ -873,6 +877,7 @@ class AttackManager {
         // 最终扣血
         if (actualDamage > 0) {
             piece.health -= actualDamage;
+            this.game.turnManager?.markDamage?.(piece, attacker);
         }
 
         this._updatePieceHealthBar(piece);

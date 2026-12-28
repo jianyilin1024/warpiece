@@ -84,28 +84,52 @@ const GEOM = `(() => {
             await waitFor(async () => await evalJS(`(() => { const b=[...document.querySelectorAll('button')].find(x=>x.textContent.includes('开始新游戏')); if(!b) return false; b.click(); return true; })()`), 8000, '点击开始新游戏');
             await waitFor(async () => await evalJS(`location.pathname === '/index.html'`), 25000, 'index');
             await waitGame('true');
-            // 等待加载遮罩结束；若仍停在模式选择则点排兵布阵（沿用 K1 流程）
-            await sleep(500);
-            if (await evalJS(`!!document.getElementById('mode-selection-screen') && getComputedStyle(document.getElementById('mode-selection-screen')).display !== 'none'`)) {
-                await evalJS(`document.getElementById('deployment-mode-btn').click(); true`);
-                // 3.0：先完成热座双人选卡（P1→P2，应用推荐配置）再进入布阵
-                await waitFor(async () => await evalJS(`!!(window.LoadoutSelection && LoadoutSelection.isOpen())`), 15000, '选卡界面');
-                await sleep(250);
-                await evalJS(`(() => { LoadoutSelection.applyRecommend(); LoadoutSelection.confirmCurrent(); return true; })()`);
-                await sleep(550);
-                await evalJS(`(() => { const b = document.getElementById('loadout-handoff-next'); if (b) b.click(); return true; })()`);
-                await sleep(450);
-                await waitFor(async () => await evalJS(`!!(window.LoadoutSelection && LoadoutSelection.isOpen())`), 10000, 'P2 选卡界面');
-                await sleep(200);
-                await evalJS(`(() => { LoadoutSelection.applyRecommend(); LoadoutSelection.confirmCurrent(); return true; })()`);
-                await waitFor(async () => await evalJS(`(!window.LoadoutSelection) || !LoadoutSelection.isOpen()`), 15000, '选卡完成');
-                await sleep(400);
-                await waitGame(`game.gameMode === 'deployment' && game.isPreparationPhase`);
+            // Cloud-5：新局直接进入公开选卡；P1 确认自动切 P2，确认后进入布阵。
+            await waitFor(async () => await evalJS(`!!(window.LoadoutSelection && LoadoutSelection.isOpen())`), 25000, '公开选卡界面');
+            await sleep(250);
+            for (const seat of [1, 2]) {
+                await evalJS(`LoadoutSelection.applyRecommend(); true`); await sleep(160);
+                await evalJS(`LoadoutSelection.confirmCurrent(); true`); await sleep(160);
+                if (seat === 1) await waitFor(async () => await evalJS(`!!document.querySelector('.public-army[data-seat="2"][data-active="true"]')`), 10000, 'P2 公开选卡');
             }
+            await waitFor(async () => await evalJS(`(!window.LoadoutSelection) || !LoadoutSelection.isOpen()`), 15000, '选卡完成');
+            await waitGame(`game.gameMode === 'deployment' && game.isPreparationPhase`);
             await waitFor(async () => await evalJS(`!!(!game.isPreparationPhase || game.trainingManager)`), 8000, 'game ready');
-            // 若仍在布阵准备且未开战，不影响大部分 UI；跳过布阵到战斗
+            // Cloud-5：放双方军旗→结束准备→双方密封提交（0 弃拍）→揭晓并关闭，进入可交互战斗 UI。
             if (await evalJS(`!!game.isPreparationPhase`)) {
-                try { await evalJS(`document.getElementById('preparation-skip-button').click(); true`); await sleep(250); } catch (_) {}
+                for (const pid of [1, 2]) {
+                    const placed = await evalJS(`(() => {
+                        const g = game, fm = g.fortificationManager, pid = ${pid};
+                        const s = pid === 1 ? 0 : Math.floor(g.gridSizeX / 2), e = pid === 1 ? Math.floor(g.gridSizeX / 2) : g.gridSizeX;
+                        let banner = false;
+                        for (let r = 1; r < g.gridSizeY - 2 && !banner; r++) for (let c = s + 1; c < e - 3 && !banner; c++) {
+                            if (g.grid[r] && g.grid[r][c]) continue;
+                            const res = fm.placeDeploymentBuilding('banner', r, c, pid, 'horizontal');
+                            if (res && res.ok) banner = true;
+                        }
+                        if (!banner) return { ok: false };
+                        const lo = (g.deploymentConfig && g.deploymentConfig.loadouts && g.deploymentConfig.loadouts[pid]) || {};
+                        for (let r = 1; r < g.gridSizeY - 1; r++) for (let c = s + 1; c < e - 1; c++) {
+                            if (g.grid[r] && g.grid[r][c]) continue;
+                            for (const type of lo.units || []) {
+                                const check = g.buildingManager.checkDeploymentPlacement(r, c, type, pid);
+                                if (!check || !check.ok) continue;
+                                const unit = g.buildingManager.placeDeploymentUnit(r, c, type, pid);
+                                if (unit) return { ok: true, unit: type, row: r, col: c };
+                            }
+                        }
+                        return { ok: false, banner };
+                    })()`);
+                    assert(placed.ok, 'P' + pid + ' 军旗/单位放置失败：' + q(placed));
+                    await evalJS(`document.getElementById('preparation-skip-button').click(); true`);
+                    await sleep(300);
+                    if (pid === 1) await waitFor(async () => await evalJS(`game.preparationPhasePlayer === 2`), 10000, '切到P2布阵');
+                }
+                await waitFor(async () => await evalJS(`game.mercenaryManager && game.mercenaryManager.pending`), 8000, '佣兵密封报价');
+                await evalJS(`(() => { const m = game.mercenaryManager; for (const pid of [1, 2]) if (!m.state.submitted.includes(pid)) m.submit(pid, m.state.lots.map(() => 0)); return true; })()`);
+                await waitFor(async () => await evalJS(`(() => { const d = document.getElementById('mercenary-dialog'); return !!d && d.open && !game.mercenaryManager.pending; })()`), 8000, '佣兵揭晓');
+                await evalJS(`document.querySelector('#mercenary-dialog button').click(); true`);
+                await waitFor(async () => await evalJS(`!document.getElementById('mercenary-dialog').open`), 4000, '关闭佣兵结果');
             }
             await sleep(350);
             const beforeLayout = await evalJS(`(() => { const G = ${GEOM}; const r = document.getElementById('map-container').getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height, msg: G.rect(document.getElementById('message')) }; })()`);
@@ -182,6 +206,9 @@ const GEOM = `(() => {
         await check('UI3 候选阵型 X 长矛真实界面：选中显示 4 方向 8 格；首次自动攻击后仅显示锁定方向 2 格（候选仍 4 个）', async () => {
             const out = await evalJS(`(async () => {
                 const g = game;
+                // UI3 专门验证“布阵阶段不自动攻击/锁定、进入战斗后才锁定”的界面语义；
+                // 无论前序 UI2 是否已实际开战，这里显式切回布阵态作为受控夹具。
+                g.isPreparationPhase = true; g.preparationPhasePlayer = 1;
                 for (let r = 0; r < g.gridSizeY; r++) for (let c = 0; c < g.gridSizeX; c++) g.grid[r][c] = null;
                 g.selectedPiece = null; g.selectedPieces = [];
                 g.playerManager.currentPlayerId = 1;

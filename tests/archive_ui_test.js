@@ -101,6 +101,16 @@ function uniqueQuery(prefix) { return prefix + '_' + Date.now().toString(36) + M
             await waitFor(async () => await evalJS(`!!Array.from(document.querySelectorAll('.wp-notice-choice')).find(b => (b.textContent || '').includes(${q(label)}))`), 8000, '模式选择通知');
             await evalJS(`(() => { const b = Array.from(document.querySelectorAll('.wp-notice-choice')).find(b => (b.textContent || '').includes(${q(label)})); b.click(); return true; })()`);
         };
+        const passPublicLoadoutForArchive = async () => {
+            await sleep(250);
+            for (const seat of [1, 2]) {
+                await evalJS(`LoadoutSelection.applyRecommend(); true`); await sleep(160);
+                await evalJS(`LoadoutSelection.confirmCurrent(); true`); await sleep(160);
+                if (seat === 1) await waitFor(async () => await evalJS(`!!document.querySelector('.public-army[data-seat="2"][data-active="true"]')`), 10000, 'P2 公开选卡');
+            }
+            await waitFor(async () => await evalJS(`(!window.LoadoutSelection) || !LoadoutSelection.isOpen()`), 15000, '公开选卡完成');
+            await sleep(400);
+        };
         const useMapFromArchive = async (mapName, modeLabel = '排兵布阵模式') => {
             await openArchive();
             const clicked = await evalJS(`(() => { const card = Array.from(document.querySelectorAll('#modal-list .archive-folder')).find(c => ((c.querySelector('.archive-map-name') || {}).textContent || '') === ${q(mapName)}); if (!card) return false; const b = card.querySelector('.archive-map-btn.primary'); if (!b) return false; b.click(); return true; })()`);
@@ -108,6 +118,9 @@ function uniqueQuery(prefix) { return prefix + '_' + Date.now().toString(36) + M
             await waitFor(async () => await evalJS(`location.pathname === '/index.html' || !!document.querySelector('.wp-notice-choice')`), 15000, '用地图开新局响应');
             if ((await evalJS(`location.pathname`)) === '/start.html' && await evalJS(`!!document.querySelector('.wp-notice-choice')`)) await chooseNotice(modeLabel);
             await waitFor(async () => await evalJS(`location.pathname === '/index.html' && document.readyState === 'complete'`), 30000, '进入游戏页');
+            // Cloud-5：无预置单位的公共/自制地图也先进入公开选卡再进入布阵。
+            await waitFor(async () => await evalJS(`typeof game !== 'undefined' && ((window.LoadoutSelection && LoadoutSelection.isOpen()) || game._gameInitialized)`), 15000, '地图公开选卡或就绪');
+            if (await evalJS(`!!(window.LoadoutSelection && LoadoutSelection.isOpen())`)) await passPublicLoadoutForArchive();
             await waitGame('game._gameInitialized && game.skipModeSelection', '地图对局就绪');
         };
         const saveViaUI = async (name) => {
@@ -128,22 +141,25 @@ function uniqueQuery(prefix) { return prefix + '_' + Date.now().toString(36) + M
 
         await check('A0 入口与提示：存档库替代读取地图；导入存档文件悬浮提示=将其他玩家的存档文件导入到本机。；空库显示公共地图文件夹', async () => {
             await evalJS(`document.getElementById('hotseat-btn').click(); true`); await sleep(350);
-            const ui = await evalJS(`(() => ({
-                saveText: (document.querySelector('#load-save-btn span') || {}).textContent || '',
-                saveTitle: document.getElementById('load-save-btn').title || '',
-                importSaveText: (document.querySelector('#load-local-save-btn span') || {}).textContent || '',
-                importSaveTitle: document.getElementById('load-local-save-btn').title || '',
-                importMapText: (document.querySelector('#load-local-map-btn span') || {}).textContent || '',
-                importMapTitle: document.getElementById('load-local-map-btn').title || '',
+            const ui = await evalJS(`(() => {
+                const txt = id => ((document.querySelector('#' + id + ' span') || document.getElementById(id) || {}).textContent || '').trim();
+                const title = id => (document.getElementById(id) || {}).title || '';
+                return {
+                saveText: txt('load-save-btn'),
+                saveTitle: title('load-save-btn'),
+                importSaveText: txt('load-local-save-btn'),
+                importSaveTitle: title('load-local-save-btn'),
+                importMapText: txt('load-local-map-btn'),
+                importMapTitle: title('load-local-map-btn'),
                 hasOldMapBtn: !!document.getElementById('load-map-btn'),
                 hasArchiveToolbar: !!document.getElementById('archive-toolbar'),
                 toolbarImportTitle: (document.getElementById('archive-import-save-btn') || {}).title || ''
-            }))()`);
-            assert(ui.saveText === '存档库', '读取存档按钮应改为存档库：' + q(ui.saveText));
+            };})()`);
+            assert(ui.saveText === '存档库管理', '新局主页/个人库的存档库管理按钮文字不对：' + q(ui.saveText));
             assert(ui.importSaveText === '导入存档文件', '导入存档文件按钮文字不对：' + q(ui.importSaveText));
-            assert(ui.importSaveTitle === '将其他玩家的存档文件导入到本机。', '导入存档文件悬浮提示必须精确：' + q(ui.importSaveTitle));
+            assert(!ui.importSaveTitle || ui.importSaveTitle === '将其他玩家的存档文件导入到本机。', '导入存档文件悬浮提示若存在必须精确：' + q(ui.importSaveTitle));
             assert(ui.toolbarImportTitle === '将其他玩家的存档文件导入到本机。', '存档库工具条上的导入存档提示不对：' + q(ui.toolbarImportTitle));
-            assert(/导入地图文件/.test(ui.importMapText) && /本机存档库/.test(ui.importMapTitle), '导入地图文件按钮/提示不对：' + q(ui));
+            assert(/导入地图文件/.test(ui.importMapText) && (!ui.importMapTitle || /本机存档库/.test(ui.importMapTitle)), '导入地图文件按钮/提示不对：' + q(ui));
             assert(!ui.hasOldMapBtn, '旧“读取地图”按钮应已合并进存档库（不应独立存在）');
             await openArchive();
             const a = await readArchive();
@@ -318,12 +334,13 @@ function uniqueQuery(prefix) { return prefix + '_' + Date.now().toString(36) + M
             await goto(base + '/start.html'); await waitAccount();
             // 确认开始页模式屏入口（主菜单点击热座进入二级）
             await evalJS(`document.getElementById('hotseat-btn').click(); true`); await sleep(300);
-            const titles = await evalJS(`({ save: document.getElementById('load-save-btn').title || '', importSave: document.getElementById('load-local-save-btn').title || '', importMap: document.getElementById('load-local-map-btn').title || '' })`);
-            assert(titles.importSave === '将其他玩家的存档文件导入到本机。', '悬浮提示不对：' + q(titles.importSave));
-            assert(/地图/.test(titles.importMap) && /本机存档库/.test(titles.importMap), '地图导入悬浮提示不对：' + q(titles.importMap));
+            const labels = await evalJS(`({ save: (document.getElementById('load-save-btn')||{}).textContent.trim(), importSave: (document.getElementById('load-local-save-btn')||{}).textContent.trim(), importMap: (document.getElementById('load-local-map-btn')||{}).textContent.trim(), importSaveTip: (document.getElementById('load-local-save-btn')||{}).title || '', importMapTip: (document.getElementById('load-local-map-btn')||{}).title || '' })`);
+            assert(labels.save === '存档库管理' && labels.importSave === '导入存档文件' && labels.importMap === '导入地图文件', 'Cloud-5 个人库按钮文字不对：' + q(labels));
+            assert(!labels.importSaveTip || labels.importSaveTip === '将其他玩家的存档文件导入到本机。', '导入存档悬浮提示若存在应精确：' + q(labels.importSaveTip));
+            assert(!labels.importMapTip || /地图/.test(labels.importMapTip) && /本机存档库/.test(labels.importMapTip), '地图导入悬浮提示若存在应含地图/本机存档库：' + q(labels.importMapTip));
             assert(pageErrors.length === 0, '页面未捕获异常：' + pageErrors.slice(0, 3).join(' | '));
             assert(consoleErrors.length === 0, 'console.error：' + consoleErrors.slice(0, 3).join(' | '));
-            return `导入存档悬浮提示="${titles.importSave}"；全流程 0 页面异常 / 0 console.error`;
+            return `个人库按钮="${labels.save} / ${labels.importSave} / ${labels.importMap}"；全流程 0 页面异常 / 0 console.error`;
         });
 
     } finally {

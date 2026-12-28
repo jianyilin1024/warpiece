@@ -553,6 +553,7 @@ class StructureManager {
                     }
                     
                     piece.health -= 6;
+                    this.game.turnManager?.markDamage?.(piece);
                     
                     this.game.mouseHandler.showDamageNumber(row, col, 6);
                     

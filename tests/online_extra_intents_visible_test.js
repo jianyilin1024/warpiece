@@ -41,6 +41,21 @@ let passed=0,failed=0;const results=[];async function check(name,fn){try{const d
    await fillLoadout(['sword_warrior','armor_destroyer','axe_warrior','shield_bearer','spearman']);
    await waitFor(async()=>await evalJS(`(!window.LoadoutSelection) || !LoadoutSelection.isOpen()`),15000,'选卡关闭');await sleep(450);
   }
+  // Cloud-5：热座云端的佣兵竞拍也由服务端密封结算；本地只提交各座位的整批报价。
+  async function finishCloudAuction(){
+    await waitFor(async()=>await evalJS(`!!(game.mercenaryManager&&game.mercenaryManager.pending&&document.getElementById('mercenary-dialog')&&document.getElementById('mercenary-dialog').open)`),10000,'佣兵密封报价框');
+    for(const pid of [1,2]){
+      const r=await evalJS(`(()=>{const m=game.mercenaryManager;return m.submit(${pid},m.state.lots.map(()=>0));})()`);
+      assert(!r||!r.error,'P'+pid+'密封弃拍提交失败 '+q(r));
+      if(pid===1)await waitFor(async()=>await evalJS(`game.mercenaryManager.state.submitted.includes(1)`),8000,'P1密封提交上云');
+      else await waitFor(async()=>await evalJS(`!game.mercenaryManager.pending&&game.mercenaryManager.state.phase==='resolved'`),8000,'佣兵揭晓');
+    }
+    await waitFor(async()=>await evalJS(`(()=>{const d=document.getElementById('mercenary-dialog');return !!(d&&d.open);})()`),5000,'揭晓结果框');
+    await evalJS(`document.querySelector('#mercenary-dialog button').click();true`);
+    await waitFor(async()=>await evalJS(`!document.getElementById('mercenary-dialog').open&&game.hotseatAuthorityClient._pendingIntents.length===0`),5000,'关闭揭晓框');
+    await sleep(220);
+  }
+
   console.log('\n遗漏上传类型 · 真实 Edge 热座云端（壮汉投掷 / 骑士长距模式）\n'+'='.repeat(66));
   const suffix=Date.now().toString(36);
   const reg=await (await fetch(base+'/api/accounts/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:'extras_'+suffix,password:'pass-123456',displayName:'补传回归测试'})})).json();
@@ -60,7 +75,7 @@ let passed=0,failed=0;const results=[];async function check(name,fn){try{const d
    const free=(r,c)=>r>=0&&r<H&&c>=0&&c<W&&!used.has(r+','+c)&&g.grid[r][c]==null&&!g.structureManager.getLocationBase(r,c)&&!g.structureManager.getTrainingCampAt(r,c)&&(()=>{const cd=g.gridManager.getCellData(r,c);return cd&&cd.terrainType!=='water'&&cd.terrainType!=='mountain';})();
    const take=cells=>{if(!cells.every(([r,c])=>free(r,c)))return false;cells.forEach(([r,c])=>used.add(r+','+c));return true;};
    const p={mid};const sc=mid-1; // 24: P1 竖列壮汉，r 与 r+2 中间留空
-   for(let r=1;r<H-3&&!p.throwPlan;r++){const cells=[[r,sc],[r+2,sc],[r+1,sc]];for(let c=mid-6;c<=mid-1;c++)cells.push([r+1,c]);cells.push([r+1,mid]);if(take(cells)){p.throwPlan={a:{r,c:sc},b:{r:r+2,c:sc},target:{r:r+1,c:mid},land:{r:r+1,c:mid-6}};}}
+   for(let r=1;r<H-3&&!p.throwPlan;r++){const cells=[[r,sc],[r+2,sc],[r+1,sc]];for(let c=mid-6;c<=mid-1;c++)cells.push([r+1,c]);cells.push([r+1,mid]);const top=g.gridManager.getCellData(r,sc),bottom=g.gridManager.getCellData(r+2,sc);if(top.height!==bottom.height)continue;if(take(cells)){p.throwPlan={a:{r,c:sc},b:{r:r+2,c:sc},target:{r:r+1,c:mid},land:{r:r+1,c:mid-6}};}}
    const kc=mid-3; // 22 -> 23；长距4格可及 col27
    for(let r=1;r<H-1&&!p.knight;r++){if(take([[r,kc],[r,kc+1],[r,kc+5]]))p.knight={r,c:kc,target:{r,c:kc+5}};}
    if(!p.throwPlan||!p.knight)return {error:'找不到合法布阵点',p,used:[...used]};
@@ -99,6 +114,8 @@ let passed=0,failed=0;const results=[];async function check(name,fn){try{const d
   await evalJS(`document.getElementById('preparation-skip-button').click();true`);
   await waitFor(async()=>await evalJS(`!game.isPreparationPhase && game.playerManager.currentPlayerId===1 && game.onlinePlayerId===1 && game.authorityMeta&&game.authorityMeta.phase==='battle' && game.hotseatAuthorityClient._pendingIntents.length===0`),12000,'进入战斗');
   await sleep(500);
+
+  await finishCloudAuction();
 
   await check('X3 热座云端实战：骑士切长距→移动自动攻击4格目标；壮汉投掷7格；每次边界快照后模式/位置/血量/AP保持且0拒绝',async()=>{
    const a=await evalJS(`(() => {const g=game,c=g.hotseatAuthorityClient,p=window.__extraPlan,t0=c.authoritySeq;c.recentIntents.length=0;const fail0=c.recentFailures.length;

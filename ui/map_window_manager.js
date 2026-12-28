@@ -148,7 +148,7 @@ class MapWindowManager {
      * 把镜头对准某玩家的大营/半场（在线 P2 开局不再停在左半边 P1 基地）。
      * 通过 mapTransform 更新，保证后续拖拽/缩放与镜头位置一致；结果限制在地图范围内避免大片留白。
      */
-    centerOnPlayerBase(player) {
+    centerOnPlayerBase(player, point = null) {
         try {
             const g = this.game;
             if (!g || !g.structureManager) return false;
@@ -164,7 +164,10 @@ class MapWindowManager {
             const pid = Number(player) === 2 ? 2 : 1;
             const base = g.structureManager.getBase ? g.structureManager.getBase(pid) : null;
             let centerX, centerY;
-            if (base && Number.isFinite(Number(base.centerCol)) && Number.isFinite(Number(base.centerRow))) {
+            if (point && Number.isFinite(point.col) && Number.isFinite(point.row)) {
+                centerX = (point.col + 0.5) * cellTotal;
+                centerY = (point.row + 0.5) * cellTotal;
+            } else if (base && Number.isFinite(Number(base.centerCol)) && Number.isFinite(Number(base.centerRow))) {
                 centerX = (Number(base.centerCol) + 0.5) * cellTotal;
                 centerY = (Number(base.centerRow) + 0.5) * cellTotal;
             } else {
@@ -180,7 +183,7 @@ class MapWindowManager {
             // 限制不滚出地图外（地图比视口小时贴左/上）
             const minX = Math.min(0, viewW - gridW * scale);
             const minY = Math.min(0, viewH - gridH * scale);
-            x = Math.max(minX, Math.min(0, x));
+            if (!point || !g.scrollingMap) x = Math.max(minX, Math.min(0, x));
             y = Math.max(minY, Math.min(0, y));
             this.setMapTransform({ x: Math.round(x), y: Math.round(y), scale });
             return true;

@@ -1335,3 +1335,41 @@ body.loadout-open { overflow: hidden !important; }
 
 .loadout-grid.is-empty-filtered { display:flex; align-items:center; justify-content:center; }
 .loadout-grid-empty { padding:24px 12px; color:#765b34; font-size:12px; text-align:center; }
+
+/* 公开选卡，两席固定蓝红。两侧完全共用部署/锦囊分组和金额口径。 */
+#loadout-slots {
+    display: grid !important;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    gap: 10px; padding: 0; background: transparent; border: 0;
+}
+.public-army {
+    --ink: #123659; --rim: #71b9ef;
+    display: grid; grid-template-columns: 6fr 4fr; gap: 4px 8px;
+    background: linear-gradient(130deg, var(--ink), #191c23);
+    border: 1px solid var(--rim); border-radius: 10px; padding: 7px 9px 10px; min-width: 0;
+}
+.public-army[data-seat="2"] { --ink: #722c25; --rim: #ff9d86; }
+.public-army[data-active="true"] { box-shadow: inset 0 0 0 1px var(--rim); }
+.public-army header { grid-column: 1/-1; display:flex; align-items:baseline; gap:10px; color:#fff6df; font-size:13px; }
+.public-army header b { font-size:15px; color:var(--rim); }
+.public-army header strong { margin-left:auto; color:#ffe095; font-variant-numeric:tabular-nums; }
+.public-army .loadout-slot-group { padding:0; gap:3px; border:0; background:none; }
+.public-army .loadout-slot-group-head { color:#f7ead6; }
+.public-army .loadout-slot-group-head span { font-size:11px; color:#f7ead6; }
+.public-army .loadout-group-slots { gap:4px; padding:0 0 4px; overflow:visible; }
+.public-army .loadout-group-slots .loadout-slot { flex:1 1 0; min-width:0; height:86px; border-radius:6px; padding:2px 0; }
+.public-army .loadout-slot-art { width:32px; height:32px; margin-top:3px; }
+.public-army .loadout-slot-index { display:none; }
+.public-army .loadout-slot-cost { bottom:3px; right:50%; transform:translateX(50%); }
+.public-army .loadout-slot-name { font-size:11px; letter-spacing:0; }
+.public-army .loadout-slot:disabled { cursor:default; opacity:1; transform:none; }
+.public-army .loadout-slot:disabled .loadout-slot-remove { display:none; }
+#opponent-loadout { position:fixed; top:85px; left:12px; z-index:1200; border:1px solid #d5ad67; border-radius:6px; background:#231809f5; color:#fff2d9; font-size:13px; padding:7px 12px; line-height:1.7; }
+#opponent-loadout summary { cursor:pointer; color:#ffe398; }
+#opponent-loadout b { float:right; }
+@media(max-width:1160px) {
+    #loadout-slots { grid-template-columns:1fr; max-height:32vh; overflow:auto; }
+    .public-army { min-width:535px; }
+    .public-army .loadout-group-slots .loadout-slot { height:49px; }
+    .public-army .loadout-slot-art { display:none; }
+}
