@@ -274,13 +274,16 @@ class CrossbowmanManager extends UnitManager {
             done();
         };
 
+        const targetInfo = shot.targets[0] || null;
+        const arrowTarget = targetInfo
+            ? { row: targetInfo.row, col: targetInfo.col }
+            : { row: shot.cell.row, col: shot.cell.col };
         this.playAttackAnimation(attacker, () => {
-            this.fireArrow(attacker, { row: shot.cell.row, col: shot.cell.col }, () => {
+            this.fireArrow(attacker, arrowTarget, () => {
                 try {
                     const damage = attacker.attackPower || 6;
                     const armorPenetration = this.game.statusManager
                         ? this.game.statusManager.getArmorBreakValue(attacker) : 2;
-                    const targetInfo = shot.targets[0] || null;
                     const attackResults = this.emitAttackToCells(attacker, shot.targets, {
                         baseDamage: damage,
                         isRangedAttack: true,

@@ -735,6 +735,11 @@ class MovementManager {
                 
                 piece.row = toRow;
                 piece.col = adjustedToCol;
+                if (this.game.gridManager) {
+                    const newCellData = this.game.gridManager.getCellData(toRow, adjustedToCol);
+                    // 先更新地形基底，再让箭塔光环在基底上叠加 +2（否则 updateHeight 会覆盖塔高）。
+                    piece.updateHeight(newCellData);
+                }
                 // 3.0 城墙/箭塔：进入/离开结构格时交换占位对象并记录单位站位
                 if (fmStruct && typeof fmStruct.onUnitMoved === 'function') {
                     fmStruct.onUnitMoved(piece, fromRow, fromCol, toRow, adjustedToCol);
@@ -774,11 +779,6 @@ class MovementManager {
                 
                 if (this.game.fogOfWarManager) {
                     this.game.fogOfWarManager.updateFog();
-                }
-                
-                if (this.game.gridManager) {
-                    const newCellData = this.game.gridManager.getCellData(toRow, adjustedToCol);
-                    piece.updateHeight(newCellData);
                 }
                 
                 this.updatePieceDirection(piece, ringColDiff, toRow - fromRow, fromRow, fromCol);
@@ -933,7 +933,7 @@ class MovementManager {
                 continue;
             }
 
-            // 3.0 城墙/箭塔：批量不走结构（站在结构上/目标是结构占位 → 整组拒绝，改用单步）
+            // 3.0 城墙/箭塔：单格单位可随整组批量按单步规则登塔/离塔/沿墙；多格单位仍不可参与。
             const fmBatch = this.game.fortificationManager;
             if (fmBatch && typeof fmBatch.canBatchMove === 'function' &&
                 !fmBatch.canBatchMove(piece, piece.row, piece.col, piece.row + rowDiff, piece.col + colDiff)) {
@@ -1065,7 +1065,11 @@ class MovementManager {
                 }
             } else {
                 const targetPiece = this.game.grid[newRow][newCol];
-                if (targetPiece !== null && !targetPiece?.isDead) {
+                const fmTarget = this.game.fortificationManager;
+                const targetIsStructure = !!(targetPiece && targetPiece.isStructure && fmTarget &&
+                    typeof fmTarget.canUnitMove === 'function' &&
+                    fmTarget.canUnitMove(piece, oldRow, oldCol, newRow, newCol));
+                if (targetPiece !== null && !targetPiece?.isDead && !targetIsStructure) {
                     const isImmobile = targetPiece.type === 'shield_bearer' && targetPiece.shieldMode === 'erected';
                     const isOtherSelectedPiece = this.game.selectedPieces.includes(targetPiece);
                     const willOtherMove = isOtherSelectedPiece && canMoveMap.get(targetPiece.id) === true;
@@ -1208,6 +1212,9 @@ class MovementManager {
                 piece.row = newRow;
                 piece.col = newCol;
                 this.game.grid[newRow][newCol] = piece;
+                if (!piece.occupiedCells || piece.occupiedCells.length <= 1) {
+                    piece.occupiedCells = [{ row: newRow, col: newCol }];
+                }
             }
         }
         
@@ -1244,6 +1251,12 @@ class MovementManager {
                     this.enteredWaterThisTurn.add(piece.id);
                 }
                 piece.updateHeight(targetCellData);
+            }
+            // 网格已落到新位置后再同步结构占位与箭塔光环（登塔/离塔/塔内移动统一走同一入口）。
+            // 不依赖 gridManager 是否存在，保证纯逻辑/测试沙箱也能正确进塔出塔。
+            const fmMove = this.game.fortificationManager;
+            if (fmMove && typeof fmMove.onUnitMoved === 'function') {
+                fmMove.onUnitMoved(piece, oldRow, oldCol, newRow, newCol);
             }
             
             this.recordMoveDistance(piece.id, 1);

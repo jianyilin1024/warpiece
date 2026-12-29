@@ -65,6 +65,8 @@ def enumerate_actions(state: GameState) -> List[Action]:
     ap = player.action_points
 
     for unit in player.alive_units:
+        if getattr(unit, 'is_structure', False):
+            continue
         cost = _unit_ap_cost(unit, state)
         if ap < cost:
             continue

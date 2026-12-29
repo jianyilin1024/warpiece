@@ -322,7 +322,7 @@ class DisplayManager {
         const statusConfig = {
             'duel': { name: '斗将', effect: '仅参与斗将的双方可互相造成/承受伤害；其他单位的攻击无效。每回合未移动的绑定单位受未战之罚，期满将传至中线两侧并解除。' },
             'flexible_attack': { name: '灵活攻击', effect: '允许在次方向攻击' },
-            'flexible_shot': { name: '灵活射击', effect: '取消攻击范围，改为射击射程内距离自己最近的单位' },
+            'flexible_shot': { name: '灵活射击', effect: '取消固定攻击范围，改为沿瞄准方向命中射线覆盖格内最近的目标' },
             'magic_attack': { name: '魔法攻击', effect: '造成的伤害无视护甲' },
             'armor_break': { name: '碎甲', effect: '每次攻击多扣敌方x点护甲耐久' },
             'armor_penetration': { name: '破甲', effect: '免除敌方x点护甲值的效果' },

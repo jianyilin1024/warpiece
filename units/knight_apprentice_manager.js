@@ -313,6 +313,10 @@ class KnightApprenticeManager extends UnitManager {
             
             if (targetPiece && !targetPiece.isDead) {
                 if (targetPiece.player !== piece.player) {
+                    const duelFx = this.game.persistentEffectManager;
+                    if (duelFx && typeof duelFx.canDamage === 'function' && !duelFx.canDamage(piece, targetPiece)) {
+                        continue;
+                    }
                     targets.push({
                         row: targetRow,
                         col: targetCol,
@@ -327,6 +331,11 @@ class KnightApprenticeManager extends UnitManager {
         }
         
         return targets;
+    }
+
+    /** 学徒只随矢型阵移动后自动攻击，不能走空格手动攻击兜底。 */
+    executeSpace() {
+        return false;
     }
     
     calculateDamage(piece) {

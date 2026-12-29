@@ -160,10 +160,13 @@ class ArcherManager extends UnitManager {
             done();
         };
 
+        const targetInfo = shot.targets[0] || null;
+        const arrowTarget = targetInfo
+            ? { row: targetInfo.row, col: targetInfo.col }
+            : { row: shot.cell.row, col: shot.cell.col };
         this.playAttackAnimation(attacker, () => {
-            this.fireArrow(attacker, { row: shot.cell.row, col: shot.cell.col }, () => {
+            this.fireArrow(attacker, arrowTarget, () => {
                 try {
-                    const targetInfo = shot.targets[0] || null;
                     const attackResults = this.emitAttackToCells(attacker, shot.targets, {
                         baseDamage: attacker.attackPower || 6,
                         isRangedAttack: true,

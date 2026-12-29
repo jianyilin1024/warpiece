@@ -72,6 +72,15 @@ def build_state_from_bridge(data: dict, unit_defs=None, formation_defs=None) -> 
 
     config = GameConfig(grid_width=w, grid_height=h)
     state = GameState(config, unit_defs, formation_defs, deployment_mode=False)
+    # 额外加入工事伪单位定义（只影响本次桥接状态，不修改全局 unit_defs）
+    local_defs = dict(unit_defs)
+    for _sid, _price in (('banner', 120), ('arrow_tower', 30), ('wall', 16)):
+        if _sid not in local_defs:
+            local_defs[_sid] = UnitDef(
+                id=_sid, name=_sid, damage=0, armor=0, penetration=0,
+                base_price=_price, hp=1, speed=0, range=0, properties={},
+            )
+    state.unit_defs = local_defs
     state.grid = Grid(w, h)
     state.config.grid_width = w
     state.config.grid_height = h
@@ -240,5 +249,69 @@ def build_state_from_bridge(data: dict, unit_defs=None, formation_defs=None) -> 
         state.players[p].add_unit(u)
         added += 1
 
+    # 工事（军旗/箭塔/城墙）→ 不可移动、不参加行动枚举的伪单位。
+    # 真实 JS 端由 fortification_manager 结算；Python 仅用它们评估目标价值、射程与攻击意图。
+    state.blocked_cells = set()
+    occupied = set()
+    for _p in (1, 2):
+        for _u in state.players[_p].alive_units:
+            occupied.add((_u.row, _u.col))
+    fort_added = 0
+    for f_data in data.get('fortifications', []) or []:
+        if not isinstance(f_data, dict):
+            continue
+        ftype = str(f_data.get('type') or '')
+        if ftype not in ('banner', 'arrow_tower', 'wall'):
+            continue
+        fp = _int(f_data.get('player', 0), 0)
+        if fp not in (1, 2):
+            continue
+        cells = f_data.get('cells') or [{'row': f_data.get('row'), 'col': f_data.get('col')}]
+        coords = []
+        for c in cells:
+            try:
+                rr, cc = _int(c.get('row'), -1), _int(c.get('col'), -1)
+            except Exception:
+                continue
+            if 0 <= rr < h and 0 <= cc < w:
+                coords.append((rr, cc))
+        if not coords:
+            continue
+        # JS 已选择离 AI 最近且未被单位占据的可用格作为锚点；优先尊重它，
+        # 缺失/冲突时才退回第一个空格。否则宽建筑（1×3 军旗）会总落在远侧，
+        # AI 从另一侧贴近时仍看不到可攻击目标。
+        pref = (_int(f_data.get('row'), -1), _int(f_data.get('col'), -1))
+        if pref in coords and pref not in occupied:
+            anchor = pref
+        else:
+            anchor = next((rc for rc in coords if rc not in occupied), None)
+        if anchor is None:
+            continue
+        fuid = 'fort_%s' % (str(f_data.get('id') or ('%s_%s_%d' % (ftype, fp, fort_added))),)
+        fu = Unit.create(
+            uid=fuid, type_id=ftype, player=fp,
+            row=anchor[0], col=anchor[1], unit_def=local_defs[ftype],
+        )
+        fu.max_hp = max(1, _int(f_data.get('max_hp'), 1))
+        fu.hp = max(0, min(fu.max_hp, _int(f_data.get('hp'), fu.max_hp)))
+        if fu.hp <= 0:
+            continue
+        fu.damage = 0
+        fu.speed = 0
+        fu.attack_range = 0
+        fu.armor_value = 0
+        fu.armor_durability = 0
+        fu.is_structure = True
+        fu.has_attacked = False
+        state.players[fp].add_unit(fu)
+        occupied.add(anchor)
+        fort_added += 1
+        # 军旗/城墙的非锚点格也阻挡通行；箭塔格本身可被单位站立，不额外封锁。
+        if ftype in ('banner', 'wall'):
+            for rc in coords:
+                if rc != anchor:
+                    state.blocked_cells.add(rc)
+
     meta = {'player_id': pid, 'width': w, 'height': h, 'units_added': added, 'units_skipped': skipped}
+    meta['fortifications_added'] = fort_added
     return state, meta

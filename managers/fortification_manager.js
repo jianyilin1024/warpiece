@@ -5,7 +5,7 @@
  *  - 军旗：每方 1 面，1×3，固定，HP100；被摧毁或该方非军旗单位全灭 → 该方失败。
  *  - 城墙：8 金、4×1、HP32；只能从唯一无垛口的长边进入/离开（right=横向·入口在下，
  *    left=横向·入口在上，down=纵向·入口在右，up=纵向·入口在左）；可沿墙移动；其余面不可穿入/离开。
- *  - 箭塔：12 金、2×2、HP40；站在塔格上的单位获得「灵活射击」状态 + 高度 +3（离开/塔毁恢复）。
+ *  - 箭塔：12 金、2×2、HP40；站在塔格上的单位获得「灵活射击」状态 + 高度 +2（离开/塔毁恢复）。
  *  - 篝火：6 金、1 格、HP12、视野 7；沿用 StructureManager.createCampfire（标准模式既有实现）。
  *  - 所有结构以 grid 内伪棋子/占位对象表示（isStructure:true）。军旗/篝火不可站立；
  *    城墙/箭塔格可由单位站立：单位进入时把该格占位对象换成单位（记入 unitOn），离开时恢复。
@@ -466,13 +466,16 @@
             return true;
         }
 
-        /** 批量移动：涉及结构/正站在结构上的单位不走批量（用单步），避免半完成状态 */
+        /** 批量移动预检：单格单位按单步规则校验登塔/离塔/沿墙；多格单位不参与结构批量移动 */
         canBatchMove(piece, fromRow, fromCol, toRow, toCol) {
             if (!piece) return true;
-            if (this.unitOn.has(piece.id)) return false;
-            if (this.isWalkableStructureAt(fromRow, fromCol)) return false;
-            if (this.cellStruct.has(this._cellKey(toRow, toCol))) return false;
-            return true;
+            const multiCell = Array.isArray(piece.occupiedCells) && piece.occupiedCells.length > 1;
+            const onStructure = this.unitOn.has(piece.id) || this.isWalkableStructureAt(fromRow, fromCol);
+            const targetStructure = this.cellStruct.has(this._cellKey(toRow, toCol));
+            if (!onStructure && !targetStructure) return true;
+            // 多格单位仍不能参与结构批量移动；单格单位按与单步完全相同的规则校验登塔/离塔。
+            if (multiCell) return false;
+            return this.canUnitMove(piece, fromRow, fromCol, toRow, toCol);
         }
 
         /** 移动成功后的占位交换：离开旧结构格恢复占位对象；进入新结构格记录 unitOn */
@@ -523,7 +526,15 @@
                         u._fortBaseHeight = (typeof u.height === 'number') ? u.height : 0;
                         u._fortTowerBuff = true;
                     }
-                    u.height = (u._fortBaseHeight || 0) + 3;
+                    // 以当前塔格地形高度为基底重算，旧档/重载不会在已保存的塔上高度上继续叠加。
+                    let baseHeight = (typeof u._fortBaseHeight === 'number') ? u._fortBaseHeight : 0;
+                    try {
+                        const cell = this.game.gridManager && typeof this.game.gridManager.getCellData === 'function'
+                            ? this.game.gridManager.getCellData(u.row, u.col) : null;
+                        if (cell && typeof cell.height === 'number') baseHeight = cell.height;
+                    } catch (_) { /* 无地形时退回记录基底 */ }
+                    u._fortBaseHeight = baseHeight;
+                    u.height = baseHeight + 2;
                     if (sm && typeof sm.addStatus === 'function' && !sm.hasStatus(u, 'flexible_shot')) {
                         sm.addStatus(u, 'flexible_shot', this._towerStatusValue);
                     }

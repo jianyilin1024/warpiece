@@ -166,8 +166,12 @@ class AxeWarriorManager extends UnitManager {
         });
     }
     
-    handleAttackKey() {
-        const axeWarriors = this.getSelectedAxeWarriors();
+    handleAttackKey(selectedUnits = null) {
+        // AI/程序化调用会显式传入单位数组；只有键盘/UI 直接调用才回退读取当前选中。
+        const axeWarriors = Array.isArray(selectedUnits)
+            ? selectedUnits.filter(piece => piece && !piece.isDead && piece.type === 'axe_warrior' &&
+                piece.player === this.game.playerManager.currentPlayerId)
+            : this.getSelectedAxeWarriors();
         
         if (axeWarriors.length === 0) {
             return false;

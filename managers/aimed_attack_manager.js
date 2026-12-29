@@ -178,7 +178,7 @@ class AimedAttackManager {
         return !!(piece && this.game.playerManager && piece.player === this.game.playerManager.currentPlayerId);
     }
 
-    /** 攻击者高度：自身高度（塔上 +3 / 兵种高度）与该格地形高度取大；修复“站在高地上被脚下格挡住” */
+    /** 攻击者高度：自身高度（塔上 +2 / 兵种高度）与该格地形高度取大；修复“站在高地上被脚下格挡住” */
     getAttackerHeight(piece) {
         let h = (typeof piece.height === 'number') ? piece.height : 0;
         if (this.game.gridManager && typeof this.game.gridManager.getCellData === 'function') {
@@ -316,7 +316,7 @@ class AimedAttackManager {
 
     /* ═══════════ 3. 瞄准状态、指示器与鼠标交互 ═══════════ */
 
-    /** 默认瞄准格：上一次鼠标/点击瞄准的格；没有则对准射程内最近的敌方单位；再没有则沿当前朝向 */
+    /** 默认瞄准格：上一次鼠标/点击瞄准的格；没有则沿当前瞄准角度/朝向命中射线上最近目标；无目标则取该方向射程终点。 */
     getDefaultAimCell(piece) {
         const g = this.game;
         const rule = this.getRule(piece);
@@ -324,30 +324,19 @@ class AimedAttackManager {
         if (piece.aimTarget && Number.isFinite(piece.aimTarget.row) && Number.isFinite(piece.aimTarget.col)) {
             return { row: piece.aimTarget.row, col: piece.aimTarget.col };
         }
-        // 射程内最近的敌方单位（与旧灵活射击一致的目标选择；射线仍按首个阻挡物结算）
-        const maxRange = rule.maxRange;
-        let best = null;
-        let bestDist = Infinity;
-        for (let row = 0; row < g.gridSizeY; row++) {
-            for (let col = 0; col < g.gridSizeX; col++) {
-                if (row === piece.row && col === piece.col) continue;
-                const tp = g.grid[row][col];
-                if (!tp || tp.isDead || tp.player === piece.player) continue;
-                if (tp.health !== undefined && tp.health <= 0) continue;
-                if (!this.isCellVisibleForAim(row, col)) continue;
-                const dr = row - piece.row, dc = col - piece.col;
-                const d = Math.sqrt(dr * dr + dc * dc);
-                if (d > maxRange) continue;
-                if (d < bestDist || (d === bestDist && best && (row < best.row || (row === best.row && col < best.col)))) {
-                    bestDist = d;
-                    best = { row, col };
-                }
-            }
+        // 瞄准方向优先取已记录的指针角度，否则取单位朝向；只在方向射线上找最近可见目标，
+        // 不能再退回“全图最近敌人”，否则显示/瞄准方向与实际命中会分离。
+        const hasAngle = piece.aimAngle !== undefined && piece.aimAngle !== null && Number.isFinite(Number(piece.aimAngle));
+        const angle = hasAngle
+            ? Number(piece.aimAngle)
+            : ((typeof UnitManager !== 'undefined' && UnitManager.DIRECTION_DEGREES && UnitManager.DIRECTION_DEGREES[piece.direction] !== undefined)
+                ? UnitManager.DIRECTION_DEGREES[piece.direction] : 0);
+        const ray = this.collectAimTargets(piece, angle, { maxRange: rule.maxRange });
+        if (ray.targets.length > 0) {
+            const first = ray.targets[0];
+            return { row: first.row, col: first.col };
         }
-        if (best) return best;
-        const dirDeg = (typeof UnitManager !== 'undefined' && UnitManager.DIRECTION_DEGREES && UnitManager.DIRECTION_DEGREES[piece.direction] !== undefined)
-            ? UnitManager.DIRECTION_DEGREES[piece.direction] : 0;
-        return AimedAttackManager.endCellFor(piece.row, piece.col, dirDeg, rule.maxRange);
+        return AimedAttackManager.endCellFor(piece.row, piece.col, angle, rule.maxRange);
     }
 
     /** 当前瞄准状态：{ cell, angle, preview } —— 射线完全由 angle 决定，服务端用同一 angle 重放 */

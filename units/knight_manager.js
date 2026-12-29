@@ -103,7 +103,9 @@ class KnightManager extends UnitManager {
         let attackDirection = formationInfo ? formationInfo.direction : piece.direction;
         if (!attackDirection) return [];
         if (!formationInfo) {
-            const validDirections = ['right', 'left', 'up', 'down'];
+            // 与骑士指示器（renderKnightIndicators/showConeIndicators）支持的全部 8 向保持一致；
+            // 斜向冲刺既然显示攻击范围，就必须在自动攻击时按同一方向结算。
+            const validDirections = ['right', 'left', 'up', 'down', 'down-right', 'down-left', 'up-right', 'up-left'];
             if (!validDirections.includes(attackDirection)) {
                 return [];
             }
@@ -128,6 +130,11 @@ class KnightManager extends UnitManager {
             
             if (targetPiece && !targetPiece.isDead) {
                 if (targetPiece.player !== piece.player) {
+                    // 斗将绑定期间，第三方既不能伤害绑定者，也不应挡住绑定者与其对手的直线。
+                    const duelFx = this.game.persistentEffectManager;
+                    if (duelFx && typeof duelFx.canDamage === 'function' && !duelFx.canDamage(piece, targetPiece)) {
+                        continue;
+                    }
                     targets.push({
                         row: targetRow,
                         col: targetCol,
@@ -156,6 +163,10 @@ class KnightManager extends UnitManager {
                     
                     const sidePiece = this.game.grid[sideRow][sideCol];
                     if (sidePiece && !sidePiece.isDead && sidePiece.player !== piece.player) {
+                        const duelFx = this.game.persistentEffectManager;
+                        if (duelFx && typeof duelFx.canDamage === 'function' && !duelFx.canDamage(piece, sidePiece)) {
+                            continue;
+                        }
                         targets.push({
                             row: sideRow,
                             col: sideCol,
@@ -168,6 +179,11 @@ class KnightManager extends UnitManager {
         }
         
         return targets;
+    }
+
+    /** 骑士不能手动空格攻击；伤害只由移动后的 autoAttack 结算，避免非法调用抛 TypeError。 */
+    executeSpace() {
+        return false;
     }
     
     calculateDamage(piece) {

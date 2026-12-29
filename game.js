@@ -2557,6 +2557,49 @@ class WarPieceGame {
             goldP2 = pm ? Number(pm.getGold(2)) || 0 : 0;
         } catch (_) { /* ignore */ }
 
+        // 5) 军旗/城墙/箭塔等工事也交给 Python 模拟器作为不可移动目标。
+        // 每个工事只需一个未被单位占据的格子作为可攻击锚点（军旗/城墙其余格由
+        // blocked_cells 阻止通行；箭塔其余格仍可登塔）。没有空格的工事跳过锚点，
+        // 其中驻守单位本身仍是正常目标。
+        const fortifications = [];
+        try {
+            const fm = this.fortificationManager;
+            if (fm && fm.structures && typeof fm.structures.values === 'function') {
+                for (const s of fm.structures.values()) {
+                    if (!s || s.isDestroyed || Number(s.health) <= 0) continue;
+                    const cells = (Array.isArray(s.cells) && s.cells.length)
+                        ? s.cells.map(c => ({ row: Number(c.row), col: Number(c.col) }))
+                        : [{ row: Number(s.row), col: Number(s.col) }];
+                    let anchor = null;
+                    let bestDistance = Infinity;
+                    for (const c of cells) {
+                        if (!Number.isInteger(c.row) || !Number.isInteger(c.col)) continue;
+                        if (!this.grid[c.row] || this.grid[c.row][c.col] === undefined) continue;
+                        const occupant = this.grid[c.row][c.col];
+                        if (!occupant || occupant.isStructure) {
+                            // 用离 AI 己方单位最近的可用格作伪单位锚点：
+                            // 这样从某一侧贴近宽建筑（尤其 1×3 军旗）时，模拟器也认为可攻击。
+                            let dist = Infinity;
+                            for (const u of seen.values()) {
+                                if (!u || u.player !== pid || u.isDead) continue;
+                                dist = Math.min(dist, Math.abs(Number(u.row) - c.row) + Math.abs(Number(u.col) - c.col));
+                            }
+                            if (dist < bestDistance) { bestDistance = dist; anchor = c; }
+                        }
+                    }
+                    if (!anchor) continue;
+                    fortifications.push({
+                        id: String(s.id || ''), type: String(s.type || ''),
+                        player: Number(s.player) === 2 ? 2 : 1,
+                        row: anchor.row, col: anchor.col,
+                        hp: Number(s.health) || 0,
+                        max_hp: Number(s.maxHealth) || Number(s.health) || 1,
+                        cells
+                    });
+                }
+            }
+        } catch (_) { /* 工事枚举失败不应影响 AI 主流程 */ }
+
         return {
             player_id: pid,
             round: this.turnManager ? this.turnManager.roundNumber : 1,
@@ -2571,7 +2614,8 @@ class WarPieceGame {
             base_levels: baseLevels,
             // 迷雾开启时敌方单位是“当前可见集合”，不等于全部存活敌人；AI 不能据此判定已经消灭对方。
             fog_limited: !!fogGrid,
-            units
+            units,
+            fortifications
         };
     }
 

@@ -42,6 +42,7 @@ def clone_state(state: GameState) -> GameState:
     new.allow_base_upgrade = getattr(state, 'allow_base_upgrade', True)
     new.fog_limited = bool(getattr(state, 'fog_limited', False))
     new.bridge_mode = bool(getattr(state, 'bridge_mode', False))
+    new.blocked_cells = set(getattr(state, 'blocked_cells', set()))
 
     new.players = {}
     for pid, p in state.players.items():

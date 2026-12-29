@@ -9,6 +9,8 @@
 - 每个 GameState 独立的阵型攻击次数与战斗日志（搜索分支隔离）；
 - 威胁地图（当前/潜在/AP 预算）；
 - 统一评估（兵力/阵型/威胁/主动性/击杀数量）；
+- 桥接工事伪单位（2026-12-28 7sw6）：军旗/箭塔/城墙可被攻击、尊重近侧锚点、军旗/城墙非锚点阻挡、
+  伪工事不枚举行动、骑士/盾兵桥接不枚举独立 ATTACK；
 - TacticalAI：三个分散长矛兵多步组阵、长矛阵攻击范围内有效攻击、高价值受威胁撤退、
   不可通过地形绕行、超时返回合法备用、无动作时主动结束回合；
 - 100 局自对弈基准见 tests/ai_selfplay_bench.py（本文件仅做快速回归）。
@@ -749,6 +751,82 @@ def fog_limited_payload_is_not_limited():
     check(bst.fog_limited is False, '缺省不应被标记 fog_limited')
     from ai.evaluation import winner_for_search
     check(winner_for_search(bst, 2) == 2, '缺省非迷雾状态保持终局判胜')
+    return True
+
+
+def test_bridge_structures_are_targetable_but_not_actors():
+    """2026-12-28 7sw6：AI 桥接注入军旗/工事伪单位；可被攻击但绝不作为可行动单位。"""
+    grid = [[{'terrainType': 'plains', 'height': 0} for _ in range(12)] for _ in range(12)]
+    payload = {
+        'player_id': 2, 'round': 3, 'grid_width': 12, 'grid_height': 12,
+        'grid_data': grid, 'action_points_p1': 8, 'action_points_p2': 12,
+        'units': [
+            {'uid': 'axe1', 'type': 'axe_warrior', 'player': 2, 'row': 5, 'col': 8,
+             'hp': 12, 'max_hp': 12, 'damage': 12, 'speed': 3, 'attack_range': 1,
+             'direction': 'left', 'armor_value': 6, 'armor_durability': 10},
+            {'uid': 'knight1', 'type': 'knight', 'player': 2, 'row': 2, 'col': 2,
+             'hp': 16, 'max_hp': 16, 'damage': 8, 'speed': 5, 'attack_range': 3,
+             'direction': 'right', 'armor_value': 4, 'armor_durability': 8},
+            {'uid': 'shield1', 'type': 'shield_bearer', 'player': 2, 'row': 8, 'col': 8,
+             'hp': 10, 'max_hp': 10, 'damage': 4, 'speed': 2, 'attack_range': 1,
+             'direction': 'left', 'shield_mode': 'raised'},
+            {'uid': 'p1archer', 'type': 'archer', 'player': 1, 'row': 2, 'col': 3,
+             'hp': 6, 'max_hp': 6, 'damage': 6, 'speed': 2, 'attack_range': 12,
+             'direction': 'left'},
+            {'uid': 'p1civ', 'type': 'civilian', 'player': 1, 'row': 8, 'col': 7,
+             'hp': 10, 'max_hp': 10, 'damage': 4, 'speed': 2, 'attack_range': 1,
+             'direction': 'right'},
+        ],
+        'fortifications': [
+            # JS 选出的近侧锚点 (5,7)；另一格 (5,6) 必须封锁通行
+            {'id': 'ban1', 'type': 'banner', 'player': 1, 'row': 5, 'col': 7,
+             'hp': 100, 'max_hp': 100, 'cells': [{'row': 5, 'col': 6}, {'row': 5, 'col': 7}]},
+            # 1×4 城墙：锚点 (9,7)，其余三格封锁
+            {'id': 'wall1', 'type': 'wall', 'player': 1, 'row': 9, 'col': 7,
+             'hp': 32, 'max_hp': 32,
+             'cells': [{'row': 9, 'col': 5}, {'row': 9, 'col': 6}, {'row': 9, 'col': 7}, {'row': 9, 'col': 8}]},
+            # 箭塔：2×2，保留四格（可站立，不加入 blocked_cells）
+            {'id': 'tower1', 'type': 'arrow_tower', 'player': 1, 'row': 10, 'col': 2,
+             'hp': 40, 'max_hp': 40,
+             'cells': [{'row': 10, 'col': 2}, {'row': 10, 'col': 3}, {'row': 11, 'col': 2}, {'row': 11, 'col': 3}]},
+        ],
+    }
+    st, meta = build_state_from_bridge(payload, unit_defs=UDEFS)
+    check(meta.get('fortifications_added') == 3, f'应注入3个工事，实际 {meta.get("fortifications_added")}')
+    ghosts = [u for u in st.players[1].alive_units if getattr(u, 'is_structure', False)]
+    check(len(ghosts) == 3 and all(u.type_id in ('banner', 'arrow_tower', 'wall') for u in ghosts),
+          '工事伪单位缺失/类型错')
+    ban = next(u for u in ghosts if u.type_id == 'banner')
+    check((ban.row, ban.col) == (5, 7) and ban.hp == 100 and ban.max_hp == 100,
+          f'军旗应尊重 JS 近侧锚点 (5,7)、HP100，实际 {(ban.row, ban.col, ban.hp, ban.max_hp)}')
+    check(ban.is_structure is True, '军旗必须标记 is_structure')
+    # 非锚点格封锁通行；箭塔不整塔封锁
+    check((5, 6) in st.blocked_cells and (5, 7) not in st.blocked_cells, '军旗非锚点未封锁/锚点被误封')
+    check(all((9, c) in st.blocked_cells for c in (5, 6, 8)) and (9, 7) not in st.blocked_cells,
+          f'城墙非锚点封锁错: {sorted(st.blocked_cells)}')
+    check(not any((r, c) in st.blocked_cells for r in (10, 11) for c in (2, 3)), '箭塔格不应加入 blocked_cells')
+
+    acts = enumerate_actions(st)
+    ghost_uids = {u.uid for u in ghosts}
+    check(not any(a.unit_id in ghost_uids for a in acts), '工事伪单位不应产生任何可执行动作')
+    # 斧兵在军旗锚点左侧相邻 → 可攻击且 AI 目标列表含军旗
+    axe = st.players[2].get_unit_by_id('axe1')
+    targets = get_attack_targets(st, axe)
+    check(any((r, c) == (5, 7) and getattr(t, 'is_structure', False) for r, c, t in targets),
+          f'斧兵应能攻击军旗锚点(5,7)，实际 {[(r, c, t.type_id) for r, c, t in targets]}')
+    axe_atks = [a for a in acts if a.type == AT.ATTACK and a.unit_id == 'axe1']
+    check(len(axe_atks) == 1 and (axe_atks[0].target_row, axe_atks[0].target_col) == (5, 7),
+          f'斧兵军旗 ATTACK 动作缺失/错误: {[(a.target_row, a.target_col) for a in axe_atks]}')
+    # 骑士/盾兵只随移动或自身交互，桥接不再发出独立 ATTACK，避免 JS 端 TypeError/无效执行
+    check(not any(a.type == AT.ATTACK and a.unit_id in ('knight1', 'shield1') for a in acts),
+          '桥接不应给骑士/盾兵枚举独立 ATTACK（应走 JS 移动自动攻击/立盾）')
+    check(get_attack_targets(st, st.players[2].get_unit_by_id('knight1')) == [], '骑士桥接攻击目标应为空')
+    # 评估：军旗高价值、攻击军旗令 P2 评分上升
+    before_eval = evaluate_state(st, 2)
+    check(unit_value(ban, st) > unit_value(axe, st), '军旗目标价值应高于普通斧兵')
+    check(apply_action(st, axe_atks[0]) is True, '斧兵攻击军旗伪单位应可应用')
+    check(ban.hp == 92, f'8伤命中后军旗应为92HP，实际 {ban.hp}')
+    check(evaluate_state(st, 2) > before_eval, '攻击敌方军旗后 P2 评估应上升')
     return True
 
 

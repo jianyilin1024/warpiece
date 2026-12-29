@@ -46,6 +46,10 @@ _ROLE_BONUS = {
     'axe_warrior': 2.0,
     'archer': 1.5,
     'crossbowman': 1.5,
+    # 桥接模拟器把军旗/箭塔/城墙投影成不可移动伪单位；高价值促使 AI 保护并主动猎杀它们。
+    'banner': 60.0,
+    'arrow_tower': 10.0,
+    'wall': 5.0,
 }
 
 
@@ -333,6 +337,17 @@ def position_score(state, pid: int) -> float:
                 ce = state.grid.get(e.row, e.col)
                 if ce and cu.height > ce.height:
                     score += 0.16
+    # 目标推进：优先接近敌方军旗（其次其他工事）。只对真实作战单位计分，
+    # 伪工事自身不移动；用封顶的接近奖励避免压过正常战斗判断。
+    enemy_structs = [e for e in enemies if getattr(e, 'is_structure', False)]
+    if enemy_structs:
+        banners = [e for e in enemy_structs if e.type_id == 'banner']
+        targets = banners or enemy_structs
+        for u in units:
+            if getattr(u, 'is_structure', False):
+                continue
+            nearest_obj = min(abs(u.row - e.row) + abs(u.col - e.col) for e in targets)
+            score += max(0.0, 30.0 - nearest_obj) * 0.06
     # 保护后排：己方远程/治疗/法师前方（推进更深）是否有己方近战掩护（纯己方相对站位，避免互相抵消）
     support_types = ('archer', 'crossbowman', 'mage', 'healer', 'ballista')
     if enemies:
@@ -400,6 +415,16 @@ def objective_score(state, pid: int) -> float:
     """目标推进：经营模式基地血量优势；排兵布阵/无基地时按兵力消灭（由 material 表达）。"""
     if state is None:
         return 0.0
+    # 排兵布阵桥接：用真实军旗伪单位血量表达目标（军旗被毁/差距是直接胜负收益）。
+    try:
+        own_b = next((u for u in state.players[pid].alive_units if u.type_id == 'banner'), None)
+        enemy_b = next((u for u in state.players[3 - pid].alive_units if u.type_id == 'banner'), None)
+        if own_b is not None or enemy_b is not None:
+            own_ratio = (float(own_b.hp) / max(1.0, float(own_b.max_hp))) if own_b is not None else 0.0
+            enemy_ratio = (float(enemy_b.hp) / max(1.0, float(enemy_b.max_hp))) if enemy_b is not None else 0.0
+            return _clamp(own_ratio - enemy_ratio, -1.0, 1.0)
+    except Exception:
+        pass
     if getattr(state, 'deployment_mode', False):
         return 0.0
     bases = getattr(state, 'bases', {}) or {}

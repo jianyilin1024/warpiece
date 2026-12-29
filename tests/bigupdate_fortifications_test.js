@@ -145,7 +145,7 @@ function putUnit(game, type, player, row, col) {
         return 'right→下 / left→上 / down→右 / up→左：每个方向仅一条无垛口长边可进出';
     });
 
-    await check('F5 箭塔：2×2、HP40、驻塔单位灵活射击+高度+3，离开恢复', () => {
+    await check('F5 箭塔：2×2、HP40、驻塔单位灵活射击+高度+2，离开恢复', () => {
         const g = makeGame(14, 12); const fm = g.fortificationManager;
         const r = fm.placeDeploymentBuilding('arrow_tower', 2, 8, 2, 'right');
         assert(r.ok && r.cost === 12 && r.structure.cells.length === 4 && r.structure.health === 40, '箭塔 2×2/HP40/12金 不对：' + q(r));
@@ -160,13 +160,13 @@ function putUnit(game, type, player, row, col) {
         assert(fm.canUnitMove(a, 3, 9, 2, 9), '箭塔任意相邻可登塔');
         g.grid[3][9] = null; g.grid[2][9] = a; a.row = 2; a.col = 9; fm.onUnitMoved(a, 3, 9, 2, 9);
         assert(fm.isUnitOnStructure(a), '应记录在塔上');
-        assert(a.height === 3, '塔上高度应 +3，实际 ' + a.height);
+            assert(a.height === 2, '塔上高度应 +2，实际 ' + a.height);
         assert(g.statusManager.hasStatus(a, 'flexible_shot'), '塔上应获 flexible_shot 状态');
         assert(fm.canUnitMove(a, 2, 9, 1, 9), '箭塔任意相邻可离开');
         // 离开
         g.grid[2][9] = t; g.grid[1][9] = a; a.row = 1; fm.onUnitMoved(a, 2, 9, 1, 9);
         assert(a.height === 0 && !g.statusManager.hasStatus(a, 'flexible_shot'), '离开后高度/状态应恢复：height=' + a.height);
-        return '2×2/HP40/12金/登塔（任意相邻）/height+3/flexible_shot/离开恢复';
+            return '2×2/HP40/12金/登塔（任意相邻）/height+2/flexible_shot/离开恢复';
     });
 
     await check('F6 篝火：6 金、1 格、HP12（沿用 StructureManager）', () => {

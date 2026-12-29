@@ -190,7 +190,7 @@ async function main() {
     });
 
     /* ═══════════ B. 真实箭塔 + 射程 ═══════════ */
-    await check('B1 真实箭塔：塔上单位获 flexible_shot/height+3；射程取自身 attackRange（弩16/弓12，不再被塔 status 12 砍掉）', () => {
+    await check('B1 真实箭塔：塔上单位获 flexible_shot/height+2；射程取自身 attackRange（弩16/弓12，不再被塔 status 12 砍掉）', () => {
         const { m, g } = fresh('deployment');
         try {
             assert(g.isPreparationPhase === true, 'deployment 应处于准备阶段');
@@ -212,7 +212,7 @@ async function main() {
             climb(cb, 12, 32);
             for (const p of [ar, cb]) {
                 assert(g.statusManager.hasFlexibleShot(p), `${p.type} 在塔上应获 flexible_shot`);
-                assert(p.height === 3, `${p.type} 塔上高度应为 3，实际 ${p.height}`);
+                assert(p.height === 2, `${p.type} 塔上高度应为 2，实际 ${p.height}`);
                 assert(g.aimedAttackManager.isFlexibleAimed(p) === true, `${p.type} 应被识别为灵活射击瞄准单位`);
             }
             assert(g.aimedAttackManager.getRule(cb).maxRange === 16, '弩手灵活射击射程应为自身 16（不是塔 status 12）');
@@ -220,7 +220,7 @@ async function main() {
             // 非塔上同兵种不具备灵活射击，仍走原方向扫描
             const groundAr = put(g, 'archer', 2, 10, 34, 'left');
             assert(!g.aimedAttackManager.isFlexibleAimed(groundAr), '地面弓箭手不应被识别为灵活射击');
-            return '真塔 2×2 登塔 → flexible_shot + height=3；弩16 弓12；地面弓不接入';
+            return '真塔 2×2 登塔 → flexible_shot + height=2；弩16 弓12；地面弓不接入';
         } finally { m.dispose(); }
     });
 
@@ -237,10 +237,10 @@ async function main() {
             const near = put(g, 'civilian', 2, 8, 27, 'right'); near.health = 20; near.maxHealth = 20;
             const far = put(g, 'civilian', 2, 10, 48, 'right'); far.health = 20; far.maxHealth = 20;
             const AM = g.aimedAttackManager;
-            // 默认瞄准 = 最近目标（旧行为兜底），但只是默认值，可被鼠标/点击覆盖
+            // 默认瞄准 = 沿自身朝向的射线；不能再退化为全图最近敌人（远/近目标都不在 down 射线）
             let aim = AM.getCurrentAim(cb);
-            assert(aim.cell.row === 8 && aim.cell.col === 27 && aim.targets[0].piece === near,
-                '默认瞄准应为最近目标 (8,27)：' + q({ cell: aim.cell, t: aim.targets.map(t => [t.row, t.col]) }));
+            assert(aim.targets.length === 0 && aim.cell.row > cb.row && aim.cell.col === cb.col,
+                '无指针时默认瞄准应沿朝向下射线且不选全图最近敌人：' + q({ cell: aim.cell, t: aim.targets.map(t => [t.row, t.col]) }));
             // 点击/瞄准远处 (10,48)：射线高亮 = 实际命中路径（自身射程 16），且目标就是 (10,48)
             sel(g, cb);
             AM.aimAtCell(cb, 10, 48);

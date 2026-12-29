@@ -36,7 +36,7 @@ class BuildingManager {
         this._deploymentBuildingCatalog = [
             { id: 'campfire', name: '篝火', icon: '🔥', price: 6, width: 1, height: 1, health: 12, category: 'fortification', desc: '开局布设，点亮周围 7 格视野' },
             { id: 'wall', name: '城墙', icon: '🧱', price: 8, width: 4, height: 1, health: 32, category: 'fortification', desc: '4×1 城墙，可旋转方向，只留一面出入口' },
-            { id: 'arrow_tower', name: '箭塔', icon: '🏹', price: 12, width: 2, height: 2, health: 40, category: 'fortification', desc: '2×2 箭塔：其上单位灵活射击，高度 +3' }
+            { id: 'arrow_tower', name: '箭塔', icon: '🏹', price: 12, width: 2, height: 2, health: 40, category: 'fortification', desc: '2×2 箭塔：其上单位灵活射击，高度 +2' }
         ];
         this.DEPLOYMENT_BANNER = { id: 'banner', name: '军旗', icon: '🚩', price: 0, width: 1, height: 3, health: 100, category: 'banner', desc: '1×3 军旗，免费且必定携带；被击倒或我方单位全灭即失败' };
     }

@@ -128,6 +128,8 @@ def get_reachable_cells(state: GameState, unit: Unit) -> List[Tuple[int, int]]:
         nr, nc = unit.row + dr, unit.col + dc
         if not state.is_in_bounds(nr, nc):
             continue
+        if (nr, nc) in getattr(state, 'blocked_cells', set()):
+            continue
         if not state.grid.is_passable(nr, nc):
             continue
         to_cell = state.grid.get(nr, nc)
@@ -244,6 +246,8 @@ def can_move_to(state: GameState, unit: Unit, tr: int, tc: int,
                 mates: List[Unit] = None) -> bool:
     """检查目标格是否可移动。mates 为阵型伙伴列表（允许进入伙伴原位，但伙伴也必须在同一 move_unit 中移走）。"""
     if not state.is_in_bounds(tr, tc):
+        return False
+    if (tr, tc) in getattr(state, 'blocked_cells', set()):
         return False
     if not state.grid.is_passable(tr, tc):
         return False
@@ -434,6 +438,8 @@ def get_healer_targets(state: GameState, unit: Unit) -> List[Tuple[int, int, Uni
     for friend in state.players[unit.player].alive_units:
         if friend.uid == unit.uid:
             continue
+        if getattr(friend, 'is_structure', False):
+            continue
         dr = abs(friend.row - unit.row)
         dc = abs(friend.col - unit.col)
         if max(dr, dc) <= 12 and friend.hp < friend.max_hp:
@@ -593,6 +599,11 @@ def _compute_attack_targets(state: GameState, unit: Unit) -> List[Tuple[int, int
         return []
 
     tid = unit.type_id
+    # 桥接真实对局：骑士/学徒只在移动后自动攻击，不能作为独立 ATTACK 动作执行。
+    # 否则 JS KeyboardHandler.executeUnitAttack 会走空格攻击兜底（骑士没有手动攻击入口），
+    # 抛 TypeError 并中断整轮 AI；移动触发的自动攻击仍由 JS 真实移动流程结算。
+    if getattr(state, 'bridge_mode', False) and tid in ('knight', 'knight_apprentice', 'shield_bearer'):
+        return []
     from .formations import (has_formation, get_unit_formation,
                               get_formation_attack_targets,
                               find_diagonal_formations, find_wedge_formations)
@@ -633,28 +644,6 @@ def _compute_attack_targets(state: GameState, unit: Unit) -> List[Tuple[int, int
         return []
 
     # 战斧兵（阵型单位路径，与 need_formation 共享）
-    # 骑士（2026-12-22 方向锁定联动）：JS 骑士攻击是朝向锥形（直线 3 格 + 首格两翼，首格敌人阻挡直线）。
-    # 本模拟器保守地只枚举“沿当前朝向直线 1~3 格的首个敌人”：AI 执行端攻击前会按目标方向更新朝向，
-    # 直线目标方向与当前朝向一致，因此不会出现“已锁向骑士被转向后再攻击”的非法动作；
-    # 两翼目标需要保持主朝向（按目标 delta 转向会变成斜向而 JS 拒绝），故不在此枚举。
-    if tid == 'knight' and getattr(state, 'bridge_mode', False):
-        d = dir_to_delta(unit.direction) if unit.direction else (0, 0)
-        if d not in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-            return []
-        result = []
-        for dist in (1, 2, 3):
-            r = unit.row + d[0] * dist
-            c = unit.col + d[1] * dist
-            if not state.is_in_bounds(r, c):
-                break
-            occ = state.get_unit_at(r, c)
-            if occ and occ.alive:
-                if occ.player != unit.player:
-                    result.append((r, c, occ))
-                    break
-                # 友军不阻挡直线（与 JS getAttackRange 的 continue 对齐）
-        return result
-
     # 战斧兵（阵型单位路径，与 need_formation 共享）
     if tid == 'axe_warrior':
         # 楔形阵型攻击（由 get_formation_attack_targets 从全体 piece 计算，覆盖所有 3 人方向）

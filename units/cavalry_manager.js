@@ -393,7 +393,10 @@ class CavalryManager extends UnitManager {
             done();
         };
 
-        this.playArcherAttackAnimation(attacker, shot.cell.row, shot.cell.col, () => {
+        const targetInfo = shot.targets[0] || null;
+        this.playArcherAttackAnimation(attacker,
+            targetInfo ? targetInfo.row : shot.cell.row,
+            targetInfo ? targetInfo.col : shot.cell.col, () => {
             try {
                 this.emitAttackToCells(attacker, shot.targets, {
                     baseDamage: attacker.attackPower || 6,
